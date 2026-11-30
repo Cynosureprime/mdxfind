@@ -4534,6 +4534,13 @@ int gpujob_free_count(void) {
          + (int)peek_lock(GPURulesFreeWaiting);
 }
 
+/* Slots in both pools; every slot is free exactly when no GPU work is in
+ * flight and every hit has been replayed (used to drain between masks). */
+int gpujob_pool_size(void) {
+    if (!_gpujob_ready) return 0;
+    return _num_legacy_jobg + _num_rules_jobg;
+}
+
 int gpu_op_category(int op) {
     switch (op) {
     /* Salted MD5 variants -- GPU iterates over salts.

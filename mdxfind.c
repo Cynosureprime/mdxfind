@@ -199,10 +199,10 @@ int Neon;
 #define bswap_64(x) __builtin_bswap64(x)
 #endif
 
-char *Version = "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.686 2026/11/20 18:28:36 dlr Exp dlr $";
+char *Version = "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.694 2026/11/30 02:52:27 dlr Exp dlr $";
 
 /* Parse the RCS revision out of Version[] for use as the GPU kernel cache
- * version stamp. Layout: "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.686 2026/11/20 18:28:36 dlr Exp dlr $".
+ * version stamp. Layout: "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.694 2026/11/30 02:52:27 dlr Exp dlr $".
  * Returns a pointer to a static buffer; safe to call multiple times. */
 __attribute__((unused)) const char *mdxfind_rev_string(void) {
     static char rev[32] = {0};
@@ -220,6 +220,30 @@ __attribute__((unused)) const char *mdxfind_rev_string(void) {
 }
 /*
  * $Log: mdxfind.c,v $
+ * Revision 1.694  2026/11/30 02:52:27  dlr
+ * Brute-force masks over 2^64 - 1 candidates run in parts, and keyspace totals are 128-bit. mask_expand_list computes each plain mask total in 128 bits from suffix products; a plain mask the 64-bit mask index cannot address is, with allow_split, run in parts, its first split positions, the fewest that leave the rest within 2^64 - 1, fixed to each of their values in turn, nparts being the product of their classes; without allow_split it is fatal. The sort and the sum are 128-bit; over 2^128 - 1 is fatal. parse_mask_quant, where quantifiers are allowed, records a total over 2^64 - 1 as 0 for the caller to decide; parse_mask_into still refuses it. Verified: native and fallback 128-bit arithmetic byte-identical over 200,000 random cases and checked against an independent computation, and identical on a 32-bit ARM host; with the part limit lowered in a test build, every candidate of ?d?d?d?d and ?l?l?l is found across their parts; ten ?a run as 95 parts of 630249409724609375 and find the planted first candidate on an fpga.local GTX 1080 and a dev3.local M2 Max.
+ *
+ * Revision 1.693  2026/11/30 00:56:21  dlr
+ * The -N/-n pair with both sides empty runs on the CPU beside the GPU masked pairs. The rules-engine chokepoint, the only place a word is packed to the GPU, skips a JOBFLAG_CPUONLY job as it skips a confirm job, so that pair runs every rule on the CPU. confirm_drain waits until every queued confirm has run, so a pair switch closes its window with all of its confirms credited. Verified on an fpga.local GTX 1080 and a dev3.local M2 Max: pairs including the bare word, with rules, give 208 of 208, identical to -G none; salted e373 with the bare word equals the CPU; the per-pair solves sum to the total and match the planted distribution.
+ *
+ * Revision 1.692  2026/11/29 23:53:04  dlr
+ * selftest_stop ends further GPU self-tests: a quantified -N/-n run changes the device masks between pairs, and the expectations were built from the first pair.
+ *
+ * Revision 1.691  2026/11/29 23:28:03  dlr
+ * Mask quantifiers and checked keyspace arithmetic. A mask position may carry a quantifier, ?{n}, ?{m,n} or ?{,n}, repeating it m to n times; parse_mask_quant records it, and mask_expand_list expands a quantified pattern into plain masks, one per combination of counts, sorted cheapest first with ties in expansion order. Every expanded mask shares the parsed class ids, so a pattern is parsed once and the 8-class limit is unchanged. An unbounded quantifier, two on one position, one with nothing before it, m over n, and a malformed one are each refused with a message; parse_mask_into, used where no quantifier is allowed, refuses ?{ outright. mask_render writes a parsed mask back as mask text for the run report. parse_mask_into multiplies with mdx_mul_ovf: a mask over 2^64 - 1 candidates is fatal, where ten ?a wrapped to 4,533,461,702,709,235,777 combinations and eight ?b to 0, which died on the misleading JOBFLAG_NUMBERS FATAL. procjob takes each job its masks: with a quantified -n or -N every job carries its pair (job->mpair), and the mask expansion reads the pair, the globals holding only the longest lengths. A job credits its solves to its pair. Verified: 200 answers planted across six -N/-n pairs with rules equal the union of six separate runs of 1.690; every unquantified -n/-N run is identical to 1.690; brute-force sequences on an fpga.local GTX 1080 and a dev3.local M2 Max find every planted answer including the last candidate of the largest mask and equal the CPU, unsalted and salted; the status line is monotonic with a falling ETA on both.
+ *
+ * Revision 1.690  2026/11/26 19:41:27  dlr
+ * hx text programs (phase 4a). for v in ("cp1252", ...) { } and for v in charsets("group") { } are unrolled at compile time over registry names; inside the body the variable may only be a convert() source or target, an encoding of valid() or roundtrip(), or an emit() label, so every conversion keeps static operands and identity, fusion, dedup and the stable id are unchanged. charsets() groups come from one table (all, windows, oem, iso8859, mac, ebcdic, cjk, unicode). if t is true when t is not empty, compiling exactly as t != "". valid(x, cs) and roundtrip(x, a, b) return "1" or "". emit(x, label, ...) writes the labels and the value separated by tabs, each field as $HEX[...] unless it is printable ASCII and does not begin with $HEX[; one-argument emit(x) is unchanged. The VM gains a capture mode in which emit() collects its values; in mdxfind and hashpipe user types every emitted value is one candidate digest for the password, compared at x01. Text programs are CPU-only, with the planner naming why. Verified: golden corpus, 25 stable ids, dedup verdicts, GPU eligibility (705 of 969), the 565 cores and the C mirror unchanged; hashpipe -T 1064 passed, 0 failed; 4,295,447 conformance checks pass; five test user types with emit() crack 53 of 53 in mdxfind and verify 53 of 53 in hashpipe.
+ *
+ * Revision 1.689  2026/11/26 18:40:05  dlr
+ * AS400-DES (e926) follows the AS/400 algorithm for userids and passwords of up to 10 characters, as John the Ripper and hashpipe do. A 9- or 10-character userid is folded by spreading the bits of characters 9 and 10 (10 is 0x40 when absent) over all eight plaintext bytes, where whole characters were XORed into bytes 1 and 2, giving digests no AS/400 system produces. A 9- or 10-character password, which was skipped, makes a second key from characters 9-10 padded with 0x2a and the hash is the XOR of the two encryptions; over 10 is skipped. Second key schedule at linebuf+512, key 2 and output 2 at tsalt+48 and tsalt+64. Verified: cracks all 300 hashes John cracks over userid and password lengths 1 to 10, and hashpipe verifies all 300 output lines.
+ *
+ * Revision 1.688  2026/11/21 15:27:51  dlr
+ * Add e1065 MD5-3xMD5UC, md5(h . h . h) with h the uppercase hex of md5(pass), the three-copy form of e399 MD5-2xMD5UC. tools/hx_dedup_check reported NO MATCH over 1060 catalog entries. Types[] appended at the end, JOB define 1065, TypeOpts NEEDSF, TypeDigest 16. The CPU case sits beside e399 and builds the 96-byte message in linebuf; it iterates as every MD5 type does, md5 of the previous round lowercase hex. CPU only for now: the type has no drift ledger line. Verified: an independent python composition reproduces every -z line at x01 to x03 over five passwords, including the empty one, one with a space and one with non-ASCII letters; password123 gives e0c87daa1c6ad1b25d01d8c4a93b0105, which -f cracks; e399 output unchanged.
+ *
+ * Revision 1.687  2026/11/21 09:36:35  dlr
+ * Add e1064 MD5LMCOLONNTLMUC, md5(upper(lm(pass)) . ":" . upper(md4(utf16le(pass)))): the uppercase hex of the LM and NTLM digests joined by a colon. tools/hx_dedup_check reported NO MATCH over 1060 catalog entries; e421 MD5-LMNTLM is the lowercase form with no separator and a different digest. Types[] appended at the end, JOB define 1064, TypeOpts NEEDSF, TypeDigest 16. The CPU case shares the e421 arm, so the LM half takes at most 14 characters while the NTLM half and the reported candidate keep the whole password; it iterates as every MD5 type does. No GPU path: the generic walker has no LM body. Verified: password123 gives f0bf17628eb534fd29d8c3eef58da98e, which an independent python composition of the standard LM and NTLM values reproduces; -z at x01 to x03 over six passwords, including one of 17 characters, one with non-ASCII letters and one with spaces, cracks back in full and verifies in hashpipe at the same round; a hash:LM:NTLM record loads through -f and -F and is found; e421 output unchanged.
+ *
  * Revision 1.686  2026/11/20 18:28:36  dlr
  * Correct the EMPIRECMS comment to the construction the code computes: md5(salt2 + E!m^p-i(r#e.C:M?S + md5hex(md5hex(pass) + salt1) + d)i.g^o-d + salt1). No change to the code.
  *
@@ -8195,6 +8219,8 @@ char *Types[] = {
     "MD5CRYPTMD5",
     "SHA256BASE64",
     "SHA1PASSUSERPASSUSER",
+    "MD5LMCOLONNTLMUC",
+    "MD5-3xMD5UC",
 
 NULL
 
@@ -9289,6 +9315,8 @@ NULL
 #define JOB_MD5CRYPTMD5 1061
 #define JOB_SHA256BASE64 1062
 #define JOB_SHA1PASSUSERPASSUSER 1063
+#define JOB_MD5LMCOLONNTLMUC 1064
+#define JOB_MD5_3xMD5UC 1065
 
 #define JOB_DONE 2000
 
@@ -10490,6 +10518,8 @@ unsigned short TypeOpts[JOB_DONE] = {
     [1061] = TYPEOPT_NEEDSJ | TYPEOPT_NEEDSALT | TYPEOPT_SALTJUDY,  /* MD5CRYPTMD5 */
     [1062] = TYPEOPT_NEEDSF,  /* SHA256BASE64 */
     [1063] = TYPEOPT_NEEDSF | TYPEOPT_NEEDUSER,  /* SHA1PASSUSERPASSUSER */
+    [1064] = TYPEOPT_NEEDSF,  /* MD5LMCOLONNTLMUC */
+    [1065] = TYPEOPT_NEEDSF,  /* MD5-3xMD5UC */
 };
 
 /* TypeDigest: per type, the length in BYTES of what its match path compares
@@ -11399,6 +11429,8 @@ unsigned int TypeDigest[JOB_DONE] = {
     [1061] = 16,  /* MD5CRYPTMD5 */
     [1062] = 32,  /* SHA256BASE64 */
     [1063] = 20,  /* SHA1PASSUSERPASSUSER */
+    [1064] = 16,  /* MD5LMCOLONNTLMUC */
+    [1065] = 16,  /* MD5-3xMD5UC */
 };
 unsigned short UserTypeOpts[USERDEF_MAX];
 
@@ -11421,6 +11453,9 @@ unsigned long Iter_Count[] = {0, 10, 10, 100, 100, 1000, 1000, 1000, 1000, 10000
 
 struct MaskClass MaskClasses[MASK_MAX_CLASSES];
 int              MaskNextCustom = MASK_CUSTOM_0;
+struct MaskPair *MaskPairs = NULL;
+int              MaskPairCount = 0;
+mdx_u128 MaskPairSum;
 struct MaskPos   MaskPattern[MAX_MASK_POS];  /* legacy: used by single -n or -N */
 int              MaskLen;
 int              MaskPrepend;
@@ -11549,10 +11584,13 @@ static int parse_char_class(const char *p, struct MaskClass *mc) {
  * were silently shortened to "?d?d?d?d?d?d?d?d?d?d@examp". Per
  * feedback_external_failures_are_fatal.md: external/input failures must
  * never silently degrade. */
-int parse_mask_into(const char *s, struct MaskPos *pattern, int *len_out,
-                           unsigned long long *total_out) {
+/* q == NULL refuses a quantifier; otherwise q[i] receives position i's
+ * repeat range ({1,1} when it has none) and *nquant how many carry one. */
+int parse_mask_quant(const char *s, struct MaskPos *pattern, int *len_out,
+                     unsigned long long *total_out, struct MaskQuant *q,
+                     int *nquant) {
     const char *orig = s;
-    int plen = 0;
+    int plen = 0, nq = 0;
     unsigned long long total = 1;
     while (*s && plen < MAX_MASK_POS) {
         if (*s == '?') {
@@ -11570,9 +11608,64 @@ int parse_mask_into(const char *s, struct MaskPos *pattern, int *len_out,
                 case '?': /* literal ? */
                     pattern[plen].classid = MASK_LITERAL;
                     pattern[plen].literal = '?';
+                    if (q) { q[plen].lo = 1; q[plen].hi = 1; }
                     plen++;
                     s++;
                     continue;
+                case '{': { /* ?{n} ?{m,n} ?{,n}: repeat the previous position */
+                    long lo = 0, hi;
+                    char *e;
+                    if (!q) {
+                        fprintf(stderr, "A mask quantifier ?{...} is accepted "
+                                "only in a brute-force mask, not with -n or "
+                                "-N: '%s'\n", orig);
+                        return -1;
+                    }
+                    if (plen == 0) {
+                        fprintf(stderr, "Mask quantifier with no position "
+                                "before it in '%s'\n", orig);
+                        return -1;
+                    }
+                    if (q[plen - 1].lo != 1 || q[plen - 1].hi != 1) {
+                        fprintf(stderr, "Two mask quantifiers on one position "
+                                "in '%s'\n", orig);
+                        return -1;
+                    }
+                    s++;
+                    if (*s != ',') {
+                        if (*s < '0' || *s > '9') goto bad_quant;
+                        lo = strtol(s, &e, 10); s = e;
+                    }
+                    if (*s == '}') {
+                        hi = lo;
+                    } else if (*s == ',') {
+                        s++;
+                        if (*s < '0' || *s > '9') {
+                            fprintf(stderr, "Mask quantifier in '%s' has no "
+                                    "upper bound; a keyspace must be finite, "
+                                    "so write ?{m,n}\n", orig);
+                            return -1;
+                        }
+                        hi = strtol(s, &e, 10); s = e;
+                    } else {
+                        goto bad_quant;
+                    }
+                    if (*s != '}') goto bad_quant;
+                    s++;
+                    if (lo > hi || hi > MAX_MASK_POS) {
+                        fprintf(stderr, "Mask quantifier in '%s' needs "
+                                "0 <= m <= n <= %d\n", orig, MAX_MASK_POS);
+                        return -1;
+                    }
+                    q[plen - 1].lo = (short)lo;
+                    q[plen - 1].hi = (short)hi;
+                    nq++;
+                    continue;
+                bad_quant:
+                    fprintf(stderr, "Malformed mask quantifier in '%s': write "
+                            "?{n}, ?{m,n} or ?{,n}\n", orig);
+                    return -1;
+                }
                 case '[': /* custom class */
                     s++;
                     if (MaskNextCustom >= MASK_MAX_CLASSES) {
@@ -11591,10 +11684,23 @@ int parse_mask_into(const char *s, struct MaskPos *pattern, int *len_out,
                     return -1;
             }
             pattern[plen].classid = classid;
-            total *= MaskClasses[classid].count;
+            if (q) { q[plen].lo = 1; q[plen].hi = 1; }
+            if (total && mdx_mul_ovf(total,
+                    (unsigned long long)MaskClasses[classid].count, &total)) {
+                if (!q) {
+                    fprintf(stderr,
+                        "FATAL: %s:%d mask '%s' has more than 2^64 - 1 "
+                        "candidates, which a 64-bit mask index cannot address. "
+                        "Shorten the mask or narrow its classes.\n",
+                        __FILE__, __LINE__, orig);
+                    return -1;
+                }
+                total = 0;      /* over 2^64 - 1: the caller decides */
+            }
         } else {
             pattern[plen].classid = MASK_LITERAL;
             pattern[plen].literal = *s++;
+            if (q) { q[plen].lo = 1; q[plen].hi = 1; }
         }
         plen++;
     }
@@ -11639,7 +11745,169 @@ int parse_mask_into(const char *s, struct MaskPos *pattern, int *len_out,
     }
     *len_out = plen;
     *total_out = total;
+    if (nquant) *nquant = nq;
     return 0;
+}
+
+int parse_mask_into(const char *s, struct MaskPos *pattern, int *len_out,
+                           unsigned long long *total_out) {
+    return parse_mask_quant(s, pattern, len_out, total_out, NULL, NULL);
+}
+
+/* Write a parsed mask back as mask text, for the run's own report: the
+ * built-in classes by letter, a custom class as ?[...] with \\xNN for any
+ * byte that is not printable or is one of \\ ] -, a literal ? as ??. */
+int mask_render(const struct MaskPos *p, int len, char *buf, int bufsz)
+{
+    static const char letters[] = "dlusabhH";
+    int i, j, n = 0;
+#define MR_PUT(c) do { if (n < bufsz - 1) buf[n++] = (c); } while (0)
+    for (i = 0; i < len; i++) {
+        int c = p[i].classid;
+        if (c == MASK_LITERAL) {
+            if (p[i].literal == '?') MR_PUT('?');
+            MR_PUT(p[i].literal);
+        } else if (c >= 0 && c < MASK_CUSTOM_0) {
+            MR_PUT('?'); MR_PUT(letters[c]);
+        } else {
+            MR_PUT('?'); MR_PUT('[');
+            for (j = 0; j < MaskClasses[c].count; j++) {
+                unsigned char ch = MaskClasses[c].chars[j];
+                if (ch < 0x20 || ch > 0x7e || ch == '\\' || ch == ']' || ch == '-') {
+                    char h[8];
+                    snprintf(h, sizeof(h), "\\x%02x", ch);
+                    for (char *t = h; *t; t++) MR_PUT(*t);
+                } else MR_PUT(ch);
+            }
+            MR_PUT(']');
+        }
+    }
+#undef MR_PUT
+    buf[n] = 0;
+    return n;
+}
+
+static int mask_exp_cmp(const void *a, const void *b)
+{
+    const struct MaskExp *x = a, *y = b;
+    int c = u128_cmp(x->total128, y->total128);
+    if (c) return c;
+    return x->pat < y->pat ? -1 : (x->pat > y->pat);  /* expansion order */
+}
+
+/* Expand a quantified pattern into plain masks, one per combination of
+ * repeat counts, sorted cheapest first (ties in expansion order). Every
+ * mask shares the parsed class ids, so nothing is parsed twice. The totals
+ * are 128-bit. A plain mask over 2^64 - 1 candidates, which a 64-bit mask
+ * index cannot address, is run in parts when allow_split is set: its first
+ * `split` positions are fixed to each of their values in turn, the fewest
+ * that leave the rest within 2^64 - 1; without allow_split it is fatal. An
+ * empty mask (unless allow_empty), one too long, a part count over 2^64 - 1
+ * and a sum over 2^128 - 1 are fatal. Returns the count. */
+int mask_expand_list(const struct MaskPos *pattern, int len,
+                     const struct MaskQuant *q, int allow_empty,
+                     int allow_split, struct MaskExp **out, mdx_u128 *sum_out)
+{
+    int cnt[MAX_MASK_POS], i, n = 0, cap = 64;
+    mdx_u128 sum = u128_of(0);
+    struct MaskExp *v = malloc(cap * sizeof(*v));
+    struct MaskPos *pool;
+    if (!v) { fprintf(stderr, "FATAL: %s:%d out of memory\n", __FILE__, __LINE__); exit(1); }
+    for (i = 0; i < len; i++) cnt[i] = q[i].lo;
+    pool = malloc((size_t)MASK_EXPAND_MAX * MAX_MASK_POS * sizeof(*pool));
+    if (!pool) { fprintf(stderr, "FATAL: %s:%d out of memory\n", __FILE__, __LINE__); exit(1); }
+    for (;;) {
+        struct MaskExp *e;
+        int k, plen = 0;
+        for (i = 0; i < len; i++) plen += cnt[i];
+        if (n >= MASK_EXPAND_MAX) {
+            fprintf(stderr, "FATAL: %s:%d the mask expands to more than %d "
+                    "plain masks\n", __FILE__, __LINE__, MASK_EXPAND_MAX);
+            exit(1);
+        }
+        if (plen == 0 && !allow_empty) {
+            fprintf(stderr, "FATAL: %s:%d the mask can expand to the empty "
+                    "candidate; give at least one position a minimum of 1\n",
+                    __FILE__, __LINE__);
+            exit(1);
+        }
+        if (plen > MAX_MASK_POS) {
+            fprintf(stderr, "FATAL: %s:%d the mask expands to %d positions; "
+                    "the most is %d\n", __FILE__, __LINE__, plen, MAX_MASK_POS);
+            exit(1);
+        }
+        if (n == cap) {
+            cap *= 2;
+            v = realloc(v, cap * sizeof(*v));
+            if (!v) { fprintf(stderr, "FATAL: %s:%d out of memory\n", __FILE__, __LINE__); exit(1); }
+        }
+        e = &v[n];
+        e->pat = pool + (size_t)n * MAX_MASK_POS;
+        e->len = 0;
+        for (i = 0; i < len; i++)
+            for (k = 0; k < cnt[i]; k++)
+                e->pat[e->len++] = pattern[i];
+        {
+            /* suffix products, 128-bit: suf[j] = candidates in positions j.. */
+            static mdx_u128 suf[MAX_MASK_POS + 1];
+            mdx_u128 pre;
+            int j;
+            suf[e->len] = u128_of(1);
+            for (j = e->len - 1; j >= 0; j--) {
+                unsigned long long kc = e->pat[j].classid == MASK_LITERAL ? 1ULL
+                    : (unsigned long long)MaskClasses[e->pat[j].classid].count;
+                if (u128_mul64(suf[j + 1], kc, &suf[j])) {
+                    fprintf(stderr, "FATAL: %s:%d an expanded mask has more "
+                            "than 2^128 - 1 candidates\n", __FILE__, __LINE__);
+                    exit(1);
+                }
+            }
+            e->total128 = suf[0];
+            e->split = 0;
+            e->nparts = 1;
+            if (!u128_fits64(suf[0]) || u128_lo(suf[0]) > MASK_PART_MAX) {
+                if (!allow_split) {
+                    fprintf(stderr, "FATAL: %s:%d an expanded mask has more "
+                            "than 2^64 - 1 candidates, which a 64-bit mask "
+                            "index cannot address\n", __FILE__, __LINE__);
+                    exit(1);
+                }
+                for (j = 0; j < e->len && (!u128_fits64(suf[j]) ||
+                                           u128_lo(suf[j]) > MASK_PART_MAX); j++) ;
+                pre = u128_of(1);
+                for (k = 0; k < j; k++)
+                    if (u128_mul64(pre, e->pat[k].classid == MASK_LITERAL ? 1ULL
+                            : (unsigned long long)MaskClasses[e->pat[k].classid].count,
+                            &pre) || !u128_fits64(pre)) {
+                        fprintf(stderr, "FATAL: %s:%d an expanded mask needs "
+                                "more than 2^64 - 1 parts\n", __FILE__, __LINE__);
+                        exit(1);
+                    }
+                e->split = j;
+                e->nparts = u128_lo(pre);
+            }
+            {
+                int js = e->split;
+                e->total = u128_lo(suf[js]);
+            }
+        }
+        if (u128_add(sum, e->total128, &sum)) {
+            fprintf(stderr, "FATAL: %s:%d the expanded masks have more than "
+                    "2^128 - 1 candidates in all\n", __FILE__, __LINE__);
+            exit(1);
+        }
+        n++;
+        /* odometer over the counts, last position fastest */
+        for (i = len - 1; i >= 0; i--) {
+            if (cnt[i] < q[i].hi) { cnt[i]++; break; }
+            cnt[i] = q[i].lo;
+        }
+        if (i < 0) break;
+    }
+    qsort(v, n, sizeof(*v), mask_exp_cmp);
+    *out = v;
+    *sum_out = sum;
+    return n;
 }
 
 /* Legacy wrapper for code that still uses the global MaskPattern */
@@ -14894,6 +15162,17 @@ void confirm_start(void)
   launch(procjob, &Confirm_queue_tag);
 }
 
+/* Wait until every queued confirm has run and returned its slot. A
+ * quantified -N/-n run calls it between GPU pairs, so a confirm is credited
+ * in the window of the pair that produced its hit. */
+void confirm_drain(void)
+{
+  if (!Confirm_enabled) return;
+  possess(ConfirmFreeWaiting);
+  wait_for(ConfirmFreeWaiting, TO_BE, CONFIRM_POOL + 1);
+  release(ConfirmFreeWaiting);
+}
+
 static struct job *confirm_take(void)
 {
   struct job *job;
@@ -15326,6 +15605,13 @@ static void selftest_build(const int *ops, int nops, int nbf)
   Precheck_maxlen = saved_precheck;
   free(plain);
   free(keybuf);
+}
+
+/* Stop further GPU self-tests. A quantified -N/-n run changes the device's
+ * masks between pairs, and the expectations were built from the first pair. */
+void selftest_stop(void)
+{
+  Selftest_on = 0;
 }
 
 void selftest_oracle(const int *ops, int nops)
@@ -16075,6 +16361,17 @@ while (1) {
   const unsigned long long mask_base =
       (MaskLen || MaskPrependLen || MaskAppendLen)
       ? (unsigned long long)job->MaskIndex : 0ULL;
+  /* This job's masks. A quantified -n/-N run gives every job its pair, and
+   * the globals then hold only the longest lengths (for reservations and
+   * gates); the candidates must come from the pair. */
+  const struct MaskPos *JPrePat = MaskPrependPattern, *JAppPat = MaskAppendPattern;
+  int JPreLen = MaskPrependLen, JAppLen = MaskAppendLen;
+  unsigned long long JAppTot = MaskAppendTotal;
+  if (job->mpair) {
+    JPrePat = job->mpair->pre->pat; JPreLen = job->mpair->pre->len;
+    JAppPat = job->mpair->app->pat; JAppLen = job->mpair->app->len;
+    JAppTot = job->mpair->app->total;
+  }
   if (saltsnap && TYPESALT(job->op) && !TYPEDONE(job->op)) {
     if (Typehashsalt[job->op] && (job->op == JOB_MD5_MD5SALTMD5PASS ||
         job->op == JOB_SHA1_MD5_MD5SALTMD5PASS ||
@@ -16122,6 +16419,8 @@ while (1) {
           __sync_fetch_and_add(&LINEHINTS(job->op).hashes_accum, hashcnt);
       }
       if (found) Totfound += found;
+      if (found && job->mpair)
+        atomic_fetch_add(&((struct MaskPair *)job->mpair)->hits, found);
       if (rulecnt) Totrules += rulecnt;
       if (lineproc && !_subchunk && linehints && job->op < linehints_count)
         __sync_fetch_and_add(&LINEHINTS(job->op).retired_line, lineproc);
@@ -16308,7 +16607,7 @@ while (1) {
        a high rule count overflowed and failed the enqueue with
        CL_INVALID_GLOBAL_WORK_SIZE. See the salts_per_page guard in
        gpu/gpu_opencl.c. */
-    if (!(job->flags & JOBFLAG_CONFIRM) && gpu_rules_engine_active &&
+    if (!(job->flags & (JOBFLAG_CONFIRM | JOBFLAG_CPUONLY)) && gpu_rules_engine_active &&
         (job->op == JOB_MD5 || job->op == JOB_MD5UC || job->op == JOB_MD4 ||
          job->op == JOB_SHA1 || job->op == JOB_SHA224 ||
          job->op == JOB_SHA256 ||
@@ -17920,7 +18219,7 @@ while (1) {
  * stash (set by the rule-advance block below on each new rule) handles
  * mid-mask-cycle restoration. Without rules, this preserves the original word
  * across mask iterations for prepend-mask cases. */
-if ((MaskPrependLen > 0 || (job->flags & JOBFLAG_PREPEND)) && job->MaskCount && !currule) {
+if ((JPreLen > 0 || (job->flags & JOBFLAG_PREPEND)) && job->MaskCount && !currule) {
   memcpy(job->prefix, job->line, orig_len);
   job->prefix[orig_len] = 0;
 }
@@ -17964,7 +18263,7 @@ len = orig_len;
 /* For mask with prepend, restore the original word each iteration.
  * Phase 4: only when no rules. With rules active, the rule-advance block
  * below handles restoration via rule_base. */
-if ((MaskPrependLen > 0 || (job->flags & JOBFLAG_PREPEND)) && job->MaskCount && !currule && number_iter > 0) {
+if ((JPreLen > 0 || (job->flags & JOBFLAG_PREPEND)) && job->MaskCount && !currule && number_iter > 0) {
   memcpy(job->line, job->prefix, orig_len);
   job->line[orig_len] = 0;
 }
@@ -18176,24 +18475,24 @@ if (job->flags & JOBFLAG_NUMBERS) {
      * over MAX_MASK_POS_GPU_SIDE never gets here with the GPU active: the
      * upload site in mdxmain.c exits (checklist 96, 2026-11-15).
      * RCS history retains the prior block (mdxfind.c rev 1.420). */
-    if (MaskPrependLen > 0 && MaskAppendLen > 0) {
+    if (JPreLen > 0 && JAppLen > 0) {
       /* Dual mask: decompose combined index into prepend and append indices */
       unsigned long long idx = job->MaskIndex;
-      unsigned long long append_idx = idx % MaskAppendTotal;
-      unsigned long long prepend_idx = idx / MaskAppendTotal;
+      unsigned long long append_idx = idx % JAppTot;
+      unsigned long long prepend_idx = idx / JAppTot;
       char prebuf[MAX_MASK_POS], appbuf[MAX_MASK_POS];
-      int prelen = mask_expand_into(prepend_idx, MaskPrependPattern, MaskPrependLen, prebuf);
-      int applen = mask_expand_into(append_idx, MaskAppendPattern, MaskAppendLen, appbuf);
+      int prelen = mask_expand_into(prepend_idx, JPrePat, JPreLen, prebuf);
+      int applen = mask_expand_into(append_idx, JAppPat, JAppLen, appbuf);
       /* Build [prepend][word][append] using prefix as temp */
       memcpy(job->prefix, job->line, len);
       memcpy(job->line, prebuf, prelen);
       memcpy(job->line + prelen, job->prefix, len);
       memcpy(job->line + prelen + len, appbuf, applen);
       len += prelen + applen;
-    } else if (MaskPrependLen > 0) {
+    } else if (JPreLen > 0) {
       /* Prepend only */
       char maskbuf[MAX_MASK_POS + 1];
-      int mlen = mask_expand_into(job->MaskIndex, MaskPrependPattern, MaskPrependLen, maskbuf);
+      int mlen = mask_expand_into(job->MaskIndex, JPrePat, JPreLen, maskbuf);
       memcpy(job->prefix, job->line, len);
       memcpy(job->line, maskbuf, mlen);
       memcpy(job->line + mlen, job->prefix, len);
@@ -18202,8 +18501,8 @@ if (job->flags & JOBFLAG_NUMBERS) {
       /* Append only (or legacy single mask) */
       char maskbuf[MAX_MASK_POS + 1];
       int mlen;
-      if (MaskAppendLen > 0)
-        mlen = mask_expand_into(job->MaskIndex, MaskAppendPattern, MaskAppendLen, maskbuf);
+      if (JAppLen > 0)
+        mlen = mask_expand_into(job->MaskIndex, JAppPat, JAppLen, maskbuf);
       else
         mlen = mask_expand(job->MaskIndex, maskbuf);
       memcpy(&job->line[len], maskbuf, mlen);
@@ -18553,6 +18852,9 @@ do {
           if (userdef_vm_op != 0)
             hx_vm_free(&userdef_vm);
           hx_vm_init(&userdef_vm, ut->prog);
+          /* emit() collects each candidate digest instead of writing stdout
+           * (hx-functions.md 19, decision 2) */
+          userdef_vm.capture = 1;
           userdef_vm_op = job->op;
         }
 
@@ -18593,8 +18895,14 @@ do {
                     int ulen = user_decode(ubuf, tsalt);
                     hx_val r = hx_vm_run(&userdef_vm, vpass, vplen,
                                          ssalt, slen, "", 0, "", 0, tsalt, ulen);
-                    int hlen = (r.data && r.len > 0) ? r.len : 0;
+                    /* a program with emit(): every emitted value is a candidate
+                     * digest for this password, none is the result */
+                    int ne = ut->prog->has_emit ? userdef_vm.emits.n : 1, ei;
                     hashcnt++;
+                    for (ei = 0; ei < ne; ei++) {
+                    int hlen;
+                    if (ut->prog->has_emit) r = userdef_vm.emits.v[ei];
+                    hlen = (r.data && r.len > 0) ? r.len : 0;
                     if (hlen > 0 && !(hlen & 1) &&
                         hlen <= (int)sizeof(curin.h) * 2) {
                       get32((char *)r.data, curin.h, hlen);
@@ -18611,6 +18919,7 @@ do {
                       last_hlen = hlen;
                       last_hex  = (const char *)r.data;
                     }
+                    }
                   }
                   JSLN(PV, ujudy, (unsigned char *)ubuf);
                 }
@@ -18619,8 +18928,12 @@ do {
               } else {
                 hx_val r = hx_vm_run(&userdef_vm, vpass, vplen,
                                      ssalt, slen, "", 0, "", 0, "", 0);
-                int hlen = (r.data && r.len > 0) ? r.len : 0;
+                int ne = ut->prog->has_emit ? userdef_vm.emits.n : 1, ei;
                 hashcnt++;
+                for (ei = 0; ei < ne; ei++) {
+                int hlen;
+                if (ut->prog->has_emit) r = userdef_vm.emits.v[ei];
+                hlen = (r.data && r.len > 0) ? r.len : 0;
                 if (hlen > 0 && !(hlen & 1) &&
                     hlen <= (int)sizeof(curin.h) * 2) {
                   get32((char *)r.data, curin.h, hlen);
@@ -18654,9 +18967,13 @@ do {
                   last_hlen = hlen;
                   last_hex  = (const char *)r.data;
                 }
+                }
               }
             }
           }
+          /* several candidates have no one next round: a program with emit()
+           * is compared at x01 only (hx-functions.md 19) */
+          if (ut->prog->has_emit) last_hlen = 0;
           /* iter feedback: only meaningful for unsalted / single-(salt,user) types.
            * For multi-salt/user expressions iter>1 reuses the last digest seen,
            * which mirrors the existing per-built-in behaviour where iter feed is
@@ -23097,6 +23414,7 @@ sha1saltpass:
                 goto MDstart;
 
               case JOB_MD5_LMNTLM:
+              case JOB_MD5LMCOLONNTLMUC:
 		if (Unicode) {
 		    MD4(cur, len, md5buf.h);
 		} else {
@@ -23119,9 +23437,17 @@ sha1saltpass:
                 linebuf[lmlen] = 0;
                 (void)auth_LMhash(curin.h, linebuf, lmlen);
                 }
-                cur = prmd5_32(curin.h, newbuf);
-                prmd5_32(md5buf.h, newbuf + 32);
-                len = 64;
+                if (job->op == JOB_MD5LMCOLONNTLMUC) {
+                  /* md5(upper(lm(pass)) . ":" . upper(ntlm(pass))) */
+                  cur = prmd5UC_32(curin.h, newbuf);
+                  newbuf[32] = ':';
+                  prmd5UC_32(md5buf.h, newbuf + 33);
+                  len = 65;
+                } else {
+                  cur = prmd5_32(curin.h, newbuf);
+                  prmd5_32(md5buf.h, newbuf + 32);
+                  len = 64;
+                }
                 x = 1;
                 goto MDstart;
 
@@ -32615,6 +32941,15 @@ nextsalt1:
                 cur = prmd5UC_32(curin.h, linebuf);
                 prmd5UC_32(curin.h, linebuf + 32);
                 len = 64;
+                x = 1;
+                goto MDstart;
+
+              case JOB_MD5_3xMD5UC:
+                mymd5(cur, len, curin.h);
+                cur = prmd5UC_32(curin.h, linebuf);
+                prmd5UC_32(curin.h, linebuf + 32);
+                prmd5UC_32(curin.h, linebuf + 64);
+                len = 96;
                 x = 1;
                 goto MDstart;
 
@@ -44627,14 +44962,23 @@ HAV256_5_start:
                  * user → EBCDIC (pad to 8 with 0x40, fold if >8) → plaintext
                  * DES-ECB-encrypt(user, key) = hash
                  * Typesalt = username, JudyJ = $as400$des$*USER*HASH16HEX
+                 * A 9- or 10-character password also makes key 2 from
+                 * characters 9-10 (pad 0x2a); the hash is then
+                 * DES(user, key 1) XOR DES(user, key 2), as John's
+                 * as400-des computes.  A 9- or 10-character userid is folded
+                 * by spreading the bits of characters 9 and 10 (10 is 0x40
+                 * when absent) over all eight bytes.
                  * Buffer layout:
-                 *   tsalt[0..15]    DES key (8 bytes)
+                 *   tsalt[0..15]    DES key 1 (8 bytes)
                  *   tsalt[16..31]   euser plaintext (8 bytes)
                  *   tsalt[32..47]   DES output (8 bytes)
-                 *   linebuf[0..511] DES_key_schedule
+                 *   tsalt[48..63]   DES key 2 (8 bytes)
+                 *   tsalt[64..79]   DES output 2 (8 bytes)
+                 *   linebuf[0..511]    DES_key_schedule 1
+                 *   linebuf[512..1023] DES_key_schedule 2
                  */
                 if (TYPEDONE(job->op)) break;
-                if (len > 8) break; /* password max 8 chars */
+                if (len > 10) break; /* password max 10 chars */
                 if (!snap_valid) {
                   nsalts_job = build_salt_snapshot(saltsnap, saltpool,
                                   TYPESALT(job->op), tsalt, Printall);
@@ -44647,10 +44991,18 @@ HAV256_5_start:
                   unsigned char *as_euser = (unsigned char *)tsalt + 16;
                   unsigned char *as_desout = (unsigned char *)tsalt + 32;
                   DES_key_schedule *as_ks = (DES_key_schedule *)linebuf;
+                  unsigned char *as_deskey2 = (unsigned char *)tsalt + 48;
+                  unsigned char *as_desout2 = (unsigned char *)tsalt + 64;
+                  DES_key_schedule *as_ks2 = (DES_key_schedule *)(linebuf + 512);
                   /* Build DES key from password (same for all salts) */
                   for (x = 0; x < 8; x++)
                     as_deskey[x] = (x < len) ? a2e_pc[(unsigned char)cur[x]] : 0x2a;
                   DES_set_key_unchecked((DES_cblock *)as_deskey, as_ks);
+                  if (len > 8) {
+                    for (x = 0; x < 8; x++)
+                      as_deskey2[x] = (8 + x < len) ? a2e_pc[(unsigned char)cur[8 + x]] : 0x2a;
+                    DES_set_key_unchecked((DES_cblock *)as_deskey2, as_ks2);
+                  }
                   for (si = 0; si < nsalts_job; si++) {
                     const char *ts = saltsnap[si].salt;
                     int ulen = saltsnap[si].saltlen;
@@ -44661,14 +45013,34 @@ HAV256_5_start:
                       if (c >= 'a' && c <= 'z') c -= 32;
                       as_euser[x] = a2e[(unsigned char)c];
                     }
-                    /* Fold if username > 8 chars */
-                    for (x = 8; x < ulen; x++) {
-                      char c = ts[x];
+                    /* Fold a 9- or 10-character userid: the bits of
+                     * characters 9 and 10 spread over all eight bytes */
+                    if (ulen > 8) {
+                      unsigned char e8, e9 = 0x40;
+                      char c = ts[8];
                       if (c >= 'a' && c <= 'z') c -= 32;
-                      as_euser[x - 8] ^= a2e[(unsigned char)c];
+                      e8 = a2e[(unsigned char)c];
+                      if (ulen > 9) {
+                        c = ts[9];
+                        if (c >= 'a' && c <= 'z') c -= 32;
+                        e9 = a2e[(unsigned char)c];
+                      }
+                      as_euser[0] ^= e8 & 0xC0;
+                      as_euser[1] ^= (unsigned char)((e8 & 0x30) << 2);
+                      as_euser[2] ^= (unsigned char)((e8 & 0x0C) << 4);
+                      as_euser[3] ^= (unsigned char)((e8 & 0x03) << 6);
+                      as_euser[4] ^= e9 & 0xC0;
+                      as_euser[5] ^= (unsigned char)((e9 & 0x30) << 2);
+                      as_euser[6] ^= (unsigned char)((e9 & 0x0C) << 4);
+                      as_euser[7] ^= (unsigned char)((e9 & 0x03) << 6);
                     }
                     DES_ecb_encrypt((const_DES_cblock *)as_euser,
                                     (DES_cblock *)as_desout, as_ks, DES_ENCRYPT);
+                    if (len > 8) {
+                      DES_ecb_encrypt((const_DES_cblock *)as_euser,
+                                      (DES_cblock *)as_desout2, as_ks2, DES_ENCRYPT);
+                      for (x = 0; x < 8; x++) as_desout[x] ^= as_desout2[x];
+                    }
                     hashcnt++;
                     /* Hex encode uppercase and build JudyJ key */
                     prmd5UC_16(as_desout, mdbuf);
@@ -46789,6 +47161,8 @@ gpu_packed_done: ;
         __sync_fetch_and_add(&LINEHINTS(job->op).hashes_accum, hashcnt);
     }
     if (found) Totfound += found;
+    if (found && job->mpair)
+      atomic_fetch_add(&((struct MaskPair *)job->mpair)->hits, found);
     if (rulecnt) Totrules += rulecnt;
     if (lineproc && !_subchunk && linehints && job->op > 0 && job->op < linehints_count)
       __sync_fetch_and_add(&LINEHINTS(job->op).retired_line, lineproc);

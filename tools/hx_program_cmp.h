@@ -53,8 +53,17 @@
  * it surfaces are INTENTIONAL historical artifacts -- the tool REPORTS,
  * the operator decides.
  *
- * $Revision: 1.1 $
+ * $Revision: 1.4 $
  * $Log: hx_program_cmp.h,v $
+ * Revision 1.4  2026/11/26 17:44:44  dlr
+ * hx convert phase 3. The arena grows by chaining blocks instead of realloc(), so a value already returned stays valid for the whole run: past the 256 KB first block realloc() moved the buffer under live values, and md5(hex^5(pass)) on a 10,000-byte password gave a wrong digest. New premaps lower_full and upper_full (SpecialCasing 18.0.0 unconditional mappings with Final_Sigma, case-ignorable characters skipped before the cased test, as ICU and CPython do), nfc, nfd, nfkc and nfkd (UAX 15, Unicode 18.0.0), nfd_hfs (the HFS+ decomposition, measured on an HFS+ volume: Unicode 3.2 BMP decomposition only, U+FFFE and U+FFFF stored as %EF%BF%BE and %EF%BF%BF); the lowbyte16 target and utf16_lowbyte(); lm_cpNNN for the 16 OEM pages, the LM DES step over the Windows LM preparation, null when a character has no OEM form. Adjacent conversions fuse when exact, in execution and in the dedup comparator only; the stable id hashes the unfused program. The old implementations of the 16 aliased functions are removed and their names bound to one conversion entry point; hx_func_register refuses an alias name, so no bridge can take one over. hx -V prints the Unicode version and table sources; hx -b labels the uc role. hx_func_count is correct again, restoring murmur3, siphash and pbkdf1_sha1, which 1.11 had made unknown. Verified: golden corpus identical; 25 stable ids unchanged; dedup verdicts, GPU eligibility (705 of 969), the 565 cores and the C mirror unchanged; all 20,171 NormalizationTest 18.0.0 lines pass; nfd_hfs equals the HFS+ filesystem over 271,857 strings; lm_cpNNN equals an independent DES over the Windows dumps for 41,686 passwords; fused and unfused programs agree over 55.4M comparisons; every one of 92 registry names compiles in hashpipe; hashpipe -T 1064 passed, 0 failed.
+ *
+ * Revision 1.3  2026/11/26 16:58:55  dlr
+ * hx convert phase 2: all 39 Windows code pages as cpNNN charsets, from tables generated out of exhaustive Windows 11 dumps into hx_conv_tables.h (never in RCS): DBCS decode by the Windows rules (a lead byte and any non-NUL byte are one pair), encode per UTF-16 unit, strict or best fit; koi8r and koi8u; UTF-16LE/BE decoding with the fffd, q and cesu lone-surrogate policies and the aliases from_utf16le, from_utf16be and their _q and _cesu forms; premaps in the byte domain (upper, lower, rev, rot13, ASCII only, no C library) and the character domain (Unicode 18.0.0 simple lower and upper, the Windows case table as lower_win and upper_win, rev, rot13, and upper_oem, Windows' upcase-to-OEM for LM); the lenient decode token, which is exactly the decoding fromhex() and frombase64() have always done; ulength, ucut and utrunc. upper, lower, rev, rot13, fromhex and frombase64 now compile to OP_CONVERT. hx -b names JUMP_LT, JUMP_GT, JUMP_GE, DUP, POP and CONVERT correctly; the dedup comparator unrolls f^k on its own copy. Verified: the 69,932-input golden corpus through 26 expressions is byte-identical; all 25 userdef stable ids unchanged; dedup verdicts identical over 969 catalog rows and 25 user types; GPU eligibility identical (705 of 969) and the 565 cores byte-identical; every page equals the Windows dumps on every byte, DBCS pair and BMP code point in both encode modes, and the case and upper_oem tables equal theirs on every code point; 247 specification vectors pass; hashpipe -T 1064 passed, 0 failed; mdindex selftest passes.
+ *
+ * Revision 1.2  2026/11/26 16:17:57  dlr
+ * hx convert phase 1: add OP_CONVERT (from, to, policy, premap) and the convert() function, with a registry of charsets (utf8, utf16le, utf16be, utf7, latin1, cp1252, cp1251) and transfer encodings (raw, hex, base64, base64url, base32, crypt64, crypt64be, bcrypt64), string-literal arguments only, and compile errors for unknown names, repeated token groups, inapplicable tokens and charset/transfer mixing. utf16le, utf16be, utf7, zext16, from_cp1252, from_cp1251, hex, base64, phpass_encode and cisco4_encode now compile to OP_CONVERT; new aliases cp1252_to_utf8, cp1251_to_utf8, latin1_to_utf8, utf8_to_latin1. ebcdic, fromhex and frombase64 stay ordinary calls: their outputs differ from every convert parameter choice. Verified: a 69,932-input golden corpus through 26 legacy expressions is byte-identical before and after; all 25 userdef stable shared ids unchanged; dedup verdicts identical over 1,015 expressions; GPU plan eligibility unchanged (705 of 969 catalog rows) and the 565 generated cores byte-identical; hashpipe -T 1064 passed, 0 failed.
+ *
  * Revision 1.1  2026/05/28 12:55:13  dlr
  * Tier 2: shared hx_program_cmp.h -- programs_equal bytecode comparator (Layer 1 plus role-suffix canonicalization) plus Layer 2 commutative-operator operand reordering (xor canonicalized, concat NOT reordered) and temporary alpha-rename (falls out of slot-based comparison). Lifted from hx_dedup_check.c so the hx8_to_c build-time warning shares one comparator. Header-only static inline; no new link surface.
  *
@@ -201,6 +210,15 @@ static inline uint8_t hx_cmp_default_role_for_call(const hx_program *prog,
  * (documented conservative gap).
  * ------------------------------------------------------------------ */
 
+/* OP_CONVERT is compared by its four operands (hx-functions.md 18.7). */
+static inline int hx_cmp_conv_key(const hx_inst *a, const hx_inst *b)
+{
+    if (a->u.conv.from != b->u.conv.from) return (int)a->u.conv.from - (int)b->u.conv.from;
+    if (a->u.conv.to != b->u.conv.to) return (int)a->u.conv.to - (int)b->u.conv.to;
+    if (a->u.conv.policy != b->u.conv.policy) return (int)a->u.conv.policy - (int)b->u.conv.policy;
+    return (int)a->u.conv.premap - (int)b->u.conv.premap;
+}
+
 static inline int hx_cmp_inst_stack_delta(const hx_inst *ip)
 {
     switch (ip->op) {
@@ -214,6 +232,8 @@ static inline int hx_cmp_inst_stack_delta(const hx_inst *ip)
         return -1;
     case OP_CALL:
         return 1 - ip->u.call.nargs;
+    case OP_CONVERT:
+        return 0;                       /* one value in, one out */
     default:
         /* OP_STORE, OP_INC, jumps, OP_HALT: treat as net-zero AND mark
          * the operand non-simple via the caller's simple-check. */
@@ -229,6 +249,7 @@ static inline int hx_cmp_inst_is_simple(const hx_inst *ip)
     case OP_PUSH_INT:
     case OP_CONCAT:
     case OP_CALL:
+    case OP_CONVERT:
         return 1;
     default:
         /* OP_STORE, OP_INC, jumps, OP_DUP, OP_POP, OP_HALT */
@@ -332,6 +353,11 @@ static inline int hx_cmp_operand_key(const hx_program *prog,
             if (c) return c;
             if (ia->u.call.nargs != ib->u.call.nargs)
                 return ia->u.call.nargs - ib->u.call.nargs;
+            break;
+        }
+        case OP_CONVERT: {
+            int c = hx_cmp_conv_key(ia, ib);
+            if (c) return c;
             break;
         }
         default:
@@ -438,6 +464,182 @@ static inline int hx_cmp_canonicalize_code(const hx_program *prog,
     return 1;
 }
 
+/* ---------- output-role expansion (hx-functions.md 18.3a) ---------- *
+ *
+ * An output-role suffix on a digest is a transfer encoding of its binary:
+ * h_hex(x) and h(x) are convert(h_bin(x), "raw", "hex"), h_uc(x) the same
+ * with "uc", h_b64(x) is convert(h_bin(x), "raw", "base64").  The emitted
+ * bytecode keeps the suffix form (the GPU planner and the stable id depend on
+ * it); the comparator rewrites a COPY into the expanded form so that, for
+ * example, hex(md5_bin(pass)) and md5(pass) compare equal.
+ *
+ * Applied only to callees registered as plain digests -- supported roles
+ * exactly bin, hex, b64 and uc with hex the default -- because every such
+ * function renders its roles through one helper that encodes the binary
+ * (emit_digest in hx_func.c, hx_bridge_hash for hashpipe's types).  A crypt
+ * family's _b64 is its own alphabet and is left alone, as is any stub.
+ *
+ * Jump targets are renumbered onto the expanded stream.  Returns 1 and fills
+ * *out_code and *out_names (malloc'd; caller frees) and *out_n; 0 on OOM.
+ */
+static inline int hx_cmp_expand_roles(const hx_program *prog,
+                                      const char *const *call_names,
+                                      hx_inst **out_code,
+                                      const char ***out_names, int *out_n)
+{
+    int n = prog->ncode, i, o = 0;
+    hx_inst *code = (hx_inst *)malloc((size_t)(2 * n + 1) * sizeof(hx_inst));
+    const char **names = (const char **)calloc((size_t)(2 * n + 1), sizeof(char *));
+    int *newidx = (int *)malloc((size_t)(n + 1) * sizeof(int));
+    if (!code || !names || !newidx) { free(code); free(names); free(newidx); return 0; }
+
+    for (i = 0; i < n; i++) {
+        const hx_inst *ip = &prog->code[i];
+        const char *nm = NULL;
+        hx_func_entry *fe = NULL;
+        newidx[i] = o;
+        if (ip->op == OP_CALL) {
+            nm = (ip->u.call.entry && ip->u.call.entry->name) ? ip->u.call.entry->name
+               : (call_names ? call_names[i] : NULL);
+            fe = ip->u.call.entry ? ip->u.call.entry : (nm ? hx_func_lookup(nm) : NULL);
+        }
+        if (fe && fe->supported_roles == (ROLE_CAP_BIN | ROLE_CAP_HEX | ROLE_CAP_B64 | ROLE_CAP_UC) &&
+            fe->default_role == ROLE_HEX &&
+            (ip->u.call.role == ROLE_DEFAULT || ip->u.call.role == ROLE_HEX ||
+             ip->u.call.role == ROLE_UC || ip->u.call.role == ROLE_B64)) {
+            hx_inst cv;
+            memset(&cv, 0, sizeof cv);
+            cv.op = OP_CONVERT;
+            cv.u.conv.from = HXE_RAW;
+            cv.u.conv.to = ip->u.call.role == ROLE_B64 ? HXE_BASE64 : HXE_HEX;
+            cv.u.conv.policy = ip->u.call.role == ROLE_UC ? HXCV_UC : 0;
+            cv.u.conv.premap = HXPM_NONE;
+            code[o] = *ip;
+            code[o].u.call.role = ROLE_BIN;
+            names[o++] = nm;
+            code[o++] = cv;
+            continue;
+        }
+        code[o] = *ip;
+        names[o++] = (ip->op == OP_CALL) ? nm : NULL;
+    }
+    newidx[n] = o;
+    for (i = 0; i < o; i++)
+        switch (code[i].op) {
+        case OP_JUMP: case OP_JUMP_LE: case OP_JUMP_LT: case OP_JUMP_GT:
+        case OP_JUMP_GE: case OP_JUMP_EQ: case OP_JUMP_NE:
+            if (code[i].u.addr >= 0 && code[i].u.addr <= n)
+                code[i].u.addr = newidx[code[i].u.addr];
+            break;
+        default:
+            break;
+        }
+    free(newidx);
+    *out_code = code; *out_names = names; *out_n = o;
+    return 1;
+}
+
+/* ---------- repeat unrolling (phase 2) ---------- *
+ *
+ * f^k(x) compiles to one call of f and then a do-while on a hidden counter
+ * slot (hx_compile.c, HX_ITER):
+ *   PUSH_INT c; STORE s; L: CALL f/1 or CONVERT; INC s; PUSH_VAR s;
+ *   PUSH_INT lim; JUMP_LE L
+ * which runs the call lim - c + 1 more times.  The comparator's COPY replaces
+ * that loop by the calls it makes, so hex^2(x) and hex(hex(x)) compare equal;
+ * the emitted bytecode is never changed.  A loop is unrolled only when its
+ * counter slot is used by nothing else, and only up to HX_CMP_UNROLL_MAX
+ * instructions in all.  The hidden counter takes a variable slot, so the
+ * user variable slots are then renumbered in order of first appearance --
+ * a bijection within the program, which cannot make different programs
+ * equal.  Jump targets are renumbered onto the new stream.
+ *
+ * Returns 1 and fills *out_code / *out_names / *out_n (malloc'd; caller
+ * frees); 0 on OOM or overflow, when the caller compares the original. */
+#define HX_CMP_UNROLL_MAX 200000
+
+static inline int hx_cmp_slot_uses(const hx_inst *code, int n, int slot)
+{
+    int i, k = 0;
+    for (i = 0; i < n; i++)
+        if ((code[i].op == OP_PUSH_VAR || code[i].op == OP_STORE ||
+             code[i].op == OP_INC) && code[i].u.slot == slot) k++;
+    return k;
+}
+
+static inline int hx_cmp_unroll(const hx_program *prog,
+                                const char *const *call_names,
+                                hx_inst **out_code, const char ***out_names,
+                                int *out_n)
+{
+    int n = prog->ncode, i, o = 0, cap = n + 1;
+    const hx_inst *c = prog->code;
+    hx_inst *code = (hx_inst *)malloc((size_t)cap * sizeof(hx_inst));
+    const char **names = (const char **)calloc((size_t)cap, sizeof(char *));
+    int *newidx = (int *)malloc((size_t)(n + 1) * sizeof(int));
+    int slotmap[256], nextslot = HX_SLOT_USERVARS;
+    if (!code || !names || !newidx) goto oom;
+
+    for (i = 0; i < n; i++) {
+        newidx[i] = o;
+        if (i + 6 < n && c[i].op == OP_PUSH_INT && c[i + 1].op == OP_STORE &&
+            (c[i + 2].op == OP_CONVERT ||
+             (c[i + 2].op == OP_CALL && c[i + 2].u.call.nargs == 1)) &&
+            c[i + 3].op == OP_INC && c[i + 3].u.slot == c[i + 1].u.slot &&
+            c[i + 4].op == OP_PUSH_VAR && c[i + 4].u.slot == c[i + 1].u.slot &&
+            c[i + 5].op == OP_PUSH_INT && c[i + 6].op == OP_JUMP_LE &&
+            c[i + 6].u.addr == i + 2 &&
+            hx_cmp_slot_uses(c, n, c[i + 1].u.slot) == 3) {
+            long long times = c[i + 5].u.ival - c[i].u.ival + 1, r;
+            if (times < 1) times = 1;
+            if (o + times > HX_CMP_UNROLL_MAX) goto oom;
+            if (o + times + (n - i) > cap) {
+                hx_inst *nc; const char **nn;
+                cap = (int)(o + times + (n - i)) + 1;
+                nc = (hx_inst *)realloc(code, (size_t)cap * sizeof(hx_inst));
+                if (!nc) goto oom;
+                code = nc;
+                nn = (const char **)realloc(names, (size_t)cap * sizeof(char *));
+                if (!nn) goto oom;
+                names = nn;
+            }
+            for (r = 0; r < times; r++) {
+                code[o] = c[i + 2];
+                names[o++] = call_names ? call_names[i + 2] : NULL;
+            }
+            for (r = 1; r <= 6; r++) newidx[i + r] = o;
+            i += 6;
+            continue;
+        }
+        code[o] = c[i];
+        names[o++] = call_names ? call_names[i] : NULL;
+    }
+    newidx[n] = o;
+    for (i = 0; i < 256; i++) slotmap[i] = -1;
+    for (i = 0; i < o; i++)
+        switch (code[i].op) {
+        case OP_JUMP: case OP_JUMP_LE: case OP_JUMP_LT: case OP_JUMP_GT:
+        case OP_JUMP_GE: case OP_JUMP_EQ: case OP_JUMP_NE:
+            if (code[i].u.addr >= 0 && code[i].u.addr <= n)
+                code[i].u.addr = newidx[code[i].u.addr];
+            break;
+        case OP_PUSH_VAR: case OP_STORE: case OP_INC:
+            if (code[i].u.slot >= HX_SLOT_USERVARS && code[i].u.slot < 256) {
+                if (slotmap[code[i].u.slot] < 0) slotmap[code[i].u.slot] = nextslot++;
+                code[i].u.slot = slotmap[code[i].u.slot];
+            }
+            break;
+        default:
+            break;
+        }
+    free(newidx);
+    *out_code = code; *out_names = names; *out_n = o;
+    return 1;
+oom:
+    free(code); free(names); free(newidx);
+    return 0;
+}
+
 /* ---------- the comparator ---------- */
 
 /*
@@ -445,10 +647,58 @@ static inline int hx_cmp_canonicalize_code(const hx_program *prog,
  * Layer 2 commutative reordering. call_names sidecars supply OP_CALL
  * names for catalog (entry==NULL) programs.
  */
+static inline int programs_equal_x(const hx_program *a,
+                                   const char *const *a_call_names,
+                                   const hx_program *b,
+                                   const char *const *b_call_names);
+
 static inline int programs_equal(const hx_program *a,
                                  const char *const *a_call_names,
                                  const hx_program *b,
                                  const char *const *b_call_names)
+{
+    hx_inst *ac = NULL, *bc = NULL, *ua = NULL, *ub = NULL;
+    const char **an = NULL, **bn = NULL, **una = NULL, **unb = NULL;
+    int na = 0, nb = 0, r, nua = 0, nub = 0;
+    hx_program pa, pb;
+    if (!a || !b) return 0;
+    /* unroll f^k first: the role expansion below would split the loop body */
+    pa = *a; pb = *b;
+    if (hx_cmp_unroll(a, a_call_names, &ua, &una, &nua)) {
+        pa.code = ua; pa.ncode = nua; a_call_names = (const char *const *)una;
+    }
+    if (hx_cmp_unroll(b, b_call_names, &ub, &unb, &nub)) {
+        pb.code = ub; pb.ncode = nub; b_call_names = (const char *const *)unb;
+    }
+    a = &pa; b = &pb;
+    if (!hx_cmp_expand_roles(a, a_call_names, &ac, &an, &na) ||
+        !hx_cmp_expand_roles(b, b_call_names, &bc, &bn, &nb)) {
+        free(ac); free(an); free(bc); free(bn);
+        r = programs_equal_x(a, a_call_names, b, b_call_names);
+        free(ua); free(una); free(ub); free(unb);
+        return r;
+    }
+    /* fuse adjacent conversions (hx-functions.md 18.7) on the copies, so
+     * utf16le(latin1_to_utf8(x)) and zext16(x), or upper(md5(x)) and
+     * md5_uc(x), compare equal; the emitted bytecode is never changed */
+    na = hx_convert_fuse(ac, an, na);
+    nb = hx_convert_fuse(bc, bn, nb);
+    {
+        hx_program va = *a, vb = *b;
+        va.code = ac; va.ncode = na;
+        vb.code = bc; vb.ncode = nb;
+        r = programs_equal_x(&va, (const char *const *)an, &vb, (const char *const *)bn);
+    }
+    free(ac); free(an); free(bc); free(bn);
+    free(ua); free(una); free(ub); free(unb);
+    return r;
+}
+
+/* The comparison proper, over (already role-expanded) programs. */
+static inline int programs_equal_x(const hx_program *a,
+                                   const char *const *a_call_names,
+                                   const hx_program *b,
+                                   const char *const *b_call_names)
 {
     if (!a || !b) return 0;
     if (a->ncode != b->ncode) return 0;
@@ -510,6 +760,8 @@ static inline int programs_equal(const hx_program *a,
             const char *nb = bn && bn[i] ? bn[i] :
                 (ib->u.call.entry ? ib->u.call.entry->name : "?");
             if (strcmp(na, nb) != 0) { equal = 0; break; }
+        } else if (ia->op == OP_CONVERT) {
+            if (hx_cmp_conv_key(ia, ib) != 0) { equal = 0; break; }
         }
         /* OP_CONCAT / OP_HALT / OP_DUP / OP_POP: op-match is sufficient. */
     }

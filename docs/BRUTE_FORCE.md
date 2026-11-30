@@ -51,7 +51,21 @@ Between two masks mdxfind waits until every CPU job and every GPU batch has fini
 
 The progress line names the mask in progress with its own percentage, and gives the total and the ETA over all of the masks; see [PROGRESS.md](PROGRESS.md). Solves in a cheap mask retire their salts before the expensive masks run.
 
-A brute-force mask must not be able to expand to the empty candidate (a mask with no positions), so at least one position needs a minimum of 1. A mask over 2^64 - 1 candidates, and expanded masks over 2^64 - 1 in all, are fatal errors: a 64-bit mask index cannot address them.
+A brute-force mask must not be able to expand to the empty candidate (a mask with no positions), so at least one position needs a minimum of 1. Totals are kept in 128 bits, so the expanded masks may have more than 2^64 - 1 candidates in all.
+
+## Masks over 2^64 - 1 candidates
+
+The mask index is 64 bits, so one run of a plain mask covers at most 2^64 - 1 candidates. A larger brute-force mask runs in parts: its first few positions, the fewest that leave the rest within 2^64 - 1, are fixed to each of their values in turn, and each part runs as an ordinary mask:
+
+```
+$ mdxfind -m e1 -f hashes.txt '?a?a?a?a?a?a?a?a?a?a'
+Brute force: mask '?a?a?a?a?a?a?a?a?a?a' expands to 1 mask, 59873693923837890625 candidates in all, run in this order:
+    1  ?a?a?a?a?a?a?a?a?a?a             59873693923837890625, in 95 parts of 630249409724609375 (the first 1 position fixed in each)
+Brute force mask 1/1: '?a?a?a?a?a?a?a?a?a?a', in 95 parts of 630249409724609375 candidates
+Brute ?a?a?a?a?a?a?a?a?a?a, mask 1/1 part 1/95 (0.0%), 25.8G/59873693.9T (0.0%), Found=1, 1.72Gh/s, '    #?D[wD', ETA ~1107y-1mo
+```
+
+The status line names the part in progress, and the total and the ETA cover every part. A brute-force mask over 2^128 - 1 candidates is a fatal error.
 
 ## Single-GPU Dispatch
 

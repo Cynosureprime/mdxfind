@@ -272,7 +272,7 @@ Solves per mask pair:
 
 Ordering cheapest first means the cheap pairs solve first, and for a salted type each solved salt drops out of the work for the expensive pairs. Keyspace is the order, not probability: a short pair may simply be less likely to hit than a longer one, and the report is how to tell.
 
-On the GPU, the device holds one pair at a time; the pair with both sides empty runs on the CPU beside the GPU's pairs. Every pair must fit the GPU limit of 16 positions per side, literals included, and `-N` and `-n` together may have at most 2^64 - 1 candidates.
+On the GPU, the device holds one pair at a time; the pair with both sides empty runs on the CPU beside the GPU's pairs. Every pair must fit the GPU limit of 16 positions per side, literals included, and each plain mask, and each pair, may have at most 2^64 - 1 candidates per word (the totals over all the pairs are 128-bit).
 
 ## Selecting Hash Types (-h and -m switches)
 

@@ -1,5 +1,11 @@
 /*
  * $Log: mdxfind.h,v $
+ * Revision 1.34  2026/11/30 00:56:22  dlr
+ * JOBFLAG_CPUONLY 512: a word-list job never packed to the GPU, the -N/-n pair with both sides empty run on the CPU beside the GPU masked pairs.
+ *
+ * Revision 1.33  2026/11/29 23:28:04  dlr
+ * struct job carries mpair, the -N/-n quantifier pair the job runs, or NULL to use the global masks.
+ *
  * Revision 1.32  2026/11/18 04:07:48  dlr
  * JOBFLAG_CONFIRM marks a CPU confirm job for a generic hx walker GPU hit.
  *
@@ -316,9 +322,11 @@
 #endif
 
 #define MAXLINE (40*1024)
+struct MaskPair;
 struct job {
     /* 8-byte fields grouped first */
     struct job *next;
+    const struct MaskPair *mpair;   /* -n/-N quantifier pair, or NULL: use the globals */
     char *readbuf,*outbuf,*pass;
     unsigned int *found;
     struct LineInfo *readindex;
@@ -377,6 +385,9 @@ struct job {
  * line accounting, never sent to the GPU, run by the confirm thread from its
  * own queue and pool (cpu_confirm_enqueue, mdxfind.c). */
 #define JOBFLAG_CONFIRM 256
+/* A word-list job never packed to the GPU: the -N/-n pair with both sides
+ * empty, run on the CPU beside the GPU's masked pairs. */
+#define JOBFLAG_CPUONLY 512
 
 union HashU {
     unsigned char h[256];

@@ -6540,14 +6540,14 @@ static const hx_program _hx_program_201 = {
 static const char *_hx_callnames_202[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "upper",
+    [2] = NULL,
     [3] = "sha1",
     [4] = NULL,
 };
 static const hx_inst _hx_code_202[5] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [4] = { .op = 6 },
 };
@@ -6616,7 +6616,7 @@ static const char *_hx_callnames_204[] = {
     [1] = NULL,
     [2] = "sha1",
     [3] = "sha1",
-    [4] = "upper",
+    [4] = NULL,
     [5] = NULL,
     [6] = "md5",
     [7] = NULL,
@@ -6626,7 +6626,7 @@ static const hx_inst _hx_code_204[8] = {
     [1] = { .op = 0, .u.slot = 0 },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha1" */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
-    [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [4] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [5] = { .op = 5 },
     [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [7] = { .op = 6 },
@@ -6660,7 +6660,7 @@ static const char *_hx_callnames_206[] = {
     [0] = NULL,
     [1] = "md5",
     [2] = "md5",
-    [3] = "upper",
+    [3] = NULL,
     [4] = "md5",
     [5] = NULL,
 };
@@ -6668,7 +6668,7 @@ static const hx_inst _hx_code_206[6] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [5] = { .op = 6 },
 };
@@ -7464,13 +7464,13 @@ static const hx_program _hx_program_230 = {
 /* eidx=231 e232 MD5BASE64 : `md5(base64(pass))` (hx.8 line 257) */
 static const char *_hx_callnames_231[] = {
     [0] = NULL,
-    [1] = "base64",
+    [1] = NULL,
     [2] = "md5",
     [3] = NULL,
 };
 static const hx_inst _hx_code_231[4] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [1] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [3] = { .op = 6 },
 };
@@ -7497,14 +7497,14 @@ static const hx_program _hx_program_231 = {
 static const char *_hx_callnames_232[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "base64",
+    [2] = NULL,
     [3] = "md5",
     [4] = NULL,
 };
 static const hx_inst _hx_code_232[5] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [4] = { .op = 6 },
 };
@@ -7530,14 +7530,14 @@ static const hx_program _hx_program_232 = {
 /* eidx=233 e234 MD5SHA1BASE64 : `md5(sha1(base64(pass)))` (hx.8 line 259) */
 static const char *_hx_callnames_233[] = {
     [0] = NULL,
-    [1] = "base64",
+    [1] = NULL,
     [2] = "sha1",
     [3] = "md5",
     [4] = NULL,
 };
 static const hx_inst _hx_code_233[5] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [1] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [4] = { .op = 6 },
@@ -7564,7 +7564,7 @@ static const hx_program _hx_program_233 = {
 /* eidx=234 e235 MD5SHA1MD5BASE64 : `md5(sha1(md5(base64(pass))))` (hx.8 line 260) */
 static const char *_hx_callnames_234[] = {
     [0] = NULL,
-    [1] = "base64",
+    [1] = NULL,
     [2] = "md5",
     [3] = "sha1",
     [4] = "md5",
@@ -7572,7 +7572,7 @@ static const char *_hx_callnames_234[] = {
 };
 static const hx_inst _hx_code_234[6] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [1] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
@@ -7600,13 +7600,13 @@ static const hx_program _hx_program_234 = {
 /* eidx=235 e236 SHA1BASE64 : `sha1(base64(pass))` (hx.8 line 261) */
 static const char *_hx_callnames_235[] = {
     [0] = NULL,
-    [1] = "base64",
+    [1] = NULL,
     [2] = "sha1",
     [3] = NULL,
 };
 static const hx_inst _hx_code_235[4] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [1] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [3] = { .op = 6 },
 };
@@ -7633,14 +7633,14 @@ static const hx_program _hx_program_235 = {
 static const char *_hx_callnames_236[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "base64",
+    [2] = NULL,
     [3] = "md5",
     [4] = NULL,
 };
 static const hx_inst _hx_code_236[5] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [4] = { .op = 6 },
 };
@@ -7667,14 +7667,14 @@ static const hx_program _hx_program_236 = {
 static const char *_hx_callnames_237[] = {
     [0] = NULL,
     [1] = "sha1",
-    [2] = "base64",
+    [2] = NULL,
     [3] = "md5",
     [4] = NULL,
 };
 static const hx_inst _hx_code_237[5] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha1" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [4] = { .op = 6 },
 };
@@ -7701,14 +7701,14 @@ static const hx_program _hx_program_237 = {
 static const char *_hx_callnames_238[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "base64",
+    [2] = NULL,
     [3] = "sha1",
     [4] = NULL,
 };
 static const hx_inst _hx_code_238[5] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [4] = { .op = 6 },
 };
@@ -7735,14 +7735,14 @@ static const hx_program _hx_program_238 = {
 static const char *_hx_callnames_239[] = {
     [0] = NULL,
     [1] = "sha1",
-    [2] = "base64",
+    [2] = NULL,
     [3] = "sha1",
     [4] = NULL,
 };
 static const hx_inst _hx_code_239[5] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha1" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [4] = { .op = 6 },
 };
@@ -7770,7 +7770,7 @@ static const char *_hx_callnames_240[] = {
     [0] = NULL,
     [1] = "md5",
     [2] = "sha1",
-    [3] = "base64",
+    [3] = NULL,
     [4] = "md5",
     [5] = NULL,
 };
@@ -7778,7 +7778,7 @@ static const hx_inst _hx_code_240[6] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha1" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [5] = { .op = 6 },
 };
@@ -7806,7 +7806,7 @@ static const char *_hx_callnames_241[] = {
     [0] = NULL,
     [1] = "sha1",
     [2] = "md5",
-    [3] = "base64",
+    [3] = NULL,
     [4] = "md5",
     [5] = NULL,
 };
@@ -7814,7 +7814,7 @@ static const hx_inst _hx_code_241[6] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="md5" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [5] = { .op = 6 },
 };
@@ -7842,7 +7842,7 @@ static const char *_hx_callnames_242[] = {
     [0] = NULL,
     [1] = "md5",
     [2] = "md5",
-    [3] = "base64",
+    [3] = NULL,
     [4] = "md5",
     [5] = NULL,
 };
@@ -7850,7 +7850,7 @@ static const hx_inst _hx_code_242[6] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="md5" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [5] = { .op = 6 },
 };
@@ -7879,7 +7879,7 @@ static const char *_hx_callnames_243[] = {
     [1] = "md5",
     [2] = "md5",
     [3] = "md5",
-    [4] = "base64",
+    [4] = NULL,
     [5] = "md5",
     [6] = NULL,
 };
@@ -7888,7 +7888,7 @@ static const hx_inst _hx_code_243[7] = {
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="md5" */ },
-    [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [4] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [6] = { .op = 6 },
 };
@@ -7915,18 +7915,18 @@ static const hx_program _hx_program_243 = {
 static const char *_hx_callnames_244[] = {
     [0] = NULL,
     [1] = "sha1",
-    [2] = "base64",
+    [2] = NULL,
     [3] = "sha1",
-    [4] = "base64",
+    [4] = NULL,
     [5] = "md5",
     [6] = NULL,
 };
 static const hx_inst _hx_code_244[7] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha1" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha1" */ },
-    [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [4] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [6] = { .op = 6 },
 };
@@ -7953,14 +7953,14 @@ static const hx_program _hx_program_244 = {
 static const char *_hx_callnames_245[] = {
     [0] = NULL,
     [1] = "sha1",
-    [2] = "upper",
+    [2] = NULL,
     [3] = "md5",
     [4] = NULL,
 };
 static const hx_inst _hx_code_245[5] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [4] = { .op = 6 },
 };
@@ -7988,7 +7988,7 @@ static const char *_hx_callnames_246[] = {
     [0] = NULL,
     [1] = "md5",
     [2] = "sha1",
-    [3] = "upper",
+    [3] = NULL,
     [4] = "md5",
     [5] = NULL,
 };
@@ -7996,7 +7996,7 @@ static const hx_inst _hx_code_246[6] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [5] = { .op = 6 },
 };
@@ -8023,18 +8023,18 @@ static const hx_program _hx_program_246 = {
 static const char *_hx_callnames_247[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "upper",
+    [2] = NULL,
     [3] = "sha1",
-    [4] = "upper",
+    [4] = NULL,
     [5] = "md5",
     [6] = NULL,
 };
 static const hx_inst _hx_code_247[7] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
-    [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [4] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [6] = { .op = 6 },
 };
@@ -8169,16 +8169,16 @@ static const hx_program _hx_program_250 = {
 static const char *_hx_callnames_251[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "rev",
-    [3] = "base64",
+    [2] = NULL,
+    [3] = NULL,
     [4] = "md5",
     [5] = NULL,
 };
 static const hx_inst _hx_code_251[6] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="rev" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 3, .policy = 0x0000 } /* convert raw->raw [] premap=rev */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [5] = { .op = 6 },
 };
@@ -8205,14 +8205,14 @@ static const hx_program _hx_program_251 = {
 static const char *_hx_callnames_252[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "rev",
+    [2] = NULL,
     [3] = "md5",
     [4] = NULL,
 };
 static const hx_inst _hx_code_252[5] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="rev" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 3, .policy = 0x0000 } /* convert raw->raw [] premap=rev */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [4] = { .op = 6 },
 };
@@ -8240,7 +8240,7 @@ static const char *_hx_callnames_253[] = {
     [0] = NULL,
     [1] = "md5",
     [2] = "md5",
-    [3] = "rev",
+    [3] = NULL,
     [4] = "md5",
     [5] = NULL,
 };
@@ -8248,7 +8248,7 @@ static const hx_inst _hx_code_253[6] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="rev" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 3, .policy = 0x0000 } /* convert raw->raw [] premap=rev */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [5] = { .op = 6 },
 };
@@ -8276,7 +8276,7 @@ static const char *_hx_callnames_254[] = {
     [0] = NULL,
     [1] = "md5",
     [2] = "md5",
-    [3] = "base64",
+    [3] = NULL,
     [4] = "md5",
     [5] = NULL,
 };
@@ -8284,7 +8284,7 @@ static const hx_inst _hx_code_254[6] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [5] = { .op = 6 },
 };
@@ -8312,7 +8312,7 @@ static const char *_hx_callnames_255[] = {
     [0] = NULL,
     [1] = "sha1",
     [2] = "sha1",
-    [3] = "upper",
+    [3] = NULL,
     [4] = "md5",
     [5] = NULL,
 };
@@ -8320,7 +8320,7 @@ static const hx_inst _hx_code_255[6] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha1" */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [5] = { .op = 6 },
 };
@@ -8348,7 +8348,7 @@ static const char *_hx_callnames_256[] = {
     [0] = NULL,
     [1] = "sha1",
     [2] = "sha1",
-    [3] = "upper",
+    [3] = NULL,
     [4] = "sha1",
     [5] = NULL,
 };
@@ -8356,7 +8356,7 @@ static const hx_inst _hx_code_256[6] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha1" */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [5] = { .op = 6 },
 };
@@ -8383,14 +8383,14 @@ static const hx_program _hx_program_256 = {
 static const char *_hx_callnames_257[] = {
     [0] = NULL,
     [1] = "sha1",
-    [2] = "rev",
+    [2] = NULL,
     [3] = "md5",
     [4] = NULL,
 };
 static const hx_inst _hx_code_257[5] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="rev" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 3, .policy = 0x0000 } /* convert raw->raw [] premap=rev */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [4] = { .op = 6 },
 };
@@ -8419,7 +8419,7 @@ static const char *_hx_callnames_258[] = {
     [1] = NULL,
     [2] = "sha1",
     [3] = "sha1",
-    [4] = "upper",
+    [4] = NULL,
     [5] = NULL,
     [6] = NULL,
 };
@@ -8428,7 +8428,7 @@ static const hx_inst _hx_code_258[7] = {
     [1] = { .op = 0, .u.slot = 0 },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha1" */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
-    [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [4] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [5] = { .op = 5 },
     [6] = { .op = 6 },
 };
@@ -8533,14 +8533,14 @@ static const hx_program _hx_program_260 = {
 static const char *_hx_callnames_261[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "upper",
+    [2] = NULL,
     [3] = "md5",
     [4] = NULL,
 };
 static const hx_inst _hx_code_261[5] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [4] = { .op = 6 },
 };
@@ -8567,7 +8567,7 @@ static const hx_program _hx_program_261 = {
 static const char *_hx_callnames_262[] = {
     [0] = NULL,
     [1] = NULL,
-    [2] = "fromhex",
+    [2] = NULL,
     [3] = NULL,
     [4] = NULL,
     [5] = NULL,
@@ -8577,7 +8577,7 @@ static const char *_hx_callnames_262[] = {
 static const hx_inst _hx_code_262[8] = {
     [0] = { .op = 0, .u.slot = 4 },
     [1] = { .op = 1, .u.stridx = 0 },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [2] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [3] = { .op = 5 },
     [4] = { .op = 0, .u.slot = 0 },
     [5] = { .op = 5 },
@@ -8793,7 +8793,7 @@ static const hx_program _hx_program_267 = {
 static const char *_hx_callnames_268[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "upper",
+    [2] = NULL,
     [3] = NULL,
     [4] = "pad",
     [5] = "md5",
@@ -8802,7 +8802,7 @@ static const char *_hx_callnames_268[] = {
 static const hx_inst _hx_code_268[7] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [3] = { .op = 2, .u.ival = (int64_t)100 },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 2, .role = 0 } /* fn="pad" */ },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
@@ -8906,7 +8906,7 @@ static const char *_hx_callnames_271[] = {
     [0] = NULL,
     [1] = "sha1",
     [2] = "sha1",
-    [3] = "upper",
+    [3] = NULL,
     [4] = NULL,
     [5] = "pad",
     [6] = "md5",
@@ -8916,7 +8916,7 @@ static const hx_inst _hx_code_271[8] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha1" */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [4] = { .op = 2, .u.ival = (int64_t)100 },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 2, .role = 0 } /* fn="pad" */ },
     [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
@@ -8944,7 +8944,7 @@ static const hx_program _hx_program_271 = {
 /* eidx=272 e273 RADMIN2BASE64 : `md5(pad(base64(pass), 100))` (hx.8 line 306) */
 static const char *_hx_callnames_272[] = {
     [0] = NULL,
-    [1] = "base64",
+    [1] = NULL,
     [2] = NULL,
     [3] = "pad",
     [4] = "md5",
@@ -8952,7 +8952,7 @@ static const char *_hx_callnames_272[] = {
 };
 static const hx_inst _hx_code_272[6] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [1] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [2] = { .op = 2, .u.ival = (int64_t)100 },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 2, .role = 0 } /* fn="pad" */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
@@ -9207,7 +9207,7 @@ static const hx_program _hx_program_279 = {
 /* eidx=280 e281 SHA1RADMIN2BASE64 : `sha1(md5(pad(base64(pass), 100)))` (hx.8 line 317) */
 static const char *_hx_callnames_280[] = {
     [0] = NULL,
-    [1] = "base64",
+    [1] = NULL,
     [2] = NULL,
     [3] = "pad",
     [4] = "md5",
@@ -9216,7 +9216,7 @@ static const char *_hx_callnames_280[] = {
 };
 static const hx_inst _hx_code_280[7] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [1] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [2] = { .op = 2, .u.ival = (int64_t)100 },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 2, .role = 0 } /* fn="pad" */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
@@ -9817,7 +9817,7 @@ static const char *_hx_callnames_300[] = {
     [2] = "md5",
     [3] = "sha1",
     [4] = "sha1",
-    [5] = "upper",
+    [5] = NULL,
     [6] = NULL,
     [7] = "md5",
     [8] = NULL,
@@ -9828,7 +9828,7 @@ static const hx_inst _hx_code_300[9] = {
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha1" */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
-    [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [5] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [6] = { .op = 5 },
     [7] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [8] = { .op = 6 },
@@ -9862,7 +9862,7 @@ static const char *_hx_callnames_301[] = {
     [1] = NULL,
     [2] = "sha1",
     [3] = "sha1",
-    [4] = "upper",
+    [4] = NULL,
     [5] = NULL,
     [6] = NULL,
     [7] = NULL,
@@ -9875,7 +9875,7 @@ static const hx_inst _hx_code_301[11] = {
     [1] = { .op = 0, .u.slot = 0 },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha1" */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
-    [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [4] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [5] = { .op = 5 },
     [6] = { .op = 2, .u.ival = (int64_t)0 },
     [7] = { .op = 2, .u.ival = (int64_t)40 },
@@ -11150,13 +11150,13 @@ static const hx_program _hx_program_331 = {
 /* eidx=333 e334 SHA1revp : `sha1(rev(pass))` (hx.8 line 370) */
 static const char *_hx_callnames_333[] = {
     [0] = NULL,
-    [1] = "rev",
+    [1] = NULL,
     [2] = "sha1",
     [3] = NULL,
 };
 static const hx_inst _hx_code_333[4] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="rev" */ },
+    [1] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 3, .policy = 0x0000 } /* convert raw->raw [] premap=rev */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [3] = { .op = 6 },
 };
@@ -11182,13 +11182,13 @@ static const hx_program _hx_program_333 = {
 /* eidx=334 e335 MD5revp : `md5(rev(pass))` (hx.8 line 371) */
 static const char *_hx_callnames_334[] = {
     [0] = NULL,
-    [1] = "rev",
+    [1] = NULL,
     [2] = "md5",
     [3] = NULL,
 };
 static const hx_inst _hx_code_334[4] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="rev" */ },
+    [1] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 3, .policy = 0x0000 } /* convert raw->raw [] premap=rev */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [3] = { .op = 6 },
 };
@@ -11435,7 +11435,7 @@ static const char *_hx_callnames_341[] = {
     [1] = NULL,
     [2] = "sha1",
     [3] = "sha1",
-    [4] = "upper",
+    [4] = NULL,
     [5] = NULL,
     [6] = NULL,
     [7] = NULL,
@@ -11448,7 +11448,7 @@ static const hx_inst _hx_code_341[11] = {
     [1] = { .op = 0, .u.slot = 0 },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha1" */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
-    [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [4] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [5] = { .op = 5 },
     [6] = { .op = 2, .u.ival = (int64_t)0 },
     [7] = { .op = 2, .u.ival = (int64_t)32 },
@@ -11485,15 +11485,15 @@ static const hx_program _hx_program_341 = {
 /* eidx=345 e346 MD5BASE64ROT13 : `md5(base64(rot13(pass)))` (hx.8 line 382) */
 static const char *_hx_callnames_345[] = {
     [0] = NULL,
-    [1] = "rot13",
-    [2] = "base64",
+    [1] = NULL,
+    [2] = NULL,
     [3] = "md5",
     [4] = NULL,
 };
 static const hx_inst _hx_code_345[5] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="rot13" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [1] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 4, .policy = 0x0000 } /* convert raw->raw [] premap=rot13 */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [4] = { .op = 6 },
 };
@@ -11560,7 +11560,7 @@ static const hx_program _hx_program_346 = {
 static const char *_hx_callnames_349[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "upper",
+    [2] = NULL,
     [3] = NULL,
     [4] = NULL,
     [5] = "md5",
@@ -11569,7 +11569,7 @@ static const char *_hx_callnames_349[] = {
 static const hx_inst _hx_code_349[7] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [3] = { .op = 0, .u.slot = 1 },
     [4] = { .op = 5 },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
@@ -11917,7 +11917,7 @@ static const hx_program _hx_program_357 = {
 static const char *_hx_callnames_359[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "base64",
+    [2] = NULL,
     [3] = "sha1",
     [4] = "md5",
     [5] = NULL,
@@ -11925,7 +11925,7 @@ static const char *_hx_callnames_359[] = {
 static const hx_inst _hx_code_359[6] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [5] = { .op = 6 },
@@ -11991,7 +11991,7 @@ static const hx_program _hx_program_360 = {
 static const char *_hx_callnames_361[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "upper",
+    [2] = NULL,
     [3] = "sha1",
     [4] = "md5",
     [5] = NULL,
@@ -11999,7 +11999,7 @@ static const char *_hx_callnames_361[] = {
 static const hx_inst _hx_code_361[6] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [5] = { .op = 6 },
@@ -12028,7 +12028,7 @@ static const char *_hx_callnames_362[] = {
     [0] = NULL,
     [1] = "md5",
     [2] = NULL,
-    [3] = "fromhex",
+    [3] = NULL,
     [4] = NULL,
     [5] = "md5",
     [6] = NULL,
@@ -12037,7 +12037,7 @@ static const hx_inst _hx_code_362[7] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [2] = { .op = 0, .u.slot = 1 },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [3] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [4] = { .op = 5 },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [6] = { .op = 6 },
@@ -12066,7 +12066,7 @@ static const char *_hx_callnames_363[] = {
     [0] = NULL,
     [1] = "md5",
     [2] = NULL,
-    [3] = "fromhex",
+    [3] = NULL,
     [4] = NULL,
     [5] = "sha1",
     [6] = NULL,
@@ -12075,7 +12075,7 @@ static const hx_inst _hx_code_363[7] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [2] = { .op = 0, .u.slot = 1 },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [3] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [4] = { .op = 5 },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [6] = { .op = 6 },
@@ -12104,7 +12104,7 @@ static const char *_hx_callnames_364[] = {
     [0] = NULL,
     [1] = "sha1",
     [2] = NULL,
-    [3] = "fromhex",
+    [3] = NULL,
     [4] = NULL,
     [5] = "sha1",
     [6] = NULL,
@@ -12113,7 +12113,7 @@ static const hx_inst _hx_code_364[7] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [2] = { .op = 0, .u.slot = 1 },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [3] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [4] = { .op = 5 },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [6] = { .op = 6 },
@@ -12142,7 +12142,7 @@ static const char *_hx_callnames_365[] = {
     [0] = NULL,
     [1] = "sha1",
     [2] = NULL,
-    [3] = "fromhex",
+    [3] = NULL,
     [4] = NULL,
     [5] = "md5",
     [6] = NULL,
@@ -12151,7 +12151,7 @@ static const hx_inst _hx_code_365[7] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [2] = { .op = 0, .u.slot = 1 },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [3] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [4] = { .op = 5 },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [6] = { .op = 6 },
@@ -12216,14 +12216,14 @@ static const hx_program _hx_program_366 = {
 /* eidx=367 e368 MD5NTLM : `md5(md4(utf16le(pass)))` (hx.8 line 412) */
 static const char *_hx_callnames_367[] = {
     [0] = NULL,
-    [1] = "utf16le",
+    [1] = NULL,
     [2] = "md4",
     [3] = "md5",
     [4] = NULL,
 };
 static const hx_inst _hx_code_367[5] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [1] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [4] = { .op = 6 },
@@ -12250,13 +12250,13 @@ static const hx_program _hx_program_367 = {
 /* eidx=368 e369 NTLM : `md4(utf16le(pass))` (hx.8 line 413) */
 static const char *_hx_callnames_368[] = {
     [0] = NULL,
-    [1] = "utf16le",
+    [1] = NULL,
     [2] = "md4",
     [3] = NULL,
 };
 static const hx_inst _hx_code_368[4] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [1] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [3] = { .op = 6 },
 };
@@ -12314,17 +12314,17 @@ static const hx_program _hx_program_369 = {
 /* eidx=370 e371 MD5NTLMUC : `md5(upper(md4(utf16le(pass))))` (hx.8 line 415) */
 static const char *_hx_callnames_370[] = {
     [0] = NULL,
-    [1] = "utf16le",
+    [1] = NULL,
     [2] = "md4",
-    [3] = "upper",
+    [3] = NULL,
     [4] = "md5",
     [5] = NULL,
 };
 static const hx_inst _hx_code_370[6] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [1] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [5] = { .op = 6 },
 };
@@ -12459,14 +12459,14 @@ static const hx_program _hx_program_373 = {
 static const char *_hx_callnames_374[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "base64",
+    [2] = NULL,
     [3] = "md5",
     [4] = NULL,
 };
 static const hx_inst _hx_code_374[5] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 5 } /* fn="md5" */ },
     [4] = { .op = 6 },
 };
@@ -12493,14 +12493,14 @@ static const hx_program _hx_program_374 = {
 static const char *_hx_callnames_375[] = {
     [0] = NULL,
     [1] = "sha1",
-    [2] = "base64",
+    [2] = NULL,
     [3] = "md5",
     [4] = NULL,
 };
 static const hx_inst _hx_code_375[5] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha1" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 5 } /* fn="md5" */ },
     [4] = { .op = 6 },
 };
@@ -12527,7 +12527,7 @@ static const hx_program _hx_program_375 = {
 static const char *_hx_callnames_376[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "upper",
+    [2] = NULL,
     [3] = "md5",
     [4] = "sha1",
     [5] = "md5",
@@ -12536,7 +12536,7 @@ static const char *_hx_callnames_376[] = {
 static const hx_inst _hx_code_376[7] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
@@ -12566,7 +12566,7 @@ static const char *_hx_callnames_377[] = {
     [0] = NULL,
     [1] = "md5",
     [2] = NULL,
-    [3] = "fromhex",
+    [3] = NULL,
     [4] = NULL,
     [5] = "sha1",
     [6] = "md5",
@@ -12576,7 +12576,7 @@ static const hx_inst _hx_code_377[8] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [2] = { .op = 0, .u.slot = 1 },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [3] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [4] = { .op = 5 },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
@@ -12667,14 +12667,14 @@ static const hx_program _hx_program_379 = {
 static const char *_hx_callnames_380[] = {
     [0] = NULL,
     [1] = "lm",
-    [2] = "upper",
+    [2] = NULL,
     [3] = "md5",
     [4] = NULL,
 };
 static const hx_inst _hx_code_380[5] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="lm" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [4] = { .op = 6 },
 };
@@ -12744,8 +12744,8 @@ static const char *_hx_callnames_382[] = {
     [6] = NULL,
     [7] = NULL,
     [8] = NULL,
-    [9] = "hex",
-    [10] = "upper",
+    [9] = NULL,
+    [10] = NULL,
     [11] = "md5",
     [12] = NULL,
 };
@@ -12759,8 +12759,8 @@ static const hx_inst _hx_code_382[13] = {
     [6] = { .op = 0, .u.slot = 5 },
     [7] = { .op = 2, .u.ival = (int64_t)1 },
     [8] = { .op = 9, .u.addr = 4 },
-    [9] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="hex" */ },
-    [10] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [9] = { .op = 17, .u.conv = { .from = 9, .to = 10, .premap = 0, .policy = 0x0000 } /* convert raw->hex [] premap=none */ },
+    [10] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [11] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [12] = { .op = 6 },
 };
@@ -12788,7 +12788,7 @@ static const hx_program _hx_program_382 = {
 static const char *_hx_callnames_383[] = {
     [0] = NULL,
     [1] = "sha1",
-    [2] = "upper",
+    [2] = NULL,
     [3] = NULL,
     [4] = NULL,
     [5] = "cut",
@@ -12798,7 +12798,7 @@ static const char *_hx_callnames_383[] = {
 static const hx_inst _hx_code_383[8] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [3] = { .op = 2, .u.ival = (int64_t)0 },
     [4] = { .op = 2, .u.ival = (int64_t)32 },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 3, .role = 0 } /* fn="cut" */ },
@@ -13217,7 +13217,7 @@ static const char *_hx_callnames_395[] = {
     [2] = "md5",
     [3] = "sha1",
     [4] = "md5",
-    [5] = "upper",
+    [5] = NULL,
     [6] = "md5",
     [7] = NULL,
 };
@@ -13227,7 +13227,7 @@ static const hx_inst _hx_code_395[8] = {
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [5] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [7] = { .op = 6 },
 };
@@ -13332,7 +13332,7 @@ static const hx_program _hx_program_397 = {
 static const char *_hx_callnames_398[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "upper",
+    [2] = NULL,
     [3] = NULL,
     [4] = NULL,
     [5] = NULL,
@@ -13343,7 +13343,7 @@ static const char *_hx_callnames_398[] = {
 static const hx_inst _hx_code_398[9] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [3] = { .op = 3, .u.slot = 5 },
     [4] = { .op = 0, .u.slot = 5 },
     [5] = { .op = 0, .u.slot = 5 },
@@ -13803,7 +13803,7 @@ static const hx_program _hx_program_412 = {
 /* eidx=413 e414 SMF : `sha1(lower(user) . pass)` (hx.8 line 466) */
 static const char *_hx_callnames_413[] = {
     [0] = NULL,
-    [1] = "lower",
+    [1] = NULL,
     [2] = NULL,
     [3] = NULL,
     [4] = "sha1",
@@ -13811,7 +13811,7 @@ static const char *_hx_callnames_413[] = {
 };
 static const hx_inst _hx_code_413[6] = {
     [0] = { .op = 0, .u.slot = 4 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="lower" */ },
+    [1] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 1, .policy = 0x0000 } /* convert raw->raw [] premap=lower */ },
     [2] = { .op = 0, .u.slot = 0 },
     [3] = { .op = 5 },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
@@ -13891,7 +13891,7 @@ static const char *_hx_callnames_415[] = {
     [0] = NULL,
     [1] = "mysql3",
     [2] = "md5",
-    [3] = "upper",
+    [3] = NULL,
     [4] = NULL,
     [5] = NULL,
     [6] = "md5",
@@ -13901,7 +13901,7 @@ static const hx_inst _hx_code_415[8] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="mysql3" */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [4] = { .op = 1, .u.stridx = 0 },
     [5] = { .op = 5 },
     [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
@@ -13934,7 +13934,7 @@ static const hx_program _hx_program_415 = {
 static const char *_hx_callnames_416[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "upper",
+    [2] = NULL,
     [3] = NULL,
     [4] = NULL,
     [5] = "md5",
@@ -13943,7 +13943,7 @@ static const char *_hx_callnames_416[] = {
 static const hx_inst _hx_code_416[7] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [3] = { .op = 1, .u.stridx = 0 },
     [4] = { .op = 5 },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
@@ -13975,7 +13975,7 @@ static const hx_program _hx_program_416 = {
 /* eidx=417 e418 MD5NTLMp : `md5(md4(utf16le(pass)) . " ")` (hx.8 line 470) */
 static const char *_hx_callnames_417[] = {
     [0] = NULL,
-    [1] = "utf16le",
+    [1] = NULL,
     [2] = "md4",
     [3] = NULL,
     [4] = NULL,
@@ -13984,7 +13984,7 @@ static const char *_hx_callnames_417[] = {
 };
 static const hx_inst _hx_code_417[7] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [1] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [3] = { .op = 1, .u.stridx = 0 },
     [4] = { .op = 5 },
@@ -14101,7 +14101,7 @@ static const char *_hx_callnames_420[] = {
     [0] = NULL,
     [1] = "lm",
     [2] = NULL,
-    [3] = "utf16le",
+    [3] = NULL,
     [4] = "md4",
     [5] = NULL,
     [6] = "md5",
@@ -14111,7 +14111,7 @@ static const hx_inst _hx_code_420[8] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="lm" */ },
     [2] = { .op = 0, .u.slot = 0 },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [3] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [5] = { .op = 5 },
     [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
@@ -14436,7 +14436,7 @@ static const char *_hx_callnames_429[] = {
     [1] = NULL,
     [2] = NULL,
     [3] = NULL,
-    [4] = "lower",
+    [4] = NULL,
     [5] = NULL,
     [6] = "md5",
     [7] = NULL,
@@ -14446,7 +14446,7 @@ static const hx_inst _hx_code_429[8] = {
     [1] = { .op = 1, .u.stridx = 0 },
     [2] = { .op = 5 },
     [3] = { .op = 0, .u.slot = 0 },
-    [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="lower" */ },
+    [4] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 1, .policy = 0x0000 } /* convert raw->raw [] premap=lower */ },
     [5] = { .op = 5 },
     [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [7] = { .op = 6 },
@@ -14480,7 +14480,7 @@ static const char *_hx_callnames_430[] = {
     [1] = NULL,
     [2] = NULL,
     [3] = NULL,
-    [4] = "lower",
+    [4] = NULL,
     [5] = NULL,
     [6] = NULL,
     [7] = NULL,
@@ -14496,7 +14496,7 @@ static const hx_inst _hx_code_430[14] = {
     [1] = { .op = 1, .u.stridx = 0 },
     [2] = { .op = 5 },
     [3] = { .op = 0, .u.slot = 0 },
-    [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="lower" */ },
+    [4] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 1, .policy = 0x0000 } /* convert raw->raw [] premap=lower */ },
     [5] = { .op = 5 },
     [6] = { .op = 1, .u.stridx = 1 },
     [7] = { .op = 5 },
@@ -14631,22 +14631,22 @@ static const hx_program _hx_program_435 = {
 /* eidx=436 e439 MSCACHE : `md4(md4_bin(utf16le(pass)) . utf16le(lower(user)))` (hx.8 line 493) */
 static const char *_hx_callnames_436[] = {
     [0] = NULL,
-    [1] = "utf16le",
+    [1] = NULL,
     [2] = "md4",
     [3] = NULL,
-    [4] = "lower",
-    [5] = "utf16le",
+    [4] = NULL,
+    [5] = NULL,
     [6] = NULL,
     [7] = "md4",
     [8] = NULL,
 };
 static const hx_inst _hx_code_436[9] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [1] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="md4" */ },
     [3] = { .op = 0, .u.slot = 4 },
-    [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="lower" */ },
-    [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [4] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 1, .policy = 0x0000 } /* convert raw->raw [] premap=lower */ },
+    [5] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [6] = { .op = 5 },
     [7] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [8] = { .op = 6 },
@@ -14877,24 +14877,24 @@ static const hx_program _hx_program_441 = {
 static const char *_hx_callnames_443[] = {
     [0] = NULL,
     [1] = NULL,
-    [2] = "lower",
-    [3] = "rev",
+    [2] = NULL,
+    [3] = NULL,
     [4] = NULL,
     [5] = NULL,
     [6] = NULL,
-    [7] = "utf16le",
+    [7] = NULL,
     [8] = "sha1",
     [9] = NULL,
 };
 static const hx_inst _hx_code_443[10] = {
     [0] = { .op = 0, .u.slot = 1 },
     [1] = { .op = 0, .u.slot = 0 },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="lower" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="rev" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 1, .policy = 0x0000 } /* convert raw->raw [] premap=lower */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 3, .policy = 0x0000 } /* convert raw->raw [] premap=rev */ },
     [4] = { .op = 5 },
     [5] = { .op = 0, .u.slot = 3 },
     [6] = { .op = 5 },
-    [7] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [7] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [8] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [9] = { .op = 6 },
 };
@@ -15210,7 +15210,7 @@ static const char *_hx_callnames_454[] = {
     [0] = NULL,
     [1] = NULL,
     [2] = "sha1",
-    [3] = "base64",
+    [3] = NULL,
     [4] = NULL,
     [5] = NULL,
 };
@@ -15218,7 +15218,7 @@ static const hx_inst _hx_code_454[6] = {
     [0] = { .op = 1, .u.stridx = 0 },
     [1] = { .op = 0, .u.slot = 0 },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha1" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [4] = { .op = 5 },
     [5] = { .op = 6 },
 };
@@ -15286,22 +15286,22 @@ static const hx_program _hx_program_455 = {
 /* eidx=456 e459 YAF-SHA1 : `base64(sha1_bin(utf16le(pass) . frombase64(salt)))` (hx.8 line 515) */
 static const char *_hx_callnames_456[] = {
     [0] = NULL,
-    [1] = "utf16le",
+    [1] = NULL,
     [2] = NULL,
-    [3] = "frombase64",
+    [3] = NULL,
     [4] = NULL,
     [5] = "sha1",
-    [6] = "base64",
+    [6] = NULL,
     [7] = NULL,
 };
 static const hx_inst _hx_code_456[8] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [1] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [2] = { .op = 0, .u.slot = 1 },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="frombase64" */ },
+    [3] = { .op = 17, .u.conv = { .from = 11, .to = 9, .premap = 0, .policy = 0x0100 } /* convert base64->raw [lenient] premap=none */ },
     [4] = { .op = 5 },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha1" */ },
-    [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [6] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [7] = { .op = 6 },
 };
 static const char *_hx_varnames_456[5] = {
@@ -15328,7 +15328,7 @@ static const char *_hx_callnames_457[] = {
     [0] = NULL,
     [1] = "sha1",
     [2] = "md5",
-    [3] = "rev",
+    [3] = NULL,
     [4] = "md5",
     [5] = NULL,
 };
@@ -15336,7 +15336,7 @@ static const hx_inst _hx_code_457[6] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="rev" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 3, .policy = 0x0000 } /* convert raw->raw [] premap=rev */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [5] = { .op = 6 },
 };
@@ -15396,7 +15396,7 @@ static const char *_hx_callnames_459[] = {
     [0] = NULL,
     [1] = "md5",
     [2] = "sha1",
-    [3] = "base64",
+    [3] = NULL,
     [4] = "sha1",
     [5] = "md5",
     [6] = NULL,
@@ -15405,7 +15405,7 @@ static const hx_inst _hx_code_459[7] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [6] = { .op = 6 },
@@ -15507,14 +15507,14 @@ static const hx_program _hx_program_461 = {
 static const char *_hx_callnames_462[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "rev",
+    [2] = NULL,
     [3] = "sha1",
     [4] = NULL,
 };
 static const hx_inst _hx_code_462[5] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="rev" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 3, .policy = 0x0000 } /* convert raw->raw [] premap=rev */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [4] = { .op = 6 },
 };
@@ -15579,7 +15579,7 @@ static const hx_program _hx_program_463 = {
 static const char *_hx_callnames_464[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "rev",
+    [2] = NULL,
     [3] = NULL,
     [4] = NULL,
     [5] = "md5",
@@ -15589,7 +15589,7 @@ static const char *_hx_callnames_464[] = {
 static const hx_inst _hx_code_464[8] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="rev" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 3, .policy = 0x0000 } /* convert raw->raw [] premap=rev */ },
     [3] = { .op = 0, .u.slot = 1 },
     [4] = { .op = 5 },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
@@ -15619,7 +15619,7 @@ static const hx_program _hx_program_464 = {
 static const char *_hx_callnames_465[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "rev",
+    [2] = NULL,
     [3] = NULL,
     [4] = NULL,
     [5] = "sha1",
@@ -15628,7 +15628,7 @@ static const char *_hx_callnames_465[] = {
 static const hx_inst _hx_code_465[7] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="rev" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 3, .policy = 0x0000 } /* convert raw->raw [] premap=rev */ },
     [3] = { .op = 0, .u.slot = 1 },
     [4] = { .op = 5 },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
@@ -15806,7 +15806,7 @@ static const char *_hx_callnames_470[] = {
     [0] = NULL,
     [1] = NULL,
     [2] = "md5",
-    [3] = "rev",
+    [3] = NULL,
     [4] = NULL,
     [5] = "sha1",
     [6] = NULL,
@@ -15815,7 +15815,7 @@ static const hx_inst _hx_code_470[7] = {
     [0] = { .op = 0, .u.slot = 1 },
     [1] = { .op = 0, .u.slot = 0 },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="rev" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 3, .policy = 0x0000 } /* convert raw->raw [] premap=rev */ },
     [4] = { .op = 5 },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [6] = { .op = 6 },
@@ -16015,14 +16015,14 @@ static const hx_program _hx_program_475 = {
 static const char *_hx_callnames_476[] = {
     [0] = NULL,
     [1] = "wrl",
-    [2] = "upper",
+    [2] = NULL,
     [3] = "sha1",
     [4] = NULL,
 };
 static const hx_inst _hx_code_476[5] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="wrl" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [4] = { .op = 6 },
 };
@@ -16223,7 +16223,7 @@ static const hx_program _hx_program_481 = {
 static const char *_hx_callnames_482[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "upper",
+    [2] = NULL,
     [3] = "gost",
     [4] = "md5",
     [5] = NULL,
@@ -16231,7 +16231,7 @@ static const char *_hx_callnames_482[] = {
 static const hx_inst _hx_code_482[6] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="gost" */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [5] = { .op = 6 },
@@ -16442,7 +16442,7 @@ static const hx_program _hx_program_487 = {
 static const char *_hx_callnames_488[] = {
     [0] = NULL,
     [1] = "sha1",
-    [2] = "base64",
+    [2] = NULL,
     [3] = "sha1",
     [4] = "md5",
     [5] = NULL,
@@ -16450,7 +16450,7 @@ static const char *_hx_callnames_488[] = {
 static const hx_inst _hx_code_488[6] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha1" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [5] = { .op = 6 },
@@ -16480,7 +16480,7 @@ static const char *_hx_callnames_489[] = {
     [1] = "sha1",
     [2] = "sha1",
     [3] = "md5",
-    [4] = "rev",
+    [4] = NULL,
     [5] = "md5",
     [6] = NULL,
 };
@@ -16489,7 +16489,7 @@ static const hx_inst _hx_code_489[7] = {
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="rev" */ },
+    [4] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 3, .policy = 0x0000 } /* convert raw->raw [] premap=rev */ },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [6] = { .op = 6 },
 };
@@ -16580,14 +16580,14 @@ static const hx_program _hx_program_491 = {
 static const char *_hx_callnames_492[] = {
     [0] = NULL,
     [1] = "sha256",
-    [2] = "base64",
+    [2] = NULL,
     [3] = "md5",
     [4] = NULL,
 };
 static const hx_inst _hx_code_492[5] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha256" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [4] = { .op = 6 },
 };
@@ -16613,13 +16613,13 @@ static const hx_program _hx_program_492 = {
 /* eidx=493 e496 MD4UTF16 : `md4(utf16le(pass))` (hx.8 line 553) */
 static const char *_hx_callnames_493[] = {
     [0] = NULL,
-    [1] = "utf16le",
+    [1] = NULL,
     [2] = "md4",
     [3] = NULL,
 };
 static const hx_inst _hx_code_493[4] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [1] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [3] = { .op = 6 },
 };
@@ -16646,14 +16646,14 @@ static const hx_program _hx_program_493 = {
 static const char *_hx_callnames_494[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "utf16le",
+    [2] = NULL,
     [3] = "md4",
     [4] = NULL,
 };
 static const hx_inst _hx_code_494[5] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [2] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [4] = { .op = 6 },
 };
@@ -17617,7 +17617,7 @@ static const char *_hx_callnames_521[] = {
     [4] = NULL,
     [5] = NULL,
     [6] = "wperm",
-    [7] = "hex",
+    [7] = NULL,
     [8] = NULL,
 };
 static const hx_inst _hx_code_521[9] = {
@@ -17628,7 +17628,7 @@ static const hx_inst _hx_code_521[9] = {
     [4] = { .op = 2, .u.ival = (int64_t)0 },
     [5] = { .op = 2, .u.ival = (int64_t)1 },
     [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 5, .role = 0 } /* fn="wperm" */ },
-    [7] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="hex" */ },
+    [7] = { .op = 17, .u.conv = { .from = 9, .to = 10, .premap = 0, .policy = 0x0000 } /* convert raw->hex [] premap=none */ },
     [8] = { .op = 6 },
 };
 static const char *_hx_varnames_521[5] = {
@@ -17659,7 +17659,7 @@ static const char *_hx_callnames_522[] = {
     [4] = NULL,
     [5] = NULL,
     [6] = "wperm",
-    [7] = "hex",
+    [7] = NULL,
     [8] = NULL,
 };
 static const hx_inst _hx_code_522[9] = {
@@ -17670,7 +17670,7 @@ static const hx_inst _hx_code_522[9] = {
     [4] = { .op = 2, .u.ival = (int64_t)0 },
     [5] = { .op = 2, .u.ival = (int64_t)3 },
     [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 5, .role = 0 } /* fn="wperm" */ },
-    [7] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="hex" */ },
+    [7] = { .op = 17, .u.conv = { .from = 9, .to = 10, .premap = 0, .policy = 0x0000 } /* convert raw->hex [] premap=none */ },
     [8] = { .op = 6 },
 };
 static const char *_hx_varnames_522[5] = {
@@ -17695,15 +17695,15 @@ static const hx_program _hx_program_522 = {
 /* eidx=523 e526 MD5BASE64BASE64 : `md5(base64(base64(pass)))` (hx.8 line 586) */
 static const char *_hx_callnames_523[] = {
     [0] = NULL,
-    [1] = "base64",
-    [2] = "base64",
+    [1] = NULL,
+    [2] = NULL,
     [3] = "md5",
     [4] = NULL,
 };
 static const hx_inst _hx_code_523[5] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [1] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [4] = { .op = 6 },
 };
@@ -17729,17 +17729,17 @@ static const hx_program _hx_program_523 = {
 /* eidx=524 e527 MD5BASE64BASE64BASE64 : `md5(base64(base64(base64(pass))))` (hx.8 line 587) */
 static const char *_hx_callnames_524[] = {
     [0] = NULL,
-    [1] = "base64",
-    [2] = "base64",
-    [3] = "base64",
+    [1] = NULL,
+    [2] = NULL,
+    [3] = NULL,
     [4] = "md5",
     [5] = NULL,
 };
 static const hx_inst _hx_code_524[6] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [1] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [5] = { .op = 6 },
 };
@@ -18126,22 +18126,22 @@ static const hx_program _hx_program_536 = {
 /* eidx=537 e540 MANGOS : `sha1(upper(user) . ":" . upper(pass))` (hx.8 line 601) */
 static const char *_hx_callnames_537[] = {
     [0] = NULL,
-    [1] = "upper",
+    [1] = NULL,
     [2] = NULL,
     [3] = NULL,
     [4] = NULL,
-    [5] = "upper",
+    [5] = NULL,
     [6] = NULL,
     [7] = "sha1",
     [8] = NULL,
 };
 static const hx_inst _hx_code_537[9] = {
     [0] = { .op = 0, .u.slot = 4 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [1] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [2] = { .op = 1, .u.stridx = 0 },
     [3] = { .op = 5 },
     [4] = { .op = 0, .u.slot = 0 },
-    [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [5] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [6] = { .op = 5 },
     [7] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [8] = { .op = 6 },
@@ -18173,7 +18173,7 @@ static const hx_program _hx_program_537 = {
 static const char *_hx_callnames_538[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "rev",
+    [2] = NULL,
     [3] = NULL,
     [4] = NULL,
     [5] = "md5",
@@ -18182,7 +18182,7 @@ static const char *_hx_callnames_538[] = {
 static const hx_inst _hx_code_538[7] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="rev" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 3, .policy = 0x0000 } /* convert raw->raw [] premap=rev */ },
     [3] = { .op = 0, .u.slot = 1 },
     [4] = { .op = 5 },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
@@ -18287,9 +18287,9 @@ static const char *_hx_callnames_542[] = {
     [0] = NULL,
     [1] = "sha1",
     [2] = NULL,
-    [3] = "fromhex",
+    [3] = NULL,
     [4] = "and",
-    [5] = "hex",
+    [5] = NULL,
     [6] = "md5",
     [7] = NULL,
 };
@@ -18297,9 +18297,9 @@ static const hx_inst _hx_code_542[8] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha1" */ },
     [2] = { .op = 1, .u.stridx = 0 },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [3] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 2, .role = 0 } /* fn="and" */ },
-    [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="hex" */ },
+    [5] = { .op = 17, .u.conv = { .from = 9, .to = 10, .premap = 0, .policy = 0x0000 } /* convert raw->hex [] premap=none */ },
     [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [7] = { .op = 6 },
 };
@@ -18412,7 +18412,7 @@ static const char *_hx_callnames_545[] = {
     [3] = "md5",
     [4] = "sha1",
     [5] = "sha1",
-    [6] = "upper",
+    [6] = NULL,
     [7] = NULL,
     [8] = "mysql3",
     [9] = "md5",
@@ -18425,7 +18425,7 @@ static const hx_inst _hx_code_545[11] = {
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha1" */ },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
-    [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [6] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [7] = { .op = 5 },
     [8] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="mysql3" */ },
     [9] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
@@ -18533,7 +18533,7 @@ static const char *_hx_callnames_548[] = {
     [6] = NULL,
     [7] = NULL,
     [8] = NULL,
-    [9] = "utf16le",
+    [9] = NULL,
     [10] = "md4",
     [11] = NULL,
 };
@@ -18547,7 +18547,7 @@ static const hx_inst _hx_code_548[12] = {
     [6] = { .op = 0, .u.slot = 5 },
     [7] = { .op = 2, .u.ival = (int64_t)1 },
     [8] = { .op = 9, .u.addr = 4 },
-    [9] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [9] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [10] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [11] = { .op = 6 },
 };
@@ -18876,16 +18876,16 @@ static const hx_program _hx_program_555 = {
 static const char *_hx_callnames_556[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "upper",
-    [3] = "utf16le",
+    [2] = NULL,
+    [3] = NULL,
     [4] = "md4",
     [5] = NULL,
 };
 static const hx_inst _hx_code_556[6] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
+    [3] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [5] = { .op = 6 },
 };
@@ -18919,7 +18919,7 @@ static const char *_hx_callnames_557[] = {
     [6] = NULL,
     [7] = NULL,
     [8] = NULL,
-    [9] = "utf16le",
+    [9] = NULL,
     [10] = "md4",
     [11] = NULL,
 };
@@ -18933,7 +18933,7 @@ static const hx_inst _hx_code_557[12] = {
     [6] = { .op = 0, .u.slot = 5 },
     [7] = { .op = 2, .u.ival = (int64_t)2 },
     [8] = { .op = 9, .u.addr = 4 },
-    [9] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [9] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [10] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [11] = { .op = 6 },
 };
@@ -18961,14 +18961,14 @@ static const hx_program _hx_program_557 = {
 static const char *_hx_callnames_558[] = {
     [0] = NULL,
     [1] = "sha1",
-    [2] = "utf16le",
+    [2] = NULL,
     [3] = "md4",
     [4] = NULL,
 };
 static const hx_inst _hx_code_558[5] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [2] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [4] = { .op = 6 },
 };
@@ -19002,7 +19002,7 @@ static const char *_hx_callnames_559[] = {
     [6] = NULL,
     [7] = NULL,
     [8] = NULL,
-    [9] = "utf16le",
+    [9] = NULL,
     [10] = "md4",
     [11] = NULL,
 };
@@ -19016,7 +19016,7 @@ static const hx_inst _hx_code_559[12] = {
     [6] = { .op = 0, .u.slot = 5 },
     [7] = { .op = 2, .u.ival = (int64_t)1 },
     [8] = { .op = 9, .u.addr = 4 },
-    [9] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [9] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [10] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [11] = { .op = 6 },
 };
@@ -19044,14 +19044,14 @@ static const hx_program _hx_program_559 = {
 static const char *_hx_callnames_560[] = {
     [0] = NULL,
     [1] = "sha256",
-    [2] = "utf16le",
+    [2] = NULL,
     [3] = "md4",
     [4] = NULL,
 };
 static const hx_inst _hx_code_560[5] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha256" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [2] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [4] = { .op = 6 },
 };
@@ -19085,7 +19085,7 @@ static const char *_hx_callnames_561[] = {
     [6] = NULL,
     [7] = NULL,
     [8] = NULL,
-    [9] = "utf16le",
+    [9] = NULL,
     [10] = "md4",
     [11] = NULL,
 };
@@ -19099,7 +19099,7 @@ static const hx_inst _hx_code_561[12] = {
     [6] = { .op = 0, .u.slot = 5 },
     [7] = { .op = 2, .u.ival = (int64_t)1 },
     [8] = { .op = 9, .u.addr = 4 },
-    [9] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [9] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [10] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [11] = { .op = 6 },
 };
@@ -19134,7 +19134,7 @@ static const char *_hx_callnames_562[] = {
     [6] = NULL,
     [7] = NULL,
     [8] = NULL,
-    [9] = "utf16le",
+    [9] = NULL,
     [10] = "md4",
     [11] = NULL,
 };
@@ -19148,7 +19148,7 @@ static const hx_inst _hx_code_562[12] = {
     [6] = { .op = 0, .u.slot = 5 },
     [7] = { .op = 2, .u.ival = (int64_t)2 },
     [8] = { .op = 9, .u.addr = 4 },
-    [9] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [9] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [10] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [11] = { .op = 6 },
 };
@@ -19183,7 +19183,7 @@ static const char *_hx_callnames_563[] = {
     [6] = NULL,
     [7] = NULL,
     [8] = NULL,
-    [9] = "utf16le",
+    [9] = NULL,
     [10] = "md4",
     [11] = NULL,
 };
@@ -19197,7 +19197,7 @@ static const hx_inst _hx_code_563[12] = {
     [6] = { .op = 0, .u.slot = 5 },
     [7] = { .op = 2, .u.ival = (int64_t)3 },
     [8] = { .op = 9, .u.addr = 4 },
-    [9] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [9] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [10] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [11] = { .op = 6 },
 };
@@ -19226,7 +19226,7 @@ static const char *_hx_callnames_564[] = {
     [0] = NULL,
     [1] = "md5",
     [2] = "sha1",
-    [3] = "utf16le",
+    [3] = NULL,
     [4] = "md4",
     [5] = NULL,
 };
@@ -19234,7 +19234,7 @@ static const hx_inst _hx_code_564[6] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [3] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [5] = { .op = 6 },
 };
@@ -19262,7 +19262,7 @@ static const char *_hx_callnames_565[] = {
     [0] = NULL,
     [1] = "sha1",
     [2] = "md5",
-    [3] = "utf16le",
+    [3] = NULL,
     [4] = "md4",
     [5] = NULL,
 };
@@ -19270,7 +19270,7 @@ static const hx_inst _hx_code_565[6] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [3] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [5] = { .op = 6 },
 };
@@ -19297,16 +19297,16 @@ static const hx_program _hx_program_565 = {
 static const char *_hx_callnames_566[] = {
     [0] = NULL,
     [1] = "sha256",
-    [2] = "upper",
-    [3] = "utf16le",
+    [2] = NULL,
+    [3] = NULL,
     [4] = "md4",
     [5] = NULL,
 };
 static const hx_inst _hx_code_566[6] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha256" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
+    [3] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [5] = { .op = 6 },
 };
@@ -19332,16 +19332,16 @@ static const hx_program _hx_program_566 = {
 /* eidx=567 e570 MD4UTF16UC : `upper(md4(utf16le(pass)))` (hx.8 line 644) */
 static const char *_hx_callnames_567[] = {
     [0] = NULL,
-    [1] = "utf16le",
+    [1] = NULL,
     [2] = "md4",
-    [3] = "upper",
+    [3] = NULL,
     [4] = NULL,
 };
 static const hx_inst _hx_code_567[5] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [1] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [4] = { .op = 6 },
 };
 static const char *_hx_varnames_567[5] = {
@@ -19367,14 +19367,14 @@ static const hx_program _hx_program_567 = {
 static const char *_hx_callnames_568[] = {
     [0] = NULL,
     [1] = "sha256",
-    [2] = "upper",
+    [2] = NULL,
     [3] = "sha1",
     [4] = NULL,
 };
 static const hx_inst _hx_code_568[5] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha256" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [4] = { .op = 6 },
 };
@@ -19402,7 +19402,7 @@ static const char *_hx_callnames_569[] = {
     [0] = NULL,
     [1] = "md5",
     [2] = "sha1",
-    [3] = "base64",
+    [3] = NULL,
     [4] = "md5",
     [5] = NULL,
 };
@@ -19410,7 +19410,7 @@ static const hx_inst _hx_code_569[6] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [5] = { .op = 6 },
 };
@@ -19472,7 +19472,7 @@ static const char *_hx_callnames_571[] = {
     [0] = NULL,
     [1] = NULL,
     [2] = "descrypt",
-    [3] = "utf16le",
+    [3] = NULL,
     [4] = "md4",
     [5] = NULL,
 };
@@ -19480,7 +19480,7 @@ static const hx_inst _hx_code_571[6] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 0, .u.slot = 1 },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 2, .role = 0 } /* fn="descrypt" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [3] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [5] = { .op = 6 },
 };
@@ -19508,9 +19508,9 @@ static const char *_hx_callnames_572[] = {
     [0] = NULL,
     [1] = "md5",
     [2] = NULL,
-    [3] = "fromhex",
+    [3] = NULL,
     [4] = NULL,
-    [5] = "utf16le",
+    [5] = NULL,
     [6] = "md4",
     [7] = NULL,
 };
@@ -19518,9 +19518,9 @@ static const hx_inst _hx_code_572[8] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [2] = { .op = 0, .u.slot = 1 },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [3] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [4] = { .op = 5 },
-    [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [5] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [7] = { .op = 6 },
 };
@@ -19548,9 +19548,9 @@ static const char *_hx_callnames_573[] = {
     [0] = NULL,
     [1] = "sha1",
     [2] = NULL,
-    [3] = "fromhex",
+    [3] = NULL,
     [4] = NULL,
-    [5] = "utf16le",
+    [5] = NULL,
     [6] = "md4",
     [7] = NULL,
 };
@@ -19558,9 +19558,9 @@ static const hx_inst _hx_code_573[8] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [2] = { .op = 0, .u.slot = 1 },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [3] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [4] = { .op = 5 },
-    [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [5] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [7] = { .op = 6 },
 };
@@ -19699,7 +19699,7 @@ static const char *_hx_callnames_580[] = {
     [0] = NULL,
     [1] = "sha256",
     [2] = "sha256",
-    [3] = "upper",
+    [3] = NULL,
     [4] = "sha1",
     [5] = NULL,
 };
@@ -19707,7 +19707,7 @@ static const hx_inst _hx_code_580[6] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha256" */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha256" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [5] = { .op = 6 },
 };
@@ -19736,7 +19736,7 @@ static const char *_hx_callnames_581[] = {
     [1] = "sha256",
     [2] = "sha256",
     [3] = "sha256",
-    [4] = "upper",
+    [4] = NULL,
     [5] = "sha1",
     [6] = NULL,
 };
@@ -19745,7 +19745,7 @@ static const hx_inst _hx_code_581[7] = {
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha256" */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha256" */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha256" */ },
-    [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [4] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [6] = { .op = 6 },
 };
@@ -19923,7 +19923,7 @@ static const char *_hx_callnames_586[] = {
     [2] = NULL,
     [3] = NULL,
     [4] = "md5",
-    [5] = "upper",
+    [5] = NULL,
     [6] = "sha1",
     [7] = NULL,
 };
@@ -19933,7 +19933,7 @@ static const hx_inst _hx_code_586[8] = {
     [2] = { .op = 0, .u.slot = 1 },
     [3] = { .op = 5 },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [5] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [7] = { .op = 6 },
 };
@@ -20189,7 +20189,7 @@ static const char *_hx_callnames_592[] = {
     [0] = NULL,
     [1] = "md5",
     [2] = "md5",
-    [3] = "upper",
+    [3] = NULL,
     [4] = "sha1",
     [5] = NULL,
 };
@@ -20197,7 +20197,7 @@ static const hx_inst _hx_code_592[6] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [5] = { .op = 6 },
 };
@@ -21035,14 +21035,14 @@ static const hx_program _hx_program_613 = {
 /* eidx=614 e617 SHA1NTLM : `sha1(md4(utf16le(pass)))` (hx.8 line 695) */
 static const char *_hx_callnames_614[] = {
     [0] = NULL,
-    [1] = "utf16le",
+    [1] = NULL,
     [2] = "md4",
     [3] = "sha1",
     [4] = NULL,
 };
 static const hx_inst _hx_code_614[5] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [1] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [4] = { .op = 6 },
@@ -21527,7 +21527,7 @@ static const hx_program _hx_program_626 = {
 static const char *_hx_callnames_627[] = {
     [0] = NULL,
     [1] = "sha256",
-    [2] = "upper",
+    [2] = NULL,
     [3] = NULL,
     [4] = NULL,
     [5] = "cut",
@@ -21537,7 +21537,7 @@ static const char *_hx_callnames_627[] = {
 static const hx_inst _hx_code_627[8] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha256" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [3] = { .op = 2, .u.ival = (int64_t)0 },
     [4] = { .op = 0, .u.slot = 5 },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 3, .role = 0 } /* fn="cut" */ },
@@ -21982,14 +21982,14 @@ static const hx_program _hx_program_639 = {
 /* eidx=640 e643 SHA1MD5BASE64 : `sha1(md5(base64(pass)))` (hx.8 line 722) */
 static const char *_hx_callnames_640[] = {
     [0] = NULL,
-    [1] = "base64",
+    [1] = NULL,
     [2] = "md5",
     [3] = "sha1",
     [4] = NULL,
 };
 static const hx_inst _hx_code_640[5] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [1] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [4] = { .op = 6 },
@@ -22055,17 +22055,17 @@ static const hx_program _hx_program_641 = {
 /* eidx=642 e645 SHA1NTLMUC : `sha1(upper(md4(utf16le(pass))))` (hx.8 line 724) */
 static const char *_hx_callnames_642[] = {
     [0] = NULL,
-    [1] = "utf16le",
+    [1] = NULL,
     [2] = "md4",
-    [3] = "upper",
+    [3] = NULL,
     [4] = "sha1",
     [5] = NULL,
 };
 static const hx_inst _hx_code_642[6] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [1] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [5] = { .op = 6 },
 };
@@ -22238,7 +22238,7 @@ static const char *_hx_callnames_648[] = {
     [0] = NULL,
     [1] = NULL,
     [2] = "md5",
-    [3] = "upper",
+    [3] = NULL,
     [4] = NULL,
     [5] = NULL,
     [6] = NULL,
@@ -22249,7 +22249,7 @@ static const hx_inst _hx_code_648[9] = {
     [0] = { .op = 0, .u.slot = 1 },
     [1] = { .op = 0, .u.slot = 0 },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [4] = { .op = 5 },
     [5] = { .op = 0, .u.slot = 3 },
     [6] = { .op = 5 },
@@ -22279,7 +22279,7 @@ static const hx_program _hx_program_648 = {
 static const char *_hx_callnames_649[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "upper",
+    [2] = NULL,
     [3] = NULL,
     [4] = NULL,
     [5] = "sha1",
@@ -22288,7 +22288,7 @@ static const char *_hx_callnames_649[] = {
 static const hx_inst _hx_code_649[7] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [3] = { .op = 0, .u.slot = 1 },
     [4] = { .op = 5 },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
@@ -22317,7 +22317,7 @@ static const hx_program _hx_program_649 = {
 static const char *_hx_callnames_650[] = {
     [0] = NULL,
     [1] = "wrl",
-    [2] = "upper",
+    [2] = NULL,
     [3] = NULL,
     [4] = NULL,
     [5] = "cut",
@@ -22327,7 +22327,7 @@ static const char *_hx_callnames_650[] = {
 static const hx_inst _hx_code_650[8] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="wrl" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [3] = { .op = 2, .u.ival = (int64_t)0 },
     [4] = { .op = 0, .u.slot = 5 },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 3, .role = 0 } /* fn="cut" */ },
@@ -22524,18 +22524,18 @@ static const hx_program _hx_program_654 = {
 static const char *_hx_callnames_655[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "upper",
+    [2] = NULL,
     [3] = "md5",
-    [4] = "upper",
+    [4] = NULL,
     [5] = "sha1",
     [6] = NULL,
 };
 static const hx_inst _hx_code_655[7] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [4] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [6] = { .op = 6 },
 };
@@ -22601,7 +22601,7 @@ static const char *_hx_callnames_657[] = {
     [0] = NULL,
     [1] = "sha1",
     [2] = "sha1",
-    [3] = "upper",
+    [3] = NULL,
     [4] = NULL,
     [5] = NULL,
     [6] = "cut",
@@ -22612,7 +22612,7 @@ static const hx_inst _hx_code_657[9] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha1" */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [4] = { .op = 2, .u.ival = (int64_t)0 },
     [5] = { .op = 2, .u.ival = (int64_t)32 },
     [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 3, .role = 0 } /* fn="cut" */ },
@@ -22642,7 +22642,7 @@ static const hx_program _hx_program_657 = {
 static const char *_hx_callnames_658[] = {
     [0] = NULL,
     [1] = "sha1",
-    [2] = "upper",
+    [2] = NULL,
     [3] = NULL,
     [4] = NULL,
     [5] = "cut",
@@ -22652,7 +22652,7 @@ static const char *_hx_callnames_658[] = {
 static const hx_inst _hx_code_658[8] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [3] = { .op = 2, .u.ival = (int64_t)0 },
     [4] = { .op = 0, .u.slot = 5 },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 3, .role = 0 } /* fn="cut" */ },
@@ -22683,12 +22683,12 @@ static const hx_program _hx_program_658 = {
 static const char *_hx_callnames_659[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "upper",
+    [2] = NULL,
     [3] = "md5",
-    [4] = "upper",
+    [4] = NULL,
     [5] = NULL,
     [6] = "md5",
-    [7] = "upper",
+    [7] = NULL,
     [8] = NULL,
     [9] = "sha1",
     [10] = NULL,
@@ -22696,12 +22696,12 @@ static const char *_hx_callnames_659[] = {
 static const hx_inst _hx_code_659[11] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [4] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [5] = { .op = 0, .u.slot = 1 },
     [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [7] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [7] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [8] = { .op = 5 },
     [9] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [10] = { .op = 6 },
@@ -22770,7 +22770,7 @@ static const char *_hx_callnames_662[] = {
     [0] = NULL,
     [1] = NULL,
     [2] = "md5",
-    [3] = "upper",
+    [3] = NULL,
     [4] = NULL,
     [5] = "sha1",
     [6] = NULL,
@@ -22779,7 +22779,7 @@ static const hx_inst _hx_code_662[7] = {
     [0] = { .op = 0, .u.slot = 1 },
     [1] = { .op = 0, .u.slot = 0 },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [4] = { .op = 5 },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [6] = { .op = 6 },
@@ -22850,22 +22850,22 @@ static const hx_program _hx_program_663 = {
 static const char *_hx_callnames_664[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "upper",
+    [2] = NULL,
     [3] = "md5",
-    [4] = "upper",
+    [4] = NULL,
     [5] = "md5",
-    [6] = "upper",
+    [6] = NULL,
     [7] = "sha1",
     [8] = NULL,
 };
 static const hx_inst _hx_code_664[9] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [4] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [6] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [7] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [8] = { .op = 6 },
 };
@@ -22892,26 +22892,26 @@ static const hx_program _hx_program_664 = {
 static const char *_hx_callnames_665[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "upper",
+    [2] = NULL,
     [3] = "md5",
-    [4] = "upper",
+    [4] = NULL,
     [5] = "md5",
-    [6] = "upper",
+    [6] = NULL,
     [7] = "md5",
-    [8] = "upper",
+    [8] = NULL,
     [9] = "sha1",
     [10] = NULL,
 };
 static const hx_inst _hx_code_665[11] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [4] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [6] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [7] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [8] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [8] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [9] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [10] = { .op = 6 },
 };
@@ -23023,14 +23023,14 @@ static const hx_program _hx_program_667 = {
 static const char *_hx_callnames_668[] = {
     [0] = NULL,
     [1] = "sha512",
-    [2] = "upper",
+    [2] = NULL,
     [3] = "sha1",
     [4] = NULL,
 };
 static const hx_inst _hx_code_668[5] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha512" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [4] = { .op = 6 },
 };
@@ -23057,7 +23057,7 @@ static const hx_program _hx_program_668 = {
 static const char *_hx_callnames_669[] = {
     [0] = NULL,
     [1] = "wrl",
-    [2] = "upper",
+    [2] = NULL,
     [3] = NULL,
     [4] = NULL,
     [5] = "cut",
@@ -23069,7 +23069,7 @@ static const char *_hx_callnames_669[] = {
 static const hx_inst _hx_code_669[10] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="wrl" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [3] = { .op = 2, .u.ival = (int64_t)0 },
     [4] = { .op = 0, .u.slot = 5 },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 3, .role = 0 } /* fn="cut" */ },
@@ -23709,7 +23709,7 @@ static const hx_program _hx_program_685 = {
 static const char *_hx_callnames_686[] = {
     [0] = NULL,
     [1] = "sha512",
-    [2] = "upper",
+    [2] = NULL,
     [3] = NULL,
     [4] = NULL,
     [5] = "cut",
@@ -23719,7 +23719,7 @@ static const char *_hx_callnames_686[] = {
 static const hx_inst _hx_code_686[8] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha512" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [3] = { .op = 2, .u.ival = (int64_t)0 },
     [4] = { .op = 0, .u.slot = 5 },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 3, .role = 0 } /* fn="cut" */ },
@@ -23751,7 +23751,7 @@ static const char *_hx_callnames_687[] = {
     [0] = NULL,
     [1] = NULL,
     [2] = "sha512",
-    [3] = "upper",
+    [3] = NULL,
     [4] = NULL,
     [5] = NULL,
     [6] = "cut",
@@ -23763,7 +23763,7 @@ static const hx_inst _hx_code_687[10] = {
     [0] = { .op = 0, .u.slot = 1 },
     [1] = { .op = 0, .u.slot = 0 },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha512" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [4] = { .op = 2, .u.ival = (int64_t)0 },
     [5] = { .op = 0, .u.slot = 5 },
     [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 3, .role = 0 } /* fn="cut" */ },
@@ -23796,7 +23796,7 @@ static const char *_hx_callnames_688[] = {
     [0] = NULL,
     [1] = NULL,
     [2] = "sha256",
-    [3] = "upper",
+    [3] = NULL,
     [4] = NULL,
     [5] = NULL,
     [6] = "cut",
@@ -23808,7 +23808,7 @@ static const hx_inst _hx_code_688[10] = {
     [0] = { .op = 0, .u.slot = 1 },
     [1] = { .op = 0, .u.slot = 0 },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha256" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [4] = { .op = 2, .u.ival = (int64_t)0 },
     [5] = { .op = 0, .u.slot = 5 },
     [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 3, .role = 0 } /* fn="cut" */ },
@@ -23840,22 +23840,22 @@ static const hx_program _hx_program_688 = {
 static const char *_hx_callnames_689[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "upper",
+    [2] = NULL,
     [3] = NULL,
     [4] = NULL,
     [5] = "md5",
-    [6] = "upper",
+    [6] = NULL,
     [7] = "sha1",
     [8] = NULL,
 };
 static const hx_inst _hx_code_689[9] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [3] = { .op = 0, .u.slot = 1 },
     [4] = { .op = 5 },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [6] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [7] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [8] = { .op = 6 },
 };
@@ -23919,13 +23919,13 @@ static const hx_program _hx_program_690 = {
 /* eidx=691 e694 MD5DECBASE64 : `md5(frombase64(pass))` (hx.8 line 777) */
 static const char *_hx_callnames_691[] = {
     [0] = NULL,
-    [1] = "frombase64",
+    [1] = NULL,
     [2] = "md5",
     [3] = NULL,
 };
 static const hx_inst _hx_code_691[4] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="frombase64" */ },
+    [1] = { .op = 17, .u.conv = { .from = 11, .to = 9, .premap = 0, .policy = 0x0100 } /* convert base64->raw [lenient] premap=none */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [3] = { .op = 6 },
 };
@@ -23951,13 +23951,13 @@ static const hx_program _hx_program_691 = {
 /* eidx=692 e695 SHA1DECBASE64 : `sha1(frombase64(pass))` (hx.8 line 778) */
 static const char *_hx_callnames_692[] = {
     [0] = NULL,
-    [1] = "frombase64",
+    [1] = NULL,
     [2] = "sha1",
     [3] = NULL,
 };
 static const hx_inst _hx_code_692[4] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="frombase64" */ },
+    [1] = { .op = 17, .u.conv = { .from = 11, .to = 9, .premap = 0, .policy = 0x0100 } /* convert base64->raw [lenient] premap=none */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [3] = { .op = 6 },
 };
@@ -23983,19 +23983,19 @@ static const hx_program _hx_program_692 = {
 /* eidx=693 e696 SHA1MD5UCSHA1BASE64 : `sha1(upper(md5(sha1(base64(pass)))))` (hx.8 line 779) */
 static const char *_hx_callnames_693[] = {
     [0] = NULL,
-    [1] = "base64",
+    [1] = NULL,
     [2] = "sha1",
     [3] = "md5",
-    [4] = "upper",
+    [4] = NULL,
     [5] = "sha1",
     [6] = NULL,
 };
 static const hx_inst _hx_code_693[7] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [1] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [4] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [6] = { .op = 6 },
 };
@@ -24104,22 +24104,22 @@ static const hx_program _hx_program_695 = {
 static const char *_hx_callnames_696[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "upper",
+    [2] = NULL,
     [3] = "sha1",
-    [4] = "upper",
+    [4] = NULL,
     [5] = "md5",
-    [6] = "upper",
+    [6] = NULL,
     [7] = "sha1",
     [8] = NULL,
 };
 static const hx_inst _hx_code_696[9] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
-    [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [4] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [6] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [7] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [8] = { .op = 6 },
 };
@@ -24223,14 +24223,14 @@ static const hx_program _hx_program_698 = {
 static const char *_hx_callnames_700[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "frombase64",
+    [2] = NULL,
     [3] = "md5",
     [4] = NULL,
 };
 static const hx_inst _hx_code_700[5] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="frombase64" */ },
+    [2] = { .op = 17, .u.conv = { .from = 11, .to = 9, .premap = 0, .policy = 0x0100 } /* convert base64->raw [lenient] premap=none */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [4] = { .op = 6 },
 };
@@ -24379,7 +24379,7 @@ static const char *_hx_callnames_705[] = {
     [6] = NULL,
     [7] = NULL,
     [8] = NULL,
-    [9] = "utf16le",
+    [9] = NULL,
     [10] = "md4",
     [11] = NULL,
 };
@@ -24393,7 +24393,7 @@ static const hx_inst _hx_code_705[12] = {
     [6] = { .op = 0, .u.slot = 5 },
     [7] = { .op = 2, .u.ival = (int64_t)4 },
     [8] = { .op = 9, .u.addr = 4 },
-    [9] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [9] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [10] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [11] = { .op = 6 },
 };
@@ -24428,8 +24428,8 @@ static const char *_hx_callnames_706[] = {
     [6] = NULL,
     [7] = NULL,
     [8] = NULL,
-    [9] = "hex",
-    [10] = "upper",
+    [9] = NULL,
+    [10] = NULL,
     [11] = "sha1",
     [12] = NULL,
 };
@@ -24443,8 +24443,8 @@ static const hx_inst _hx_code_706[13] = {
     [6] = { .op = 0, .u.slot = 5 },
     [7] = { .op = 2, .u.ival = (int64_t)2 },
     [8] = { .op = 9, .u.addr = 4 },
-    [9] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="hex" */ },
-    [10] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [9] = { .op = 17, .u.conv = { .from = 9, .to = 10, .premap = 0, .policy = 0x0000 } /* convert raw->hex [] premap=none */ },
+    [10] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [11] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [12] = { .op = 6 },
 };
@@ -24545,7 +24545,7 @@ static const char *_hx_callnames_709[] = {
     [1] = NULL,
     [2] = "sha1",
     [3] = "sha1",
-    [4] = "upper",
+    [4] = NULL,
     [5] = NULL,
     [6] = "md5",
     [7] = "sha1",
@@ -24556,7 +24556,7 @@ static const hx_inst _hx_code_709[9] = {
     [1] = { .op = 0, .u.slot = 0 },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha1" */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
-    [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [4] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [5] = { .op = 5 },
     [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [7] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
@@ -24591,7 +24591,7 @@ static const char *_hx_callnames_710[] = {
     [1] = NULL,
     [2] = "sha1",
     [3] = "sha1",
-    [4] = "upper",
+    [4] = NULL,
     [5] = NULL,
     [6] = "md5",
     [7] = "md5",
@@ -24603,7 +24603,7 @@ static const hx_inst _hx_code_710[10] = {
     [1] = { .op = 0, .u.slot = 0 },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha1" */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
-    [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [4] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [5] = { .op = 5 },
     [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [7] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
@@ -24707,7 +24707,7 @@ static const hx_program _hx_program_712 = {
 static const char *_hx_callnames_713[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "upper",
+    [2] = NULL,
     [3] = "md5",
     [4] = "sha1",
     [5] = NULL,
@@ -24715,7 +24715,7 @@ static const char *_hx_callnames_713[] = {
 static const hx_inst _hx_code_713[6] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [5] = { .op = 6 },
@@ -24743,9 +24743,9 @@ static const hx_program _hx_program_713 = {
 static const char *_hx_callnames_714[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "upper",
+    [2] = NULL,
     [3] = "md5",
-    [4] = "upper",
+    [4] = NULL,
     [5] = "md5",
     [6] = "sha1",
     [7] = NULL,
@@ -24753,9 +24753,9 @@ static const char *_hx_callnames_714[] = {
 static const hx_inst _hx_code_714[8] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [4] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [7] = { .op = 6 },
@@ -24826,7 +24826,7 @@ static const hx_program _hx_program_716 = {
 static const char *_hx_callnames_717[] = {
     [0] = NULL,
     [1] = "sha1",
-    [2] = "upper",
+    [2] = NULL,
     [3] = NULL,
     [4] = NULL,
     [5] = "sha1",
@@ -24835,7 +24835,7 @@ static const char *_hx_callnames_717[] = {
 static const hx_inst _hx_code_717[7] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [3] = { .op = 0, .u.slot = 1 },
     [4] = { .op = 5 },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
@@ -24905,23 +24905,23 @@ static const hx_program _hx_program_718 = {
 /* eidx=719 e722 SHA1MD4UTF16UCMD4UTF16UC : `sha1(upper(md4(utf16le(upper(md4(utf16le(pass)))))))` (hx.8 line 806) */
 static const char *_hx_callnames_719[] = {
     [0] = NULL,
-    [1] = "utf16le",
+    [1] = NULL,
     [2] = "md4",
-    [3] = "upper",
-    [4] = "utf16le",
+    [3] = NULL,
+    [4] = NULL,
     [5] = "md4",
-    [6] = "upper",
+    [6] = NULL,
     [7] = "sha1",
     [8] = NULL,
 };
 static const hx_inst _hx_code_719[9] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [1] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
-    [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
+    [4] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
-    [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [6] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [7] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [8] = { .op = 6 },
 };
@@ -25077,13 +25077,13 @@ static const hx_program _hx_program_723 = {
 /* eidx=724 e727 SHA1UTF16LE : `sha1(utf16le(pass))` (hx.8 line 811) */
 static const char *_hx_callnames_724[] = {
     [0] = NULL,
-    [1] = "utf16le",
+    [1] = NULL,
     [2] = "sha1",
     [3] = NULL,
 };
 static const hx_inst _hx_code_724[4] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [1] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [3] = { .op = 6 },
 };
@@ -25109,18 +25109,18 @@ static const hx_program _hx_program_724 = {
 /* eidx=725 e728 SHA1UTF16BEZ : `sha1(utf16be(pass) . fromhex("00"))` (hx.8 line 812) */
 static const char *_hx_callnames_725[] = {
     [0] = NULL,
-    [1] = "utf16be",
+    [1] = NULL,
     [2] = NULL,
-    [3] = "fromhex",
+    [3] = NULL,
     [4] = NULL,
     [5] = "sha1",
     [6] = NULL,
 };
 static const hx_inst _hx_code_725[7] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16be" */ },
+    [1] = { .op = 17, .u.conv = { .from = 1, .to = 3, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16be [null] premap=none */ },
     [2] = { .op = 1, .u.stridx = 0 },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [3] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [4] = { .op = 5 },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [6] = { .op = 6 },
@@ -25151,18 +25151,18 @@ static const hx_program _hx_program_725 = {
 /* eidx=726 e729 SHA1ZUTF16LE : `sha1(fromhex("00") . utf16le(pass))` (hx.8 line 813) */
 static const char *_hx_callnames_726[] = {
     [0] = NULL,
-    [1] = "fromhex",
+    [1] = NULL,
     [2] = NULL,
-    [3] = "utf16le",
+    [3] = NULL,
     [4] = NULL,
     [5] = "sha1",
     [6] = NULL,
 };
 static const hx_inst _hx_code_726[7] = {
     [0] = { .op = 1, .u.stridx = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [1] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [2] = { .op = 0, .u.slot = 0 },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [3] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [4] = { .op = 5 },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [6] = { .op = 6 },
@@ -25193,13 +25193,13 @@ static const hx_program _hx_program_726 = {
 /* eidx=727 e730 SHA1UCUTF16LE : `sha1_uc(utf16le(pass))` (hx.8 line 814) */
 static const char *_hx_callnames_727[] = {
     [0] = NULL,
-    [1] = "utf16le",
+    [1] = NULL,
     [2] = "sha1",
     [3] = NULL,
 };
 static const hx_inst _hx_code_727[4] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [1] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 5 } /* fn="sha1" */ },
     [3] = { .op = 6 },
 };
@@ -25226,13 +25226,13 @@ static const hx_program _hx_program_727 = {
 /* eidx=729 e732 SHA1UTF7 : `sha1(utf7(pass))` (hx.8 line 817) */
 static const char *_hx_callnames_729[] = {
     [0] = NULL,
-    [1] = "utf7",
+    [1] = NULL,
     [2] = "sha1",
     [3] = NULL,
 };
 static const hx_inst _hx_code_729[4] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf7" */ },
+    [1] = { .op = 17, .u.conv = { .from = 1, .to = 4, .premap = 0, .policy = 0x0001 } /* convert utf8->utf7 [null] premap=none */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [3] = { .op = 6 },
 };
@@ -25260,14 +25260,14 @@ static const hx_program _hx_program_729 = {
 static const char *_hx_callnames_731[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "base64",
+    [2] = NULL,
     [3] = "sha1",
     [4] = NULL,
 };
 static const hx_inst _hx_code_731[5] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [4] = { .op = 6 },
 };
@@ -25295,7 +25295,7 @@ static const char *_hx_callnames_732[] = {
     [0] = NULL,
     [1] = NULL,
     [2] = "sha1",
-    [3] = "upper",
+    [3] = NULL,
     [4] = NULL,
     [5] = "sha1",
     [6] = NULL,
@@ -25304,7 +25304,7 @@ static const hx_inst _hx_code_732[7] = {
     [0] = { .op = 0, .u.slot = 1 },
     [1] = { .op = 0, .u.slot = 0 },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [4] = { .op = 5 },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [6] = { .op = 6 },
@@ -25457,7 +25457,7 @@ static const char *_hx_callnames_737[] = {
     [3] = NULL,
     [4] = "md5",
     [5] = NULL,
-    [6] = "fromhex",
+    [6] = NULL,
     [7] = NULL,
     [8] = "sha1",
     [9] = NULL,
@@ -25469,7 +25469,7 @@ static const hx_inst _hx_code_737[10] = {
     [3] = { .op = 5 },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [5] = { .op = 1, .u.stridx = 0 },
-    [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [6] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [7] = { .op = 5 },
     [8] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [9] = { .op = 6 },
@@ -25506,7 +25506,7 @@ static const char *_hx_callnames_738[] = {
     [4] = NULL,
     [5] = "md5",
     [6] = NULL,
-    [7] = "fromhex",
+    [7] = NULL,
     [8] = NULL,
     [9] = "sha1",
     [10] = NULL,
@@ -25519,7 +25519,7 @@ static const hx_inst _hx_code_738[11] = {
     [4] = { .op = 5 },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [6] = { .op = 1, .u.stridx = 0 },
-    [7] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [7] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [8] = { .op = 5 },
     [9] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [10] = { .op = 6 },
@@ -25749,16 +25749,16 @@ static const hx_program _hx_program_743 = {
 static const char *_hx_callnames_744[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "upper",
-    [3] = "base64",
+    [2] = NULL,
+    [3] = NULL,
     [4] = "sha1",
     [5] = NULL,
 };
 static const hx_inst _hx_code_744[6] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [5] = { .op = 6 },
 };
@@ -25904,13 +25904,13 @@ static const hx_program _hx_program_748 = {
 /* eidx=749 e752 SHA1UTF16BE : `sha1(utf16be(pass))` (hx.8 line 839) */
 static const char *_hx_callnames_749[] = {
     [0] = NULL,
-    [1] = "utf16be",
+    [1] = NULL,
     [2] = "sha1",
     [3] = NULL,
 };
 static const hx_inst _hx_code_749[4] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16be" */ },
+    [1] = { .op = 17, .u.conv = { .from = 1, .to = 3, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16be [null] premap=none */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [3] = { .op = 6 },
 };
@@ -26042,10 +26042,10 @@ static const hx_program _hx_program_752 = {
 static const char *_hx_callnames_753[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "upper",
+    [2] = NULL,
     [3] = "md5",
     [4] = "md5",
-    [5] = "upper",
+    [5] = NULL,
     [6] = "md5",
     [7] = "sha1",
     [8] = NULL,
@@ -26053,10 +26053,10 @@ static const char *_hx_callnames_753[] = {
 static const hx_inst _hx_code_753[9] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [5] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [7] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [8] = { .op = 6 },
@@ -26085,9 +26085,9 @@ static const char *_hx_callnames_754[] = {
     [0] = NULL,
     [1] = NULL,
     [2] = "md5",
-    [3] = "upper",
+    [3] = NULL,
     [4] = "md5",
-    [5] = "upper",
+    [5] = NULL,
     [6] = NULL,
     [7] = "sha1",
     [8] = NULL,
@@ -26096,9 +26096,9 @@ static const hx_inst _hx_code_754[9] = {
     [0] = { .op = 0, .u.slot = 1 },
     [1] = { .op = 0, .u.slot = 0 },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [5] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [6] = { .op = 5 },
     [7] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [8] = { .op = 6 },
@@ -26168,7 +26168,7 @@ static const char *_hx_callnames_757[] = {
     [2] = "md5",
     [3] = "sha1",
     [4] = "sha1",
-    [5] = "upper",
+    [5] = NULL,
     [6] = NULL,
     [7] = "sha1",
     [8] = NULL,
@@ -26179,7 +26179,7 @@ static const hx_inst _hx_code_757[9] = {
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha1" */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
-    [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [5] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [6] = { .op = 5 },
     [7] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [8] = { .op = 6 },
@@ -26215,7 +26215,7 @@ static const char *_hx_callnames_758[] = {
     [3] = "md5",
     [4] = "sha1",
     [5] = "sha1",
-    [6] = "upper",
+    [6] = NULL,
     [7] = NULL,
     [8] = "sha1",
     [9] = NULL,
@@ -26227,7 +26227,7 @@ static const hx_inst _hx_code_758[10] = {
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha1" */ },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
-    [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [6] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [7] = { .op = 5 },
     [8] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [9] = { .op = 6 },
@@ -26259,14 +26259,14 @@ static const hx_program _hx_program_758 = {
 static const char *_hx_callnames_759[] = {
     [0] = NULL,
     [1] = "sha1",
-    [2] = "rev",
+    [2] = NULL,
     [3] = "sha1",
     [4] = NULL,
 };
 static const hx_inst _hx_code_759[5] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="rev" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 3, .policy = 0x0000 } /* convert raw->raw [] premap=rev */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [4] = { .op = 6 },
 };
@@ -26398,18 +26398,18 @@ static const hx_program _hx_program_763 = {
 static const char *_hx_callnames_764[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "base64",
+    [2] = NULL,
     [3] = "md5",
-    [4] = "frombase64",
+    [4] = NULL,
     [5] = "md5",
     [6] = NULL,
 };
 static const hx_inst _hx_code_764[7] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="frombase64" */ },
+    [4] = { .op = 17, .u.conv = { .from = 11, .to = 9, .premap = 0, .policy = 0x0100 } /* convert base64->raw [lenient] premap=none */ },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [6] = { .op = 6 },
 };
@@ -26435,15 +26435,15 @@ static const hx_program _hx_program_764 = {
 /* eidx=765 e768 SHA1revBASE64 : `sha1(rev(base64(pass)))` (hx.8 line 855) */
 static const char *_hx_callnames_765[] = {
     [0] = NULL,
-    [1] = "base64",
-    [2] = "rev",
+    [1] = NULL,
+    [2] = NULL,
     [3] = "sha1",
     [4] = NULL,
 };
 static const hx_inst _hx_code_765[5] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="rev" */ },
+    [1] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 3, .policy = 0x0000 } /* convert raw->raw [] premap=rev */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [4] = { .op = 6 },
 };
@@ -26637,7 +26637,7 @@ static const char *_hx_callnames_772[] = {
     [6] = NULL,
     [7] = NULL,
     [8] = NULL,
-    [9] = "utf16le",
+    [9] = NULL,
     [10] = "md4",
     [11] = NULL,
 };
@@ -26651,7 +26651,7 @@ static const hx_inst _hx_code_772[12] = {
     [6] = { .op = 0, .u.slot = 5 },
     [7] = { .op = 2, .u.ival = (int64_t)3 },
     [8] = { .op = 9, .u.addr = 4 },
-    [9] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [9] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [10] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [11] = { .op = 6 },
 };
@@ -26679,16 +26679,16 @@ static const hx_program _hx_program_772 = {
 static const char *_hx_callnames_773[] = {
     [0] = NULL,
     [1] = "sha1",
-    [2] = "upper",
-    [3] = "utf16le",
+    [2] = NULL,
+    [3] = NULL,
     [4] = "md4",
     [5] = NULL,
 };
 static const hx_inst _hx_code_773[6] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
+    [3] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [5] = { .op = 6 },
 };
@@ -26718,7 +26718,7 @@ static const char *_hx_callnames_776[] = {
     [0] = NULL,
     [1] = "md5",
     [2] = "sha256",
-    [3] = "utf16le",
+    [3] = NULL,
     [4] = "md4",
     [5] = NULL,
 };
@@ -26726,7 +26726,7 @@ static const hx_inst _hx_code_776[6] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha256" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [3] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [5] = { .op = 6 },
 };
@@ -26754,7 +26754,7 @@ static const char *_hx_callnames_777[] = {
     [0] = NULL,
     [1] = "sha1",
     [2] = "sha256",
-    [3] = "utf16le",
+    [3] = NULL,
     [4] = "md4",
     [5] = NULL,
 };
@@ -26762,7 +26762,7 @@ static const hx_inst _hx_code_777[6] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha256" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [3] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [5] = { .op = 6 },
 };
@@ -26792,7 +26792,7 @@ static const char *_hx_callnames_778[] = {
     [2] = NULL,
     [3] = "md5",
     [4] = NULL,
-    [5] = "utf16le",
+    [5] = NULL,
     [6] = "md4",
     [7] = NULL,
 };
@@ -26802,7 +26802,7 @@ static const hx_inst _hx_code_778[8] = {
     [2] = { .op = 0, .u.slot = 0 },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [4] = { .op = 5 },
-    [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [5] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [7] = { .op = 6 },
 };
@@ -26833,7 +26833,7 @@ static const char *_hx_callnames_779[] = {
     [3] = "sha1",
     [4] = "md5",
     [5] = NULL,
-    [6] = "utf16le",
+    [6] = NULL,
     [7] = "md4",
     [8] = NULL,
 };
@@ -26844,7 +26844,7 @@ static const hx_inst _hx_code_779[9] = {
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [5] = { .op = 5 },
-    [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [6] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [7] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [8] = { .op = 6 },
 };
@@ -26874,7 +26874,7 @@ static const char *_hx_callnames_780[] = {
     [2] = NULL,
     [3] = "md5",
     [4] = NULL,
-    [5] = "utf16le",
+    [5] = NULL,
     [6] = "md4",
     [7] = NULL,
 };
@@ -26884,7 +26884,7 @@ static const hx_inst _hx_code_780[8] = {
     [2] = { .op = 0, .u.slot = 1 },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [4] = { .op = 5 },
-    [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [5] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [7] = { .op = 6 },
 };
@@ -26921,7 +26921,7 @@ static const char *_hx_callnames_781[] = {
     [9] = NULL,
     [10] = "md5",
     [11] = NULL,
-    [12] = "utf16le",
+    [12] = NULL,
     [13] = "md4",
     [14] = NULL,
 };
@@ -26938,7 +26938,7 @@ static const hx_inst _hx_code_781[15] = {
     [9] = { .op = 0, .u.slot = 1 },
     [10] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [11] = { .op = 5 },
-    [12] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [12] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [13] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [14] = { .op = 6 },
 };
@@ -26973,7 +26973,7 @@ static const char *_hx_callnames_782[] = {
     [6] = "cut",
     [7] = "md5",
     [8] = NULL,
-    [9] = "utf16le",
+    [9] = NULL,
     [10] = "md4",
     [11] = NULL,
 };
@@ -26987,7 +26987,7 @@ static const hx_inst _hx_code_782[12] = {
     [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 3, .role = 0 } /* fn="cut" */ },
     [7] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [8] = { .op = 5 },
-    [9] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [9] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [10] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [11] = { .op = 6 },
 };
@@ -27013,13 +27013,13 @@ static const hx_program _hx_program_782 = {
 /* eidx=783 e786 NTLMH : `md4(utf16le(pass))` (hx.8 line 879) */
 static const char *_hx_callnames_783[] = {
     [0] = NULL,
-    [1] = "utf16le",
+    [1] = NULL,
     [2] = "md4",
     [3] = NULL,
 };
 static const hx_inst _hx_code_783[4] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [1] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [3] = { .op = 6 },
 };
@@ -27046,14 +27046,14 @@ static const hx_program _hx_program_783 = {
 static const char *_hx_callnames_784[] = {
     [0] = NULL,
     [1] = "mysql3",
-    [2] = "utf16le",
+    [2] = NULL,
     [3] = "md4",
     [4] = NULL,
 };
 static const hx_inst _hx_code_784[5] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="mysql3" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [2] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [4] = { .op = 6 },
 };
@@ -27079,15 +27079,15 @@ static const hx_program _hx_program_784 = {
 /* eidx=785 e788 MD4UTF16BASE64 : `md4(utf16le(base64(pass)))` (hx.8 line 883) */
 static const char *_hx_callnames_785[] = {
     [0] = NULL,
-    [1] = "base64",
-    [2] = "utf16le",
+    [1] = NULL,
+    [2] = NULL,
     [3] = "md4",
     [4] = NULL,
 };
 static const hx_inst _hx_code_785[5] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [1] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
+    [2] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [4] = { .op = 6 },
 };
@@ -27113,17 +27113,17 @@ static const hx_program _hx_program_785 = {
 /* eidx=786 e789 MD4UTF16revBASE64x : `md4(utf16le(rev(base64(pass))))` (hx.8 line 885) */
 static const char *_hx_callnames_786[] = {
     [0] = NULL,
-    [1] = "base64",
-    [2] = "rev",
-    [3] = "utf16le",
+    [1] = NULL,
+    [2] = NULL,
+    [3] = NULL,
     [4] = "md4",
     [5] = NULL,
 };
 static const hx_inst _hx_code_786[6] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="rev" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [1] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 3, .policy = 0x0000 } /* convert raw->raw [] premap=rev */ },
+    [3] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [5] = { .op = 6 },
 };
@@ -27150,14 +27150,14 @@ static const hx_program _hx_program_786 = {
 static const char *_hx_callnames_787[] = {
     [0] = NULL,
     [1] = "sha256",
-    [2] = "base64",
+    [2] = NULL,
     [3] = "sha1",
     [4] = NULL,
 };
 static const hx_inst _hx_code_787[5] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha256" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [4] = { .op = 6 },
 };
@@ -27184,16 +27184,16 @@ static const hx_program _hx_program_787 = {
 static const char *_hx_callnames_788[] = {
     [0] = NULL,
     [1] = "sha256",
-    [2] = "base64",
-    [3] = "utf16le",
+    [2] = NULL,
+    [3] = NULL,
     [4] = "md4",
     [5] = NULL,
 };
 static const hx_inst _hx_code_788[6] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha256" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
+    [3] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [5] = { .op = 6 },
 };
@@ -27475,13 +27475,13 @@ static const hx_program _hx_program_796 = {
 /* eidx=797 e800 MD5UTF16LE : `md5(utf16le(pass))` (hx.8 line 897) */
 static const char *_hx_callnames_797[] = {
     [0] = NULL,
-    [1] = "utf16le",
+    [1] = NULL,
     [2] = "md5",
     [3] = NULL,
 };
 static const hx_inst _hx_code_797[4] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [1] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [3] = { .op = 6 },
 };
@@ -27507,7 +27507,7 @@ static const hx_program _hx_program_797 = {
 /* eidx=798 e801 MD5UTF16LEPASSSALT : `md5(utf16le(pass) . salt)` (hx.8 line 898) */
 static const char *_hx_callnames_798[] = {
     [0] = NULL,
-    [1] = "utf16le",
+    [1] = NULL,
     [2] = NULL,
     [3] = NULL,
     [4] = "md5",
@@ -27515,7 +27515,7 @@ static const char *_hx_callnames_798[] = {
 };
 static const hx_inst _hx_code_798[6] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [1] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [2] = { .op = 0, .u.slot = 1 },
     [3] = { .op = 5 },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
@@ -27544,7 +27544,7 @@ static const hx_program _hx_program_798 = {
 static const char *_hx_callnames_799[] = {
     [0] = NULL,
     [1] = NULL,
-    [2] = "utf16le",
+    [2] = NULL,
     [3] = NULL,
     [4] = "md5",
     [5] = NULL,
@@ -27552,7 +27552,7 @@ static const char *_hx_callnames_799[] = {
 static const hx_inst _hx_code_799[6] = {
     [0] = { .op = 0, .u.slot = 1 },
     [1] = { .op = 0, .u.slot = 0 },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [2] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [3] = { .op = 5 },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [5] = { .op = 6 },
@@ -27579,7 +27579,7 @@ static const hx_program _hx_program_799 = {
 /* eidx=800 e803 SHA1UTF16LEPASSSALT : `sha1(utf16le(pass) . salt)` (hx.8 line 900) */
 static const char *_hx_callnames_800[] = {
     [0] = NULL,
-    [1] = "utf16le",
+    [1] = NULL,
     [2] = NULL,
     [3] = NULL,
     [4] = "sha1",
@@ -27587,7 +27587,7 @@ static const char *_hx_callnames_800[] = {
 };
 static const hx_inst _hx_code_800[6] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [1] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [2] = { .op = 0, .u.slot = 1 },
     [3] = { .op = 5 },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
@@ -27616,7 +27616,7 @@ static const hx_program _hx_program_800 = {
 static const char *_hx_callnames_801[] = {
     [0] = NULL,
     [1] = NULL,
-    [2] = "utf16le",
+    [2] = NULL,
     [3] = NULL,
     [4] = "sha1",
     [5] = NULL,
@@ -27624,7 +27624,7 @@ static const char *_hx_callnames_801[] = {
 static const hx_inst _hx_code_801[6] = {
     [0] = { .op = 0, .u.slot = 1 },
     [1] = { .op = 0, .u.slot = 0 },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [2] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [3] = { .op = 5 },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [5] = { .op = 6 },
@@ -27651,13 +27651,13 @@ static const hx_program _hx_program_801 = {
 /* eidx=802 e805 SHA256UTF16LE : `sha256(utf16le(pass))` (hx.8 line 902) */
 static const char *_hx_callnames_802[] = {
     [0] = NULL,
-    [1] = "utf16le",
+    [1] = NULL,
     [2] = "sha256",
     [3] = NULL,
 };
 static const hx_inst _hx_code_802[4] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [1] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha256" */ },
     [3] = { .op = 6 },
 };
@@ -27683,7 +27683,7 @@ static const hx_program _hx_program_802 = {
 /* eidx=803 e806 SHA256UTF16LEPASSSALT : `sha256(utf16le(pass) . salt)` (hx.8 line 903) */
 static const char *_hx_callnames_803[] = {
     [0] = NULL,
-    [1] = "utf16le",
+    [1] = NULL,
     [2] = NULL,
     [3] = NULL,
     [4] = "sha256",
@@ -27691,7 +27691,7 @@ static const char *_hx_callnames_803[] = {
 };
 static const hx_inst _hx_code_803[6] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [1] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [2] = { .op = 0, .u.slot = 1 },
     [3] = { .op = 5 },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha256" */ },
@@ -27720,7 +27720,7 @@ static const hx_program _hx_program_803 = {
 static const char *_hx_callnames_804[] = {
     [0] = NULL,
     [1] = NULL,
-    [2] = "utf16le",
+    [2] = NULL,
     [3] = NULL,
     [4] = "sha256",
     [5] = NULL,
@@ -27728,7 +27728,7 @@ static const char *_hx_callnames_804[] = {
 static const hx_inst _hx_code_804[6] = {
     [0] = { .op = 0, .u.slot = 1 },
     [1] = { .op = 0, .u.slot = 0 },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [2] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [3] = { .op = 5 },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha256" */ },
     [5] = { .op = 6 },
@@ -27755,13 +27755,13 @@ static const hx_program _hx_program_804 = {
 /* eidx=805 e808 SHA512UTF16LE : `sha512(utf16le(pass))` (hx.8 line 905) */
 static const char *_hx_callnames_805[] = {
     [0] = NULL,
-    [1] = "utf16le",
+    [1] = NULL,
     [2] = "sha512",
     [3] = NULL,
 };
 static const hx_inst _hx_code_805[4] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [1] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha512" */ },
     [3] = { .op = 6 },
 };
@@ -27787,7 +27787,7 @@ static const hx_program _hx_program_805 = {
 /* eidx=806 e809 SHA512UTF16LEPASSSALT : `sha512(utf16le(pass) . salt)` (hx.8 line 906) */
 static const char *_hx_callnames_806[] = {
     [0] = NULL,
-    [1] = "utf16le",
+    [1] = NULL,
     [2] = NULL,
     [3] = NULL,
     [4] = "sha512",
@@ -27795,7 +27795,7 @@ static const char *_hx_callnames_806[] = {
 };
 static const hx_inst _hx_code_806[6] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [1] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [2] = { .op = 0, .u.slot = 1 },
     [3] = { .op = 5 },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha512" */ },
@@ -27824,7 +27824,7 @@ static const hx_program _hx_program_806 = {
 static const char *_hx_callnames_807[] = {
     [0] = NULL,
     [1] = NULL,
-    [2] = "utf16le",
+    [2] = NULL,
     [3] = NULL,
     [4] = "sha512",
     [5] = NULL,
@@ -27832,7 +27832,7 @@ static const char *_hx_callnames_807[] = {
 static const hx_inst _hx_code_807[6] = {
     [0] = { .op = 0, .u.slot = 1 },
     [1] = { .op = 0, .u.slot = 0 },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [2] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [3] = { .op = 5 },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha512" */ },
     [5] = { .op = 6 },
@@ -27927,13 +27927,13 @@ static const hx_program _hx_program_809 = {
 /* eidx=810 e813 SHA384UTF16LE : `sha384(utf16le(pass))` (hx.8 line 910) */
 static const char *_hx_callnames_810[] = {
     [0] = NULL,
-    [1] = "utf16le",
+    [1] = NULL,
     [2] = "sha384",
     [3] = NULL,
 };
 static const hx_inst _hx_code_810[4] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [1] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha384" */ },
     [3] = { .op = 6 },
 };
@@ -27959,7 +27959,7 @@ static const hx_program _hx_program_810 = {
 /* eidx=811 e814 SHA384UTF16LEPASSSALT : `sha384(utf16le(pass) . salt)` (hx.8 line 911) */
 static const char *_hx_callnames_811[] = {
     [0] = NULL,
-    [1] = "utf16le",
+    [1] = NULL,
     [2] = NULL,
     [3] = NULL,
     [4] = "sha384",
@@ -27967,7 +27967,7 @@ static const char *_hx_callnames_811[] = {
 };
 static const hx_inst _hx_code_811[6] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [1] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [2] = { .op = 0, .u.slot = 1 },
     [3] = { .op = 5 },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha384" */ },
@@ -27996,7 +27996,7 @@ static const hx_program _hx_program_811 = {
 static const char *_hx_callnames_812[] = {
     [0] = NULL,
     [1] = NULL,
-    [2] = "utf16le",
+    [2] = NULL,
     [3] = NULL,
     [4] = "sha384",
     [5] = NULL,
@@ -28004,7 +28004,7 @@ static const char *_hx_callnames_812[] = {
 static const hx_inst _hx_code_812[6] = {
     [0] = { .op = 0, .u.slot = 1 },
     [1] = { .op = 0, .u.slot = 0 },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [2] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [3] = { .op = 5 },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha384" */ },
     [5] = { .op = 6 },
@@ -28341,13 +28341,13 @@ static const hx_program _hx_program_820 = {
 /* eidx=821 e824 SHA1-SALTSHA1U16 : `sha1(fromhex(salt) . sha1_bin(utf16le(user) . ":" . utf16le(pass)))` (hx.8 line 921) */
 static const char *_hx_callnames_821[] = {
     [0] = NULL,
-    [1] = "fromhex",
+    [1] = NULL,
     [2] = NULL,
-    [3] = "utf16le",
+    [3] = NULL,
     [4] = NULL,
     [5] = NULL,
     [6] = NULL,
-    [7] = "utf16le",
+    [7] = NULL,
     [8] = NULL,
     [9] = "sha1",
     [10] = NULL,
@@ -28356,13 +28356,13 @@ static const char *_hx_callnames_821[] = {
 };
 static const hx_inst _hx_code_821[13] = {
     [0] = { .op = 0, .u.slot = 1 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [1] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [2] = { .op = 0, .u.slot = 4 },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [3] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [4] = { .op = 1, .u.stridx = 0 },
     [5] = { .op = 5 },
     [6] = { .op = 0, .u.slot = 0 },
-    [7] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [7] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [8] = { .op = 5 },
     [9] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha1" */ },
     [10] = { .op = 5 },
@@ -28673,7 +28673,7 @@ static const char *_hx_callnames_830[] = {
     [4] = "sha1",
     [5] = NULL,
     [6] = NULL,
-    [7] = "base64",
+    [7] = NULL,
     [8] = NULL,
     [9] = NULL,
 };
@@ -28685,7 +28685,7 @@ static const hx_inst _hx_code_830[10] = {
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha1" */ },
     [5] = { .op = 0, .u.slot = 1 },
     [6] = { .op = 5 },
-    [7] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [7] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [8] = { .op = 5 },
     [9] = { .op = 6 },
 };
@@ -28716,7 +28716,7 @@ static const hx_program _hx_program_830 = {
 static const char *_hx_callnames_831[] = {
     [0] = NULL,
     [1] = NULL,
-    [2] = "fromhex",
+    [2] = NULL,
     [3] = NULL,
     [4] = "sha1",
     [5] = NULL,
@@ -28724,7 +28724,7 @@ static const char *_hx_callnames_831[] = {
 static const hx_inst _hx_code_831[6] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 0, .u.slot = 1 },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [2] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [3] = { .op = 5 },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [5] = { .op = 6 },
@@ -28757,7 +28757,7 @@ static const char *_hx_callnames_832[] = {
     [4] = "sha256",
     [5] = NULL,
     [6] = NULL,
-    [7] = "base64",
+    [7] = NULL,
     [8] = NULL,
     [9] = NULL,
 };
@@ -28769,7 +28769,7 @@ static const hx_inst _hx_code_832[10] = {
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha256" */ },
     [5] = { .op = 0, .u.slot = 1 },
     [6] = { .op = 5 },
-    [7] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [7] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [8] = { .op = 5 },
     [9] = { .op = 6 },
 };
@@ -28805,7 +28805,7 @@ static const char *_hx_callnames_833[] = {
     [4] = "sha512",
     [5] = NULL,
     [6] = NULL,
-    [7] = "base64",
+    [7] = NULL,
     [8] = NULL,
     [9] = NULL,
 };
@@ -28817,7 +28817,7 @@ static const hx_inst _hx_code_833[10] = {
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha512" */ },
     [5] = { .op = 0, .u.slot = 1 },
     [6] = { .op = 5 },
-    [7] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [7] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [8] = { .op = 5 },
     [9] = { .op = 6 },
 };
@@ -29202,14 +29202,14 @@ static const hx_program _hx_program_844 = {
 static const char *_hx_callnames_845[] = {
     [0] = NULL,
     [1] = NULL,
-    [2] = "fromhex",
+    [2] = NULL,
     [3] = "des",
     [4] = NULL,
 };
 static const hx_inst _hx_code_845[5] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 0, .u.slot = 1 },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [2] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 2, .role = 0 } /* fn="des" */ },
     [4] = { .op = 6 },
 };
@@ -29236,14 +29236,14 @@ static const hx_program _hx_program_845 = {
 static const char *_hx_callnames_846[] = {
     [0] = NULL,
     [1] = NULL,
-    [2] = "fromhex",
+    [2] = NULL,
     [3] = "des3",
     [4] = NULL,
 };
 static const hx_inst _hx_code_846[5] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 0, .u.slot = 1 },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [2] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 2, .role = 0 } /* fn="des3" */ },
     [4] = { .op = 6 },
 };
@@ -29270,7 +29270,7 @@ static const hx_program _hx_program_846 = {
 /* eidx=848 e851 MSSQL2005 : `sha1(utf16le(pass) . salt)` (hx.8 line 950) */
 static const char *_hx_callnames_848[] = {
     [0] = NULL,
-    [1] = "utf16le",
+    [1] = NULL,
     [2] = NULL,
     [3] = NULL,
     [4] = "sha1",
@@ -29278,7 +29278,7 @@ static const char *_hx_callnames_848[] = {
 };
 static const hx_inst _hx_code_848[6] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [1] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [2] = { .op = 0, .u.slot = 1 },
     [3] = { .op = 5 },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
@@ -29306,7 +29306,7 @@ static const hx_program _hx_program_848 = {
 /* eidx=849 e852 MSSQL2012 : `sha512(utf16le(pass) . salt)` (hx.8 line 951) */
 static const char *_hx_callnames_849[] = {
     [0] = NULL,
-    [1] = "utf16le",
+    [1] = NULL,
     [2] = NULL,
     [3] = NULL,
     [4] = "sha512",
@@ -29314,7 +29314,7 @@ static const char *_hx_callnames_849[] = {
 };
 static const hx_inst _hx_code_849[6] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [1] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [2] = { .op = 0, .u.slot = 1 },
     [3] = { .op = 5 },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha512" */ },
@@ -29342,7 +29342,7 @@ static const hx_program _hx_program_849 = {
 /* eidx=850 e853 MACOSX : `sha1(fromhex(salt) . pass)` (hx.8 line 952) */
 static const char *_hx_callnames_850[] = {
     [0] = NULL,
-    [1] = "fromhex",
+    [1] = NULL,
     [2] = NULL,
     [3] = NULL,
     [4] = "sha1",
@@ -29350,7 +29350,7 @@ static const char *_hx_callnames_850[] = {
 };
 static const hx_inst _hx_code_850[6] = {
     [0] = { .op = 0, .u.slot = 1 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [1] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [2] = { .op = 0, .u.slot = 0 },
     [3] = { .op = 5 },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
@@ -29378,7 +29378,7 @@ static const hx_program _hx_program_850 = {
 /* eidx=851 e854 MACOSX7 : `sha512(fromhex(salt) . pass)` (hx.8 line 953) */
 static const char *_hx_callnames_851[] = {
     [0] = NULL,
-    [1] = "fromhex",
+    [1] = NULL,
     [2] = NULL,
     [3] = NULL,
     [4] = "sha512",
@@ -29386,7 +29386,7 @@ static const char *_hx_callnames_851[] = {
 };
 static const hx_inst _hx_code_851[6] = {
     [0] = { .op = 0, .u.slot = 1 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [1] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [2] = { .op = 0, .u.slot = 0 },
     [3] = { .op = 5 },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha512" */ },
@@ -29493,12 +29493,12 @@ static const hx_program _hx_program_853 = {
 static const char *_hx_callnames_854[] = {
     [0] = NULL,
     [1] = NULL,
-    [2] = "fromhex",
+    [2] = NULL,
     [3] = NULL,
     [4] = NULL,
     [5] = NULL,
     [6] = NULL,
-    [7] = "fromhex",
+    [7] = NULL,
     [8] = NULL,
     [9] = NULL,
     [10] = NULL,
@@ -29508,12 +29508,12 @@ static const char *_hx_callnames_854[] = {
 static const hx_inst _hx_code_854[13] = {
     [0] = { .op = 0, .u.slot = 4 },
     [1] = { .op = 1, .u.stridx = 0 },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [2] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [3] = { .op = 5 },
     [4] = { .op = 1, .u.stridx = 1 },
     [5] = { .op = 5 },
     [6] = { .op = 1, .u.stridx = 0 },
-    [7] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [7] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [8] = { .op = 5 },
     [9] = { .op = 0, .u.slot = 0 },
     [10] = { .op = 5 },
@@ -29547,16 +29547,16 @@ static const hx_program _hx_program_854 = {
 /* eidx=855 e858 PEOPLESOFT : `base64(sha1_bin(utf16le(pass)))` (hx.8 line 957) */
 static const char *_hx_callnames_855[] = {
     [0] = NULL,
-    [1] = "utf16le",
+    [1] = NULL,
     [2] = "sha1",
-    [3] = "base64",
+    [3] = NULL,
     [4] = NULL,
 };
 static const hx_inst _hx_code_855[5] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [1] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha1" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [4] = { .op = 6 },
 };
 static const char *_hx_varnames_855[5] = {
@@ -29584,7 +29584,7 @@ static const char *_hx_callnames_856[] = {
     [1] = NULL,
     [2] = NULL,
     [3] = "sha1",
-    [4] = "base64",
+    [4] = NULL,
     [5] = NULL,
 };
 static const hx_inst _hx_code_856[6] = {
@@ -29592,7 +29592,7 @@ static const hx_inst _hx_code_856[6] = {
     [1] = { .op = 0, .u.slot = 0 },
     [2] = { .op = 5 },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha1" */ },
-    [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [4] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [5] = { .op = 6 },
 };
 static const char *_hx_varnames_856[5] = {
@@ -29775,7 +29775,7 @@ static const char *_hx_callnames_861[] = {
     [2] = NULL,
     [3] = NULL,
     [4] = "md5",
-    [5] = "upper",
+    [5] = NULL,
     [6] = NULL,
     [7] = "md5",
     [8] = NULL,
@@ -29786,7 +29786,7 @@ static const hx_inst _hx_code_861[9] = {
     [2] = { .op = 0, .u.slot = 0 },
     [3] = { .op = 5 },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [5] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [6] = { .op = 5 },
     [7] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [8] = { .op = 6 },
@@ -29814,13 +29814,13 @@ static const hx_program _hx_program_861 = {
 static const char *_hx_callnames_862[] = {
     [0] = NULL,
     [1] = "sha256",
-    [2] = "cisco4_encode",
+    [2] = NULL,
     [3] = NULL,
 };
 static const hx_inst _hx_code_862[4] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha256" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="cisco4_encode" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 15, .premap = 0, .policy = 0x0080 } /* convert raw->crypt64be [nopad] premap=none */ },
     [3] = { .op = 6 },
 };
 static const char *_hx_varnames_862[5] = {
@@ -30233,7 +30233,7 @@ static const char *_hx_callnames_875[] = {
     [1] = NULL,
     [2] = NULL,
     [3] = NULL,
-    [4] = "fromhex",
+    [4] = NULL,
     [5] = NULL,
     [6] = "sha1",
     [7] = NULL,
@@ -30243,7 +30243,7 @@ static const hx_inst _hx_code_875[8] = {
     [1] = { .op = 0, .u.slot = 0 },
     [2] = { .op = 5 },
     [3] = { .op = 1, .u.stridx = 0 },
-    [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [4] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [5] = { .op = 5 },
     [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [7] = { .op = 6 },
@@ -30324,7 +30324,7 @@ static const char *_hx_callnames_878[] = {
     [5] = NULL,
     [6] = NULL,
     [7] = "racf_encrypt",
-    [8] = "upper",
+    [8] = NULL,
     [9] = NULL,
     [10] = NULL,
 };
@@ -30337,7 +30337,7 @@ static const hx_inst _hx_code_878[11] = {
     [5] = { .op = 0, .u.slot = 0 },
     [6] = { .op = 0, .u.slot = 4 },
     [7] = { .op = 4, .u.call = { .entry = NULL, .nargs = 2, .role = 0 } /* fn="racf_encrypt" */ },
-    [8] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [8] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [9] = { .op = 5 },
     [10] = { .op = 6 },
 };
@@ -30399,14 +30399,14 @@ static const hx_program _hx_program_879 = {
 static const char *_hx_callnames_880[] = {
     [0] = NULL,
     [1] = NULL,
-    [2] = "fromhex",
+    [2] = NULL,
     [3] = "domino6",
     [4] = NULL,
 };
 static const hx_inst _hx_code_880[5] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 0, .u.slot = 1 },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [2] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 2, .role = 0 } /* fn="domino6" */ },
     [4] = { .op = 6 },
 };
@@ -30545,7 +30545,7 @@ static const hx_program _hx_program_883 = {
 /* eidx=884 e887 ARUBAOS : `sha1(fromhex(salt) . pass)` (hx.8 line 986) */
 static const char *_hx_callnames_884[] = {
     [0] = NULL,
-    [1] = "fromhex",
+    [1] = NULL,
     [2] = NULL,
     [3] = NULL,
     [4] = "sha1",
@@ -30553,7 +30553,7 @@ static const char *_hx_callnames_884[] = {
 };
 static const hx_inst _hx_code_884[6] = {
     [0] = { .op = 0, .u.slot = 1 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [1] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [2] = { .op = 0, .u.slot = 0 },
     [3] = { .op = 5 },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
@@ -30686,7 +30686,7 @@ static const char *_hx_callnames_890[] = {
     [1] = NULL,
     [2] = NULL,
     [3] = NULL,
-    [4] = "fromhex",
+    [4] = NULL,
     [5] = NULL,
     [6] = "sha512",
     [7] = NULL,
@@ -30696,7 +30696,7 @@ static const hx_inst _hx_code_890[8] = {
     [1] = { .op = 0, .u.slot = 0 },
     [2] = { .op = 5 },
     [3] = { .op = 1, .u.stridx = 0 },
-    [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [4] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [5] = { .op = 5 },
     [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha512" */ },
     [7] = { .op = 6 },
@@ -30806,14 +30806,14 @@ static const char *_hx_callnames_893[] = {
     [0] = NULL,
     [1] = NULL,
     [2] = "oracle7",
-    [3] = "upper",
+    [3] = NULL,
     [4] = NULL,
 };
 static const hx_inst _hx_code_893[5] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 0, .u.slot = 1 },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 2, .role = 0 } /* fn="oracle7" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [4] = { .op = 6 },
 };
 static const char *_hx_varnames_893[5] = {
@@ -30838,7 +30838,7 @@ static const hx_program _hx_program_893 = {
 /* eidx=894 e897 NETNTLMV1 : `des_block(md4(utf16le(pass)), challenge)` (hx.8 line 997) */
 static const char *_hx_callnames_894[] = {
     [0] = NULL,
-    [1] = "utf16le",
+    [1] = NULL,
     [2] = "md4",
     [3] = NULL,
     [4] = "des_block",
@@ -30846,7 +30846,7 @@ static const char *_hx_callnames_894[] = {
 };
 static const hx_inst _hx_code_894[6] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [1] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
     [3] = { .op = 0, .u.slot = 5 },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 2, .role = 0 } /* fn="des_block" */ },
@@ -30878,12 +30878,12 @@ static const char *_hx_callnames_895[] = {
     [1] = NULL,
     [2] = NULL,
     [3] = NULL,
-    [4] = "upper",
+    [4] = NULL,
     [5] = NULL,
     [6] = NULL,
-    [7] = "utf16le",
+    [7] = NULL,
     [8] = NULL,
-    [9] = "utf16le",
+    [9] = NULL,
     [10] = "md4",
     [11] = "hmac_md5",
     [12] = "hmac_md5",
@@ -30894,12 +30894,12 @@ static const hx_inst _hx_code_895[14] = {
     [1] = { .op = 0, .u.slot = 6 },
     [2] = { .op = 5 },
     [3] = { .op = 0, .u.slot = 4 },
-    [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [4] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [5] = { .op = 0, .u.slot = 7 },
     [6] = { .op = 5 },
-    [7] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [7] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [8] = { .op = 0, .u.slot = 0 },
-    [9] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [9] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [10] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="md4" */ },
     [11] = { .op = 4, .u.call = { .entry = NULL, .nargs = 2, .role = 1 } /* fn="hmac_md5" */ },
     [12] = { .op = 4, .u.call = { .entry = NULL, .nargs = 2, .role = 0 } /* fn="hmac_md5" */ },
@@ -31007,14 +31007,14 @@ static const hx_program _hx_program_897 = {
 static const char *_hx_callnames_899[] = {
     [0] = NULL,
     [1] = NULL,
-    [2] = "fromhex",
+    [2] = NULL,
     [3] = "siphash",
     [4] = NULL,
 };
 static const hx_inst _hx_code_899[5] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 0, .u.slot = 1 },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [2] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 2, .role = 0 } /* fn="siphash" */ },
     [4] = { .op = 6 },
 };
@@ -31148,7 +31148,7 @@ static const char *_hx_callnames_903[] = {
     [2] = NULL,
     [3] = "md5",
     [4] = NULL,
-    [5] = "fromhex",
+    [5] = NULL,
     [6] = NULL,
     [7] = "md5",
     [8] = NULL,
@@ -31159,7 +31159,7 @@ static const hx_inst _hx_code_903[9] = {
     [2] = { .op = 5 },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [4] = { .op = 0, .u.slot = 1 },
-    [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [5] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [6] = { .op = 5 },
     [7] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [8] = { .op = 6 },
@@ -31186,7 +31186,7 @@ static const hx_program _hx_program_903 = {
 /* eidx=904 e907 MYSQLCRAM : `hex(xor(sha1_bin(fromhex(challenge) . sha1_bin(sha1_bin(pass))), sha1_bin(pass)))` (hx.8 line 1007) */
 static const char *_hx_callnames_904[] = {
     [0] = NULL,
-    [1] = "fromhex",
+    [1] = NULL,
     [2] = NULL,
     [3] = "sha1",
     [4] = "sha1",
@@ -31195,12 +31195,12 @@ static const char *_hx_callnames_904[] = {
     [7] = NULL,
     [8] = "sha1",
     [9] = "xor",
-    [10] = "hex",
+    [10] = NULL,
     [11] = NULL,
 };
 static const hx_inst _hx_code_904[12] = {
     [0] = { .op = 0, .u.slot = 5 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [1] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [2] = { .op = 0, .u.slot = 0 },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha1" */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha1" */ },
@@ -31209,7 +31209,7 @@ static const hx_inst _hx_code_904[12] = {
     [7] = { .op = 0, .u.slot = 0 },
     [8] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha1" */ },
     [9] = { .op = 4, .u.call = { .entry = NULL, .nargs = 2, .role = 0 } /* fn="xor" */ },
-    [10] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="hex" */ },
+    [10] = { .op = 17, .u.conv = { .from = 9, .to = 10, .premap = 0, .policy = 0x0000 } /* convert raw->hex [] premap=none */ },
     [11] = { .op = 6 },
 };
 static const char *_hx_varnames_904[6] = {
@@ -31359,7 +31359,7 @@ static const char *_hx_callnames_908[] = {
     [0] = NULL,
     [1] = NULL,
     [2] = "sha1",
-    [3] = "upper",
+    [3] = NULL,
     [4] = NULL,
     [5] = "sha256",
     [6] = NULL,
@@ -31368,7 +31368,7 @@ static const hx_inst _hx_code_908[7] = {
     [0] = { .op = 0, .u.slot = 1 },
     [1] = { .op = 0, .u.slot = 0 },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [4] = { .op = 5 },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha256" */ },
     [6] = { .op = 6 },
@@ -31504,7 +31504,7 @@ static const hx_program _hx_program_911 = {
 static const char *_hx_callnames_912[] = {
     [0] = NULL,
     [1] = NULL,
-    [2] = "fromhex",
+    [2] = NULL,
     [3] = NULL,
     [4] = "axcrypt",
     [5] = NULL,
@@ -31512,7 +31512,7 @@ static const char *_hx_callnames_912[] = {
 static const hx_inst _hx_code_912[6] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 0, .u.slot = 1 },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [2] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [3] = { .op = 0, .u.slot = 5 },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 3, .role = 0 } /* fn="axcrypt" */ },
     [5] = { .op = 6 },
@@ -31614,16 +31614,16 @@ static const hx_program _hx_program_914 = {
 /* eidx=915 e918 DCC2 : `pbkdf2_sha1(md4_bin(md4_bin(utf16le(pass)) . utf16le(lower(user))), utf16le(lower(user)), N, 16)` (hx.8 line 1018) */
 static const char *_hx_callnames_915[] = {
     [0] = NULL,
-    [1] = "utf16le",
+    [1] = NULL,
     [2] = "md4",
     [3] = NULL,
-    [4] = "lower",
-    [5] = "utf16le",
+    [4] = NULL,
+    [5] = NULL,
     [6] = NULL,
     [7] = "md4",
     [8] = NULL,
-    [9] = "lower",
-    [10] = "utf16le",
+    [9] = NULL,
+    [10] = NULL,
     [11] = NULL,
     [12] = NULL,
     [13] = "pbkdf2_sha1",
@@ -31631,16 +31631,16 @@ static const char *_hx_callnames_915[] = {
 };
 static const hx_inst _hx_code_915[15] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [1] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="md4" */ },
     [3] = { .op = 0, .u.slot = 4 },
-    [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="lower" */ },
-    [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [4] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 1, .policy = 0x0000 } /* convert raw->raw [] premap=lower */ },
+    [5] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [6] = { .op = 5 },
     [7] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="md4" */ },
     [8] = { .op = 0, .u.slot = 4 },
-    [9] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="lower" */ },
-    [10] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [9] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 1, .policy = 0x0000 } /* convert raw->raw [] premap=lower */ },
+    [10] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [11] = { .op = 0, .u.slot = 5 },
     [12] = { .op = 2, .u.ival = (int64_t)16 },
     [13] = { .op = 4, .u.call = { .entry = NULL, .nargs = 4, .role = 0 } /* fn="pbkdf2_sha1" */ },
@@ -31748,14 +31748,14 @@ static const char *_hx_callnames_919[] = {
     [0] = NULL,
     [1] = NULL,
     [2] = "sap_bcode",
-    [3] = "upper",
+    [3] = NULL,
     [4] = NULL,
 };
 static const hx_inst _hx_code_919[5] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 0, .u.slot = 1 },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 2, .role = 0 } /* fn="sap_bcode" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [4] = { .op = 6 },
 };
 static const char *_hx_varnames_919[5] = {
@@ -31782,7 +31782,7 @@ static const char *_hx_callnames_920[] = {
     [0] = NULL,
     [1] = NULL,
     [2] = "sap_bcode",
-    [3] = "upper",
+    [3] = NULL,
     [4] = NULL,
     [5] = NULL,
     [6] = "cut",
@@ -31794,7 +31794,7 @@ static const hx_inst _hx_code_920[10] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 0, .u.slot = 1 },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 2, .role = 0 } /* fn="sap_bcode" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [4] = { .op = 2, .u.ival = (int64_t)0 },
     [5] = { .op = 2, .u.ival = (int64_t)8 },
     [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 3, .role = 0 } /* fn="cut" */ },
@@ -31832,14 +31832,14 @@ static const char *_hx_callnames_923[] = {
     [0] = NULL,
     [1] = NULL,
     [2] = "as400_des",
-    [3] = "upper",
+    [3] = NULL,
     [4] = NULL,
 };
 static const hx_inst _hx_code_923[5] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 0, .u.slot = 1 },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 2, .role = 0 } /* fn="as400_des" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [4] = { .op = 6 },
 };
 static const char *_hx_varnames_923[5] = {
@@ -31864,18 +31864,18 @@ static const hx_program _hx_program_923 = {
 /* eidx=924 e927 PS-TOKEN : `sha1(fromhex(salt) . utf16le(pass))` (hx.8 line 1029) */
 static const char *_hx_callnames_924[] = {
     [0] = NULL,
-    [1] = "fromhex",
+    [1] = NULL,
     [2] = NULL,
-    [3] = "utf16le",
+    [3] = NULL,
     [4] = NULL,
     [5] = "sha1",
     [6] = NULL,
 };
 static const hx_inst _hx_code_924[7] = {
     [0] = { .op = 0, .u.slot = 1 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [1] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [2] = { .op = 0, .u.slot = 0 },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [3] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [4] = { .op = 5 },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [6] = { .op = 6 },
@@ -31902,18 +31902,18 @@ static const hx_program _hx_program_924 = {
 /* eidx=925 e928 WINPHONE : `sha256(utf16le(pass) . fromhex(salt))` (hx.8 line 1030) */
 static const char *_hx_callnames_925[] = {
     [0] = NULL,
-    [1] = "utf16le",
+    [1] = NULL,
     [2] = NULL,
-    [3] = "fromhex",
+    [3] = NULL,
     [4] = NULL,
     [5] = "sha256",
     [6] = NULL,
 };
 static const hx_inst _hx_code_925[7] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [1] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [2] = { .op = 0, .u.slot = 1 },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [3] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [4] = { .op = 5 },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha256" */ },
     [6] = { .op = 6 },
@@ -32358,17 +32358,17 @@ static const hx_program _hx_program_954 = {
 /* eidx=955 e958 UMBRACO : `hmac_sha1_b64(utf16le(pass), utf16le(pass))` (hx.8 line 1076) */
 static const char *_hx_callnames_955[] = {
     [0] = NULL,
-    [1] = "utf16le",
+    [1] = NULL,
     [2] = NULL,
-    [3] = "utf16le",
+    [3] = NULL,
     [4] = "hmac_sha1",
     [5] = NULL,
 };
 static const hx_inst _hx_code_955[6] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [1] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [2] = { .op = 0, .u.slot = 0 },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="utf16le" */ },
+    [3] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 2, .role = 3 } /* fn="hmac_sha1" */ },
     [5] = { .op = 6 },
 };
@@ -32548,7 +32548,7 @@ static const char *_hx_callnames_960[] = {
     [1] = NULL,
     [2] = "pad",
     [3] = NULL,
-    [4] = "fromhex",
+    [4] = NULL,
     [5] = "aes_ecb_encrypt",
     [6] = NULL,
 };
@@ -32557,7 +32557,7 @@ static const hx_inst _hx_code_960[7] = {
     [1] = { .op = 2, .u.ival = (int64_t)16 },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 2, .role = 0 } /* fn="pad" */ },
     [3] = { .op = 0, .u.slot = 1 },
-    [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [4] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 2, .role = 0 } /* fn="aes_ecb_encrypt" */ },
     [6] = { .op = 6 },
 };
@@ -32586,7 +32586,7 @@ static const char *_hx_callnames_961[] = {
     [1] = NULL,
     [2] = "pad",
     [3] = NULL,
-    [4] = "fromhex",
+    [4] = NULL,
     [5] = "aes_ecb_encrypt",
     [6] = NULL,
 };
@@ -32595,7 +32595,7 @@ static const hx_inst _hx_code_961[7] = {
     [1] = { .op = 2, .u.ival = (int64_t)24 },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 2, .role = 0 } /* fn="pad" */ },
     [3] = { .op = 0, .u.slot = 1 },
-    [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [4] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 2, .role = 0 } /* fn="aes_ecb_encrypt" */ },
     [6] = { .op = 6 },
 };
@@ -32624,7 +32624,7 @@ static const char *_hx_callnames_962[] = {
     [1] = NULL,
     [2] = "pad",
     [3] = NULL,
-    [4] = "fromhex",
+    [4] = NULL,
     [5] = "aes_ecb_encrypt",
     [6] = NULL,
 };
@@ -32633,7 +32633,7 @@ static const hx_inst _hx_code_962[7] = {
     [1] = { .op = 2, .u.ival = (int64_t)32 },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 2, .role = 0 } /* fn="pad" */ },
     [3] = { .op = 0, .u.slot = 1 },
-    [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [4] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 2, .role = 0 } /* fn="aes_ecb_encrypt" */ },
     [6] = { .op = 6 },
 };
@@ -33129,7 +33129,7 @@ static const char *_hx_callnames_986[] = {
     [0] = NULL,
     [1] = NULL,
     [2] = "hmac_sha256",
-    [3] = "base64",
+    [3] = NULL,
     [4] = NULL,
     [5] = NULL,
     [6] = "bcrypt",
@@ -33139,7 +33139,7 @@ static const hx_inst _hx_code_986[8] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 0, .u.slot = 1 },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 2, .role = 1 } /* fn="hmac_sha256" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [4] = { .op = 0, .u.slot = 1 },
     [5] = { .op = 0, .u.slot = 5 },
     [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 3, .role = 0 } /* fn="bcrypt" */ },
@@ -33210,7 +33210,7 @@ static const char *_hx_callnames_990[] = {
     [0] = NULL,
     [1] = NULL,
     [2] = "hmac_sha384",
-    [3] = "base64",
+    [3] = NULL,
     [4] = NULL,
     [5] = NULL,
     [6] = "bcrypt",
@@ -33220,7 +33220,7 @@ static const hx_inst _hx_code_990[8] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 1, .u.stridx = 0 },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 2, .role = 1 } /* fn="hmac_sha384" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [4] = { .op = 0, .u.slot = 1 },
     [5] = { .op = 0, .u.slot = 5 },
     [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 3, .role = 0 } /* fn="bcrypt" */ },
@@ -33624,7 +33624,7 @@ static const hx_program _hx_program_1001 = {
 /* eidx=1002 e1005 SHA1UCUSERPASS : `sha1(upper(user) . ":" . pass)` (hx.8 line 1131) */
 static const char *_hx_callnames_1002[] = {
     [0] = NULL,
-    [1] = "upper",
+    [1] = NULL,
     [2] = NULL,
     [3] = NULL,
     [4] = NULL,
@@ -33634,7 +33634,7 @@ static const char *_hx_callnames_1002[] = {
 };
 static const hx_inst _hx_code_1002[8] = {
     [0] = { .op = 0, .u.slot = 4 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [1] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [2] = { .op = 1, .u.stridx = 0 },
     [3] = { .op = 5 },
     [4] = { .op = 0, .u.slot = 0 },
@@ -33806,7 +33806,7 @@ static const char *_hx_callnames_1006[] = {
     [3] = NULL,
     [4] = NULL,
     [5] = NULL,
-    [6] = "fromhex",
+    [6] = NULL,
     [7] = NULL,
     [8] = NULL,
     [9] = NULL,
@@ -33820,7 +33820,7 @@ static const hx_inst _hx_code_1006[12] = {
     [3] = { .op = 0, .u.slot = 0 },
     [4] = { .op = 5 },
     [5] = { .op = 1, .u.stridx = 1 },
-    [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [6] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [7] = { .op = 5 },
     [8] = { .op = 0, .u.slot = 1 },
     [9] = { .op = 5 },
@@ -33854,7 +33854,7 @@ static const hx_program _hx_program_1006 = {
 /* eidx=1007 e1010 IPB2 : `md5(md5(fromhex(salt)) . md5(pass))` (hx.8 line 1136) */
 static const char *_hx_callnames_1007[] = {
     [0] = NULL,
-    [1] = "fromhex",
+    [1] = NULL,
     [2] = "md5",
     [3] = NULL,
     [4] = "md5",
@@ -33864,7 +33864,7 @@ static const char *_hx_callnames_1007[] = {
 };
 static const hx_inst _hx_code_1007[8] = {
     [0] = { .op = 0, .u.slot = 1 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [1] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [3] = { .op = 0, .u.slot = 0 },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
@@ -33969,28 +33969,28 @@ static const hx_program _hx_program_1010 = {
 /* eidx=1011 e1014 EPISERVER-SID : `sha1(cut(fromhex(salt), 0, 29) . pass . fromhex("00"))` (hx.8 line 1140) */
 static const char *_hx_callnames_1011[] = {
     [0] = NULL,
-    [1] = "fromhex",
+    [1] = NULL,
     [2] = NULL,
     [3] = NULL,
     [4] = "cut",
     [5] = NULL,
     [6] = NULL,
     [7] = NULL,
-    [8] = "fromhex",
+    [8] = NULL,
     [9] = NULL,
     [10] = "sha1",
     [11] = NULL,
 };
 static const hx_inst _hx_code_1011[12] = {
     [0] = { .op = 0, .u.slot = 1 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [1] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [2] = { .op = 2, .u.ival = (int64_t)0 },
     [3] = { .op = 2, .u.ival = (int64_t)29 },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 3, .role = 0 } /* fn="cut" */ },
     [5] = { .op = 0, .u.slot = 0 },
     [6] = { .op = 5 },
     [7] = { .op = 1, .u.stridx = 0 },
-    [8] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [8] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [9] = { .op = 5 },
     [10] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [11] = { .op = 6 },
@@ -34022,19 +34022,19 @@ static const hx_program _hx_program_1011 = {
 static const char *_hx_callnames_1012[] = {
     [0] = NULL,
     [1] = NULL,
-    [2] = "fromhex",
+    [2] = NULL,
     [3] = NULL,
     [4] = "sha1",
-    [5] = "upper",
+    [5] = NULL,
     [6] = NULL,
 };
 static const hx_inst _hx_code_1012[7] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 0, .u.slot = 1 },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [2] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [3] = { .op = 5 },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
-    [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [5] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [6] = { .op = 6 },
 };
 static const char *_hx_varnames_1012[5] = {
@@ -34150,7 +34150,7 @@ static const char *_hx_callnames_1018[] = {
     [1] = NULL,
     [2] = NULL,
     [3] = NULL,
-    [4] = "fromhex",
+    [4] = NULL,
     [5] = NULL,
     [6] = NULL,
     [7] = NULL,
@@ -34162,7 +34162,7 @@ static const hx_inst _hx_code_1018[10] = {
     [1] = { .op = 1, .u.stridx = 0 },
     [2] = { .op = 5 },
     [3] = { .op = 1, .u.stridx = 1 },
-    [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [4] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [5] = { .op = 5 },
     [6] = { .op = 0, .u.slot = 1 },
     [7] = { .op = 5 },
@@ -34199,7 +34199,7 @@ static const char *_hx_callnames_1019[] = {
     [1] = NULL,
     [2] = NULL,
     [3] = NULL,
-    [4] = "fromhex",
+    [4] = NULL,
     [5] = NULL,
     [6] = NULL,
     [7] = NULL,
@@ -34213,7 +34213,7 @@ static const hx_inst _hx_code_1019[12] = {
     [1] = { .op = 1, .u.stridx = 0 },
     [2] = { .op = 5 },
     [3] = { .op = 1, .u.stridx = 1 },
-    [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [4] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [5] = { .op = 5 },
     [6] = { .op = 1, .u.stridx = 2 },
     [7] = { .op = 5 },
@@ -34253,7 +34253,7 @@ static const char *_hx_callnames_1020[] = {
     [1] = NULL,
     [2] = NULL,
     [3] = NULL,
-    [4] = "fromhex",
+    [4] = NULL,
     [5] = NULL,
     [6] = NULL,
     [7] = NULL,
@@ -34265,7 +34265,7 @@ static const hx_inst _hx_code_1020[10] = {
     [1] = { .op = 1, .u.stridx = 0 },
     [2] = { .op = 5 },
     [3] = { .op = 1, .u.stridx = 1 },
-    [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [4] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [5] = { .op = 5 },
     [6] = { .op = 0, .u.slot = 1 },
     [7] = { .op = 5 },
@@ -34302,7 +34302,7 @@ static const char *_hx_callnames_1021[] = {
     [1] = NULL,
     [2] = NULL,
     [3] = NULL,
-    [4] = "fromhex",
+    [4] = NULL,
     [5] = NULL,
     [6] = NULL,
     [7] = NULL,
@@ -34316,7 +34316,7 @@ static const hx_inst _hx_code_1021[12] = {
     [1] = { .op = 1, .u.stridx = 0 },
     [2] = { .op = 5 },
     [3] = { .op = 1, .u.stridx = 1 },
-    [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="fromhex" */ },
+    [4] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
     [5] = { .op = 5 },
     [6] = { .op = 1, .u.stridx = 2 },
     [7] = { .op = 5 },
@@ -34462,7 +34462,7 @@ static const char *_hx_callnames_1027[] = {
     [0] = NULL,
     [1] = "sha1",
     [2] = "md5",
-    [3] = "base64",
+    [3] = NULL,
     [4] = "md5",
     [5] = NULL,
 };
@@ -34470,7 +34470,7 @@ static const hx_inst _hx_code_1027[6] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [3] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [5] = { .op = 6 },
 };
@@ -34848,7 +34848,7 @@ static const char *_hx_callnames_1037[] = {
     [2] = "sha1",
     [3] = NULL,
     [4] = "trunc",
-    [5] = "base64",
+    [5] = NULL,
     [6] = NULL,
     [7] = NULL,
 };
@@ -34858,7 +34858,7 @@ static const hx_inst _hx_code_1037[8] = {
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha1" */ },
     [3] = { .op = 2, .u.ival = (int64_t)16 },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 2, .role = 0 } /* fn="trunc" */ },
-    [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [5] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [6] = { .op = 5 },
     [7] = { .op = 6 },
 };
@@ -35257,7 +35257,7 @@ static const hx_program _hx_program_1046 = {
 static const char *_hx_callnames_1047[] = {
     [0] = NULL,
     [1] = "md5",
-    [2] = "rev",
+    [2] = NULL,
     [3] = "sha1",
     [4] = "md5",
     [5] = NULL,
@@ -35265,7 +35265,7 @@ static const char *_hx_callnames_1047[] = {
 static const hx_inst _hx_code_1047[6] = {
     [0] = { .op = 0, .u.slot = 0 },
     [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
-    [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="rev" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 3, .policy = 0x0000 } /* convert raw->raw [] premap=rev */ },
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [5] = { .op = 6 },
@@ -35523,7 +35523,7 @@ static const char *_hx_callnames_1054[] = {
     [3] = "md5",
     [4] = "sha1",
     [5] = "sha1",
-    [6] = "upper",
+    [6] = NULL,
     [7] = NULL,
     [8] = "md5",
     [9] = NULL,
@@ -35535,7 +35535,7 @@ static const hx_inst _hx_code_1054[10] = {
     [3] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha1" */ },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
-    [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [6] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [7] = { .op = 5 },
     [8] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [9] = { .op = 6 },
@@ -35572,7 +35572,7 @@ static const char *_hx_callnames_1055[] = {
     [4] = "md5",
     [5] = "sha1",
     [6] = "sha1",
-    [7] = "upper",
+    [7] = NULL,
     [8] = NULL,
     [9] = "md5",
     [10] = NULL,
@@ -35585,7 +35585,7 @@ static const hx_inst _hx_code_1055[11] = {
     [4] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 1 } /* fn="sha1" */ },
     [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
-    [7] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="upper" */ },
+    [7] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
     [8] = { .op = 5 },
     [9] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
     [10] = { .op = 6 },
@@ -35729,13 +35729,13 @@ static const hx_program _hx_program_1058 = {
 /* eidx=1059 e1062 SHA256BASE64 : `sha256(base64(pass))` (hx.8 line 1188) */
 static const char *_hx_callnames_1059[] = {
     [0] = NULL,
-    [1] = "base64",
+    [1] = NULL,
     [2] = "sha256",
     [3] = NULL,
 };
 static const hx_inst _hx_code_1059[4] = {
     [0] = { .op = 0, .u.slot = 0 },
-    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="base64" */ },
+    [1] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
     [2] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha256" */ },
     [3] = { .op = 6 },
 };
@@ -35796,6 +35796,105 @@ static const hx_program _hx_program_1060 = {
     .nstrings  = 0,
     .varnames  = (char **)_hx_varnames_1060,
     .nvars     = 5,
+    .max_stack = 10,
+    .has_emit  = 0,
+};
+
+/* eidx=1061 e1064 MD5LMCOLONNTLMUC : `md5(upper(lm(pass)) . ":" . upper(md4(utf16le(pass))))` (hx.8 line 1190) */
+static const char *_hx_callnames_1061[] = {
+    [0] = NULL,
+    [1] = "lm",
+    [2] = NULL,
+    [3] = NULL,
+    [4] = NULL,
+    [5] = NULL,
+    [6] = NULL,
+    [7] = "md4",
+    [8] = NULL,
+    [9] = NULL,
+    [10] = "md5",
+    [11] = NULL,
+};
+static const hx_inst _hx_code_1061[12] = {
+    [0] = { .op = 0, .u.slot = 0 },
+    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="lm" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
+    [3] = { .op = 1, .u.stridx = 0 },
+    [4] = { .op = 5 },
+    [5] = { .op = 0, .u.slot = 0 },
+    [6] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
+    [7] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md4" */ },
+    [8] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
+    [9] = { .op = 5 },
+    [10] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
+    [11] = { .op = 6 },
+};
+static const char *_hx_strings_1061[1] = {
+    [0] = ":",
+};
+static const int _hx_strlens_1061[1] = { 1, };
+static const char *_hx_varnames_1061[5] = {
+    [0] = "pass",
+    [1] = "salt",
+    [2] = "salt2",
+    [3] = "pepper",
+    [4] = "user",
+};
+static const hx_program _hx_program_1061 = {
+    .code      = (hx_inst *)_hx_code_1061,
+    .ncode     = 12,
+    .strings   = (char **)_hx_strings_1061,
+    .strlens   = (int *)_hx_strlens_1061,
+    .nstrings  = 1,
+    .varnames  = (char **)_hx_varnames_1061,
+    .nvars     = 5,
+    .max_stack = 10,
+    .has_emit  = 0,
+};
+
+/* eidx=1062 e1065 MD5-3xMD5UC : `h=upper(md5(pass)); md5(h . h . h)` (hx.8 line 1191) */
+static const char *_hx_callnames_1062[] = {
+    [0] = NULL,
+    [1] = "md5",
+    [2] = NULL,
+    [3] = NULL,
+    [4] = NULL,
+    [5] = NULL,
+    [6] = NULL,
+    [7] = NULL,
+    [8] = NULL,
+    [9] = "md5",
+    [10] = NULL,
+};
+static const hx_inst _hx_code_1062[11] = {
+    [0] = { .op = 0, .u.slot = 0 },
+    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 9, .premap = 2, .policy = 0x0000 } /* convert raw->raw [] premap=upper */ },
+    [3] = { .op = 3, .u.slot = 5 },
+    [4] = { .op = 0, .u.slot = 5 },
+    [5] = { .op = 0, .u.slot = 5 },
+    [6] = { .op = 5 },
+    [7] = { .op = 0, .u.slot = 5 },
+    [8] = { .op = 5 },
+    [9] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="md5" */ },
+    [10] = { .op = 6 },
+};
+static const char *_hx_varnames_1062[6] = {
+    [0] = "pass",
+    [1] = "salt",
+    [2] = "salt2",
+    [3] = "pepper",
+    [4] = "user",
+    [5] = "h",
+};
+static const hx_program _hx_program_1062 = {
+    .code      = (hx_inst *)_hx_code_1062,
+    .ncode     = 11,
+    .strings   = NULL,
+    .strlens   = NULL,
+    .nstrings  = 0,
+    .varnames  = (char **)_hx_varnames_1062,
+    .nvars     = 6,
     .max_stack = 10,
     .has_emit  = 0,
 };
@@ -36862,8 +36961,10 @@ const struct hx_spec_entry hx_specs_data[] = {
     { .job_enum = 1061, .name = "MD5CRYPTMD5", .expression = "md5crypt(md5(pass), salt)", .hx8_line = 1187, .is_outlier = 0, .compile_failed = 0, .program = &_hx_program_1058, .call_names = _hx_callnames_1058, .emit_class = 0, .note_ref = 0, .drift_ok = 0 },
     { .job_enum = 1062, .name = "SHA256BASE64", .expression = "sha256(base64(pass))", .hx8_line = 1188, .is_outlier = 0, .compile_failed = 0, .program = &_hx_program_1059, .call_names = _hx_callnames_1059, .emit_class = 0, .note_ref = 0, .drift_ok = 1 },
     { .job_enum = 1063, .name = "SHA1PASSUSERPASSUSER", .expression = "sha1(pass . user . pass . user)", .hx8_line = 1189, .is_outlier = 0, .compile_failed = 0, .program = &_hx_program_1060, .call_names = _hx_callnames_1060, .emit_class = 0, .note_ref = 0, .drift_ok = 1 },
+    { .job_enum = 1064, .name = "MD5LMCOLONNTLMUC", .expression = "md5(upper(lm(pass)) . \":\" . upper(md4(utf16le(pass))))", .hx8_line = 1190, .is_outlier = 0, .compile_failed = 0, .program = &_hx_program_1061, .call_names = _hx_callnames_1061, .emit_class = 0, .note_ref = 0, .drift_ok = 1 },
+    { .job_enum = 1065, .name = "MD5-3xMD5UC", .expression = "h=upper(md5(pass)); md5(h . h . h)", .hx8_line = 1191, .is_outlier = 0, .compile_failed = 0, .program = &_hx_program_1062, .call_names = _hx_callnames_1062, .emit_class = 0, .note_ref = 0, .drift_ok = 0 },
 };
-const int hx_specs_count = 1061;
+const int hx_specs_count = 1063;
 
 const struct hx_spec_entry *hx_specs_lookup(int job_enum) {
     for (int i = 0; i < hx_specs_count; i++)

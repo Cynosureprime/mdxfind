@@ -4,8 +4,23 @@
  * The hash engine, procjob and everything it calls, is in mdxfind.c; what
  * the two share is declared in mdxint.h.
  *
- * $Revision: 1.24 $
+ * $Revision: 1.29 $
  * $Log: mdxmain.c,v $
+ * Revision 1.29  2026/11/30 02:52:28  dlr
+ * The brute-force loop runs each expanded mask part by part, with the drain between every two runs: a part fixes the leading positions, as literals, to the characters its number names. The listing gives each split mask its parts, and the status line names the part in progress; BfSeqPrior and BfSeqGrand are 128-bit, so the overall position and percentage stay exact past 2^64. The -N/-n pair sums are 128-bit, a single pair staying within 2^64 - 1 per word; the bootstrap ETA saturates past 2^64; the side count over all lengths is 128-bit. An unquantified -n/-N mask over 2^64 - 1 is fatal in its option handler, and a quantified side skips the base-total product check that the pair build now does exactly. Verified: the CPU regression suite; the GPU suites on fpga.local and dev3.local; mdxfind.arm7 on a 32-bit ARM host gives the same totals as x86 (95 parts, 18519084246547628288 for ?b?{1,8}, 272 for -n 1-2x); a 110-part run keeps a monotonic status line and an accurate ETA.
+ *
+ * Revision 1.28  2026/11/30 01:30:46  dlr
+ * The Mask prepend and Mask append lines give a quantified side its count over all its lengths, the product over positions of k^m + ... + k^n for a class of k members, so -n 1-2x reports 272 combinations, as the pair listing below it does, where it reported 16, the mask with every quantifier taken as 1. Past 2^64 - 1 the line says so. Verified: -n 1-2x 272, ?l?{0,1}?d?{1,2} 2970, -N 0-2 and 19?d?{0,2} 111 each and 12321 per word, ?b?{1,7} 72340172838076672 against an independent computation; an unquantified ?d?d still reports 100.
+ *
+ * Revision 1.27  2026/11/30 00:56:22  dlr
+ * With a GPU, the -N/-n pair with both sides empty runs on the CPU (JOBFLAG_CPUONLY), with no mask switch, beside the masked pairs on the GPU, and the run says so; a pair over 16 positions per side stays fatal. The globals start at the first pair that has a mask, so the GPU route, the start-up upload and the self-test are the masked ones. GPU solves reach no CPU job, so the pair the device held is credited with what Totfound gained in its window less what CPU jobs credited to their own pairs; the window closes at each switch, after the drain now also waits for the confirms, and at the end of the run. The per-pair report therefore counts every solve.
+ *
+ * Revision 1.26  2026/11/29 23:53:05  dlr
+ * Quantified -N/-n pairs run on the GPU. The device holds one pair at a time: in the submission loop, when the next pair differs from the one loaded, the host waits until every CPU job and every GPU slot is free, points the global masks at the pair (mask_pair_set_globals) and uploads it (mask_gpu_reupload); the first switch stops the self-test, whose expectations came from the first pair. At start the globals hold the first pair, so the start-up upload and self-test see it; without a GPU they hold the longest lengths. mask_pairs_gpu_check makes two cases fatal with a GPU: the pair with both sides empty, which runs on a different GPU route chosen at start, and a pair over 16 positions per side, the longest pair being checked rather than the first. The end of the run reports the switches and the time the host waited at them. Verified on an fpga.local GTX 1080 and a dev3.local M2 Max: pairs with rules equal -G none; salted e373 pairs equal the CPU; 20M words with -n ?d?{1,3} find all four planted answers in 17.0 s and 39.4 s against 18.7 s and 43.9 s for the three masks run separately, so the drain between pairs costs nothing measurable.
+ *
+ * Revision 1.25  2026/11/29 23:28:04  dlr
+ * Mask quantifiers. Brute force: a quantified mask runs its plain masks one after another, cheapest first, each to completion, with a drain between them (every CPU job free, then every GPU slot free, a slot being returned only after its hits are replayed); the run prints the expansion, and the status line names the mask in progress with its own percentage and gives the total and the ETA over all masks, counting finished masks by their totals and the current one from the Tothash it started at, so neither the earlier masks nor their salts distort it. -N and -n: quantifiers expand each side, and the run is every pair of a prepend mask and an append mask, cheapest first, either side possibly empty; each read buffer is submitted once per pair, each job carrying its pair, and the last, most expensive pair retires the line, so the line-based progress and ETA cover every pair; the bootstrap estimate uses the sum of the pair totals. The pairs run on the CPU, the GPU being turned off with a message, as -L tr does. -n m-n, m-nx, m-nX and -N m-n are digit-count ranges. The end of the run reports the solves made under each pair. MaskTotal from -N times -n, the bootstrap ETA product and the two chunk-count ceilings are checked or saturated; a product over 2^64 - 1 is fatal.
+ *
  * Revision 1.24  2026/11/20 15:45:11  dlr
  * Generic hx walker stages 3b and 4a. New walker bodies: MySQL 3 OLD_PASSWORD as a byte-wise accumulator in the dialect, BLAKE2b-512 and -256 and BLAKE2s-256 over the common b2b and b2s compress functions, and SHA3 and Keccak at 224, 256, 384 and 512 bits over keccakf1600; a final digest shorter than 16 bytes is compared as four words with the upper ones zero. User-defined types may now name mdxfind own hash functions: sha224, sha384, rmd128, rmd160, tiger, wrl, md2, gost, sne128, sne256, the fifteen HAVAL forms, mysql3, blake2b512, blake2b256, blake2s256, sha3_224 to sha3_512 and keccak224 to keccak512, each the call its catalog type makes. hashpipe registers its BLAKE2 digests as hx functions, which the verify registration had hidden. The drift check reads a NAME-prefixed hex digest and the bare digest as one value. 11 more catalog types run on the GPU: e410 e416 e449 e474 e478 e548 e711 e842 e843 e846 e847. Verified: each new user function agrees with its catalog type at x01 to x03 on the CPU and with hashpipe -X; the C mirror agrees for 567 of 567 cores and every earlier core changed only by the added dialect text; on dev3 (M2 Max, Metal) all new catalog types and 42 user types match -G none, and on gp1 (Tahiti, OpenCL) all do except the md2 user type, whose kernel the Tahiti compiler crashes on, which is FATAL there as for any such kernel.
  *
@@ -4833,6 +4848,78 @@ static void stats_nap(void) {
   pthread_mutex_unlock(&Stats_mx);
 }
 
+/* A quantified brute-force mask runs its plain masks in sequence, with a
+ * drain between them. The status line counts the masks already finished by
+ * their totals (BfSeqPrior), and the current one from the Tothash it started
+ * at, so neither the finished masks' work nor its salts distort it. */
+/* -N and -n quantifiers, as parsed; expanded into MaskPairs after options. */
+static struct MaskQuant MaskPreQ[MAX_MASK_POS], MaskAppQ[MAX_MASK_POS];
+static int MaskPreNQ = 0, MaskAppNQ = 0;
+/* One side's candidates over all its quantifier counts: the product, over
+ * positions, of k^lo + ... + k^hi for a class of k members (1 for a
+ * literal). Returns 0 and sets *ok = 0 past 2^64 - 1. */
+static mdx_u128 mask_side_total(const struct MaskPos *pat,
+                                const struct MaskQuant *q, int len, int *ok)
+{
+  mdx_u128 t = u128_of(1), zero = u128_of(0);
+  int i, c;
+  *ok = 1;
+  for (i = 0; i < len; i++) {
+    unsigned long long k = pat[i].classid == MASK_LITERAL ? 1ULL
+                         : (unsigned long long)MaskClasses[pat[i].classid].count;
+    mdx_u128 p = u128_of(1), sum = u128_of(0), next;
+    for (c = 0; c <= q[i].hi; c++) {
+      if (c >= q[i].lo && u128_add(sum, p, &sum)) { *ok = 0; return zero; }
+      if (c < q[i].hi && u128_mul64(p, k, &p)) { *ok = 0; return zero; }
+    }
+    /* t x sum: sum fits 64 bits or the product is past 2^128 anyway
+     * unless t is 1 */
+    if (u128_fits64(sum)) {
+      if (u128_mul64(t, u128_lo(sum), &next)) { *ok = 0; return zero; }
+    } else if (u128_fits64(t) && u128_lo(t) <= 1) {
+      next = u128_lo(t) ? sum : zero;
+    } else if (u128_fits64(t)) {
+      if (u128_mul64(sum, u128_lo(t), &next)) { *ok = 0; return zero; }
+    } else { *ok = 0; return zero; }
+    t = next;
+  }
+  return t;
+}
+
+static void mask_side_report(const char *what, const char *spec,
+                             const struct MaskPos *pat, const struct MaskQuant *q,
+                             int len, int nq, unsigned long long plain)
+{
+  int ok;
+  char nb[48];
+  mdx_u128 t;
+  if (!nq) {
+    fprintf(stderr, "Mask %s: %s (%llu combinations)\n", what, spec, plain);
+    return;
+  }
+  t = mask_side_total(pat, q, len, &ok);
+  if (ok)
+    fprintf(stderr, "Mask %s: %s (%s combinations over all its lengths)\n",
+            what, spec, u128_str(t, nb));
+  else
+    fprintf(stderr, "Mask %s: %s (over 2^128 - 1 combinations over all its "
+            "lengths)\n", what, spec);
+}
+
+struct mask_pair_ord { unsigned long long total; int i, j; };
+static int mask_pair_ord_cmp(const void *a, const void *b)
+{
+  const struct mask_pair_ord *x = a, *y = b;
+  if (x->total != y->total) return x->total < y->total ? -1 : 1;
+  if (x->i != y->i) return x->i - y->i;
+  return x->j - y->j;
+}
+
+static int BfSeqCount = 0, BfSeqIndex = 0, BfSeqMulti = 0;
+static unsigned long long BfSeqPart = 0, BfSeqParts = 1, BfSeqTothashBase = 0;
+static mdx_u128 BfSeqPrior, BfSeqGrand;
+static atomic_int BfSeqSwitching;
+
 static void stats_wake(void) {
   pthread_mutex_lock(&Stats_mx);
   Stats_stop = 1;
@@ -5030,14 +5117,18 @@ MDXALIGN void ReportStats(void *dummy) {
     format_rate((double)Tothash / wtime, &hps, &mult1);
     format_rate(lps, &lps, &mult);
 
-    if (BruteForceMode && BruteForceTotal > 0) {
+    if (BruteForceMode && BruteForceTotal > 0 &&
+        atomic_load(&BfSeqSwitching)) {
+      /* Between two masks of a sequence: the next mask's globals are being
+       * set, so this tick has nothing consistent to show. */
+    } else if (BruteForceMode && BruteForceTotal > 0) {
       /* Brute-force progress display:
        * Show keyspace progress, rate, sample candidate, and ETA */
       /* Tothash tracks completed hash computations across all active types.
        * For brute-force with N types, each candidate is hashed N times.
        * For salted types, each candidate is also multiplied by the salt count.
        * Divide by the total multiplier to recover the candidate progress. */
-      unsigned long long progress = Tothash;
+      unsigned long long progress = Tothash - BfSeqTothashBase;
       /* Recover candidate progress from Tothash. Tothash counts hash
        * OPERATIONS, so for an iterated type it already carries that type's
        * internal round count per candidate-salt pair: the GPU accounting
@@ -5078,7 +5169,13 @@ MDXALIGN void ReportStats(void *dummy) {
         }
         if (multiplier > 1) progress /= multiplier;
       }
-      double pct = (BruteForceTotal > 0) ? (100.0 * progress / BruteForceTotal) : 0;
+      /* progress is the position in the CURRENT mask. Overall is the masks
+       * already finished plus that, against the sum of every mask. */
+      unsigned long long cur = progress < BruteForceTotal ? progress : BruteForceTotal;
+      mdx_u128 overall128, grand128 = BfSeqMulti ? BfSeqGrand : u128_of(BruteForceTotal);
+      u128_add(BfSeqPrior, u128_of(cur), &overall128);
+      double overall = u128_to_double(overall128), grand = u128_to_double(grand128);
+      double pct = (grand > 0) ? (100.0 * overall / grand) : 0;
       if (pct > 100.0) pct = 100.0;
       /* Generate sample candidate from completed progress position */
       char sample[MAX_MASK_POS + 1];
@@ -5086,19 +5183,32 @@ MDXALIGN void ReportStats(void *dummy) {
       int slen = mask_expand_into(sample_idx, MaskAppendPattern, MaskAppendLen, sample);
       sample[slen] = 0;
       /* ETA based on keyspace progress rate */
-      double rate = (double)progress / wtime;
-      double remaining = (rate > 0 && progress < BruteForceTotal) ?
-                          (BruteForceTotal - progress) / rate : 0;
+      double rate = overall / wtime;
+      double remaining = (rate > 0 && u128_cmp(overall128, grand128) < 0) ?
+                          (grand - overall) / rate : 0;
       char eta[64];
       if (!iter_exact && progress >= BruteForceTotal)
         snprintf(eta, sizeof(eta), "unknown");
       else
         format_eta(remaining, eta, sizeof(eta));
       /* Format progress with SI prefix */
-      double dprog = (double)progress, dtotal = (double)BruteForceTotal;
+      double dprog = overall, dtotal = grand;
       char *pmult = "", *tmult = "";
       format_rate(dprog, &dprog, &pmult);
       format_rate(dtotal, &dtotal, &tmult);
+      if (BfSeqMulti && BfSeqParts > 1)
+        fprintf(stderr, "Brute %s, mask %d/%d part %llu/%llu (%.1f%%), %.1f%s/%.1f%s "
+                "(%.1f%%), Found=%llu, %.2f%sh/s, '%s', ETA %s\n",
+                Curfile, BfSeqIndex + 1, BfSeqCount, BfSeqPart + 1, BfSeqParts,
+                BruteForceTotal ? 100.0 * cur / BruteForceTotal : 0.0,
+                dprog, pmult, dtotal, tmult, pct, Totfound, hps, mult1, sample, eta);
+      else if (BfSeqMulti)
+        fprintf(stderr, "Brute %s, mask %d/%d (%.1f%%), %.1f%s/%.1f%s (%.1f%%), "
+                "Found=%llu, %.2f%sh/s, '%s', ETA %s\n",
+                Curfile, BfSeqIndex + 1, BfSeqCount,
+                BruteForceTotal ? 100.0 * cur / BruteForceTotal : 0.0,
+                dprog, pmult, dtotal, tmult, pct, Totfound, hps, mult1, sample, eta);
+      else
       fprintf(stderr, "Brute %s, %.1f%s/%.1f%s (%.1f%%), Found=%llu, %.2f%sh/s, '%s', ETA %s\n",
               Curfile, dprog, pmult, dtotal, tmult, pct, Totfound, hps, mult1, sample, eta);
     } else {
@@ -5151,10 +5261,14 @@ MDXALIGN void ReportStats(void *dummy) {
               }
             }
             if (salt_mult < 1) salt_mult = 1;
-            unsigned long long expected_total = total_est * salt_mult;
-            if (Numrules > 1) expected_total *= Numrules;
-            if (Maxiter > 1) expected_total *= Maxiter;
-            if (MaskTotal > 1) expected_total *= MaskTotal;
+            /* An estimate: saturate rather than wrap. */
+            unsigned long long expected_total = mdx_mul_sat(total_est, salt_mult);
+            if (Numrules > 1) expected_total = mdx_mul_sat(expected_total, Numrules);
+            if (Maxiter > 1) expected_total = mdx_mul_sat(expected_total, Maxiter);
+            if (MaskPairCount)
+              expected_total = u128_fits64(MaskPairSum)
+                  ? mdx_mul_sat(expected_total, u128_lo(MaskPairSum)) : ~0ULL;
+            else if (MaskTotal > 1) expected_total = mdx_mul_sat(expected_total, MaskTotal);
             /* -1 = NO ESTIMATE YET, which is NOT the same as zero remaining.
              * format_eta(0) prints "done", so leaving remaining at 0 when the
              * estimate could not be made asserted that a run had finished at
@@ -11582,6 +11696,110 @@ static void mask_gpu_unusable_fatal(const char *file, int line,
 }
 #endif
 
+/* -N/-n quantifier pairs: the longest lengths over all pairs, the largest
+ * pair, and (with a GPU) which pair the device masks hold now. */
+static int MaskPairMaxPre = 0, MaskPairMaxApp = 0, MaskPairGpuCur = 0;
+static unsigned long long MaskPairBig = 0;
+static unsigned long long MaskPairSwitches = 0;
+static double MaskPairDrainSec = 0;
+
+/* GPU solves reach no CPU job, so a pair cannot count them itself. The
+ * device holds one pair between drains: what Totfound gained in that window,
+ * less what CPU jobs credited to their own pairs in it, is that pair's. */
+static int MaskPairGpuOn = 0;
+static unsigned long long MaskPairF0 = 0, MaskPairC0 = 0;
+static unsigned long long mask_pair_credited(void)
+{
+  unsigned long long c = 0;
+  int k;
+  for (k = 0; k < MaskPairCount; k++) c += atomic_load(&MaskPairs[k].hits);
+  return c;
+}
+static void mask_pair_gpu_credit(void)
+{
+  unsigned long long tf, cr;
+  if (!MaskPairGpuOn) return;
+  tf = atomic_load(&Totfound);
+  cr = mask_pair_credited();
+  if (tf - MaskPairF0 > cr - MaskPairC0)
+    atomic_fetch_add(&MaskPairs[MaskPairGpuCur].hits,
+                     (tf - MaskPairF0) - (cr - MaskPairC0));
+  MaskPairF0 = tf;
+  MaskPairC0 = mask_pair_credited();
+}
+
+/* Point the global masks at one pair, for the code that reads them: the GPU
+ * upload, the pack-time gates and the self-test. */
+static void mask_pair_set_globals(const struct MaskPair *p)
+{
+  memcpy(MaskPrependPattern, p->pre->pat, p->pre->len * sizeof(struct MaskPos));
+  MaskPrependLen = p->pre->len;
+  MaskPrependTotal = p->pre->total;
+  memcpy(MaskAppendPattern, p->app->pat, p->app->len * sizeof(struct MaskPos));
+  MaskAppendLen = p->app->len;
+  MaskAppendTotal = p->app->total;
+  MaskTotal = p->total;
+}
+
+#ifdef GPU_ENABLED
+/* Before the GPU takes quantified pairs: every pair must fit the device.
+ * The bare word (both sides empty) runs on a different GPU route, chosen
+ * once at start, so beside masked pairs it runs on the CPU instead. */
+static void mask_pairs_gpu_check(const char *backend)
+{
+  int k;
+  for (k = 0; k < MaskPairCount; k++)
+    if (MaskPairs[k].pre->len == 0 && MaskPairs[k].app->len == 0 &&
+        MaskPairCount > 1)
+      fprintf(stderr, "%s: the -N/-n pair with both sides empty, the word "
+              "itself, runs on the CPU beside the GPU's masked pairs.\n",
+              backend);
+  if (MaskPairMaxPre > MAX_MASK_POS_GPU_SIDE || MaskPairMaxApp > MAX_MASK_POS_GPU_SIDE) {
+    fprintf(stderr, "FATAL: %s:%d: %s: the longest -N/-n pair has %d prepend "
+            "and %d append positions; the GPU mask limit is %d per side, "
+            "literals included. Shorten the masks, or run with -G none to use "
+            "the CPU.\n", __FILE__, __LINE__, backend, MaskPairMaxPre,
+            MaskPairMaxApp, MAX_MASK_POS_GPU_SIDE);
+    exit(1);
+  }
+}
+
+/* Upload the global masks (one pair) to the device, after a drain. */
+static void mask_gpu_reupload(void)
+{
+  static uint8_t sz[MAX_MASK_POS_GPU_SIDE * 2];
+  static uint8_t tb[MAX_MASK_POS_GPU_SIDE * 2][256];
+  int n = 0, npre, side, mi;
+  for (side = 0; side < 2; side++) {
+    const struct MaskPos *pat = side ? MaskAppendPattern : MaskPrependPattern;
+    int len = side ? MaskAppendLen : MaskPrependLen;
+    for (mi = 0; mi < len; mi++) {
+      int cid = pat[mi].classid;
+      if (cid == MASK_LITERAL) {
+        sz[n] = 1; memset(tb[n], 0, 256); tb[n][0] = pat[mi].literal;
+      } else if (cid >= 0 && cid < MASK_MAX_CLASSES && MaskClasses[cid].count > 0) {
+        sz[n] = (uint8_t)MaskClasses[cid].count;
+        memcpy(tb[n], MaskClasses[cid].chars, 256);
+      } else {
+        mask_gpu_unusable_fatal(__FILE__, __LINE__, "mask pair",
+                                "a position has an empty character class");
+      }
+      n++;
+    }
+    if (side == 0) npre = n;
+  }
+#if defined(OPENCL_GPU)
+  if (gpu_opencl_set_mask(sz, tb, npre, n - npre) != 0)
+    mask_gpu_unusable_fatal(__FILE__, __LINE__, "gpu_opencl_set_mask",
+                            "out of device memory, or the reason printed above");
+#elif defined(__APPLE__) && defined(METAL_GPU)
+  if (gpu_metal_set_mask(sz, tb, npre, n - npre) != 0)
+    mask_gpu_unusable_fatal(__FILE__, __LINE__, "gpu_metal_set_mask",
+                            "out of device memory, or the reason printed above");
+#endif
+}
+#endif
+
 /* -P files given after -M, per type, until pepper_encode turns them into
  * Typepepper[] lists. */
 static Pvoid_t *PepperJ;
@@ -12734,7 +12952,16 @@ badrule:
           int nd = 0;
           while (*q >= '0' && *q <= '9' && nd < 1000)
             nd = nd * 10 + (*q++ - '0');
-          if (q != optarg && *q == 0 && nd >= 1) {
+          if (q != optarg && *q == '-' && q[1] >= '0' && q[1] <= '9') {
+            /* -N m-n: a range of digit counts, ?d?{m,n} */
+            const char *r = q + 1;
+            int hi = 0;
+            while (*r >= '0' && *r <= '9' && hi < 1000) hi = hi * 10 + (*r++ - '0');
+            if (*r == 0) {
+              snprintf(digitmask, sizeof(digitmask), "?d?{%d,%d}", nd, hi);
+              optarg = digitmask;
+            }
+          } else if (q != optarg && *q == 0 && nd >= 1) {
             if (nd > (int)(sizeof(digitmask) - 1) / 2) {
               fprintf(stderr, "Too many digits\n");
               exit(1);
@@ -12747,14 +12974,29 @@ badrule:
         }
         if (strchr(optarg, '?') || strchr(optarg, '[')) {
           /* Mask prepend mode */
-          if (parse_mask_into(optarg, MaskPrependPattern, &MaskPrependLen,
-                              &MaskPrependTotal) < 0)
+          if (parse_mask_quant(optarg, MaskPrependPattern, &MaskPrependLen,
+                               &MaskPrependTotal, MaskPreQ, &MaskPreNQ) < 0)
             exit(1);
+          if (!MaskPrependTotal && !MaskPreNQ) {
+            fprintf(stderr, "FATAL: %s:%d mask '%s' has more than 2^64 - 1 "
+                    "candidates, which a 64-bit mask index cannot address. "
+                    "Shorten the mask or narrow its classes.\n",
+                    __FILE__, __LINE__, optarg);
+            exit(1);
+          }
           /* Also set legacy globals for backward compat */
           MaskPrepend = 1;
           memcpy(MaskPattern, MaskPrependPattern, sizeof(MaskPattern));
           MaskLen = MaskPrependLen;
-          MaskTotal = MaskPrependTotal * MaskAppendTotal;
+          if (!MaskPreNQ && !MaskAppNQ &&
+              mdx_mul_ovf(MaskPrependTotal, MaskAppendTotal, &MaskTotal)) {
+            fprintf(stderr,
+                "FATAL: %s:%d -N and -n together have more than 2^64 - 1 "
+                "candidates (%llu x %llu), which a 64-bit mask index cannot "
+                "address.\n", __FILE__, __LINE__, MaskPrependTotal,
+                MaskAppendTotal);
+            exit(1);
+          }
           Dodigits = MaskPrependLen + MaskAppendLen;
           Maxnumbers = MaskTotal;
           /* MaskChunkSize: rightmost non-literal class in the combined pattern */
@@ -12775,7 +13017,8 @@ badrule:
             }
           chunk_done_N: ;
           }
-          fprintf(stderr, "Mask prepend: %s (%llu combinations)\n", optarg, MaskPrependTotal);
+          mask_side_report("prepend", optarg, MaskPrependPattern, MaskPreQ,
+                           MaskPrependLen, MaskPreNQ, MaskPrependTotal);
         } else {
           fprintf(stderr, "-N %s: expected a mask (?d, ?l, ?[abc], ...) or a "
                           "digit count 1-16\n", optarg);
@@ -12804,7 +13047,17 @@ badrule:
           int nd = 0;
           while (*q >= '0' && *q <= '9' && nd < 1000)
             nd = nd * 10 + (*q++ - '0');
-          if (q != optarg && nd >= 1 &&
+          if (q != optarg && *q == '-' && q[1] >= '0' && q[1] <= '9') {
+            /* -n m-n, m-nx, m-nX: a range of digit counts, ?d?{m,n} */
+            const char *r = q + 1;
+            int hi = 0;
+            while (*r >= '0' && *r <= '9' && hi < 1000) hi = hi * 10 + (*r++ - '0');
+            if (*r == 0 || ((*r == 'x' || *r == 'X') && r[1] == 0)) {
+              snprintf(digitmask, sizeof(digitmask), "%s?{%d,%d}",
+                       (*r == 'X') ? "?H" : (*r == 'x') ? "?h" : "?d", nd, hi);
+              optarg = digitmask;
+            }
+          } else if (q != optarg && nd >= 1 &&
               (*q == 0 || ((*q == 'x' || *q == 'X') && q[1] == 0))) {
             const char *cls = (*q == 'X') ? "?H" : (*q == 'x') ? "?h" : "?d";
             if (nd > (int)(sizeof(digitmask) - 1) / 2) {
@@ -12819,14 +13072,29 @@ badrule:
         }
         if (strchr(optarg, '?') || strchr(optarg, '[')) {
           /* Mask append mode */
-          if (parse_mask_into(optarg, MaskAppendPattern, &MaskAppendLen,
-                              &MaskAppendTotal) < 0)
+          if (parse_mask_quant(optarg, MaskAppendPattern, &MaskAppendLen,
+                               &MaskAppendTotal, MaskAppQ, &MaskAppNQ) < 0)
             exit(1);
+          if (!MaskAppendTotal && !MaskAppNQ) {
+            fprintf(stderr, "FATAL: %s:%d mask '%s' has more than 2^64 - 1 "
+                    "candidates, which a 64-bit mask index cannot address. "
+                    "Shorten the mask or narrow its classes.\n",
+                    __FILE__, __LINE__, optarg);
+            exit(1);
+          }
           /* Also set legacy globals for backward compat */
           MaskPrepend = 0;
           memcpy(MaskPattern, MaskAppendPattern, sizeof(MaskPattern));
           MaskLen = MaskAppendLen;
-          MaskTotal = MaskPrependTotal * MaskAppendTotal;
+          if (!MaskPreNQ && !MaskAppNQ &&
+              mdx_mul_ovf(MaskPrependTotal, MaskAppendTotal, &MaskTotal)) {
+            fprintf(stderr,
+                "FATAL: %s:%d -N and -n together have more than 2^64 - 1 "
+                "candidates (%llu x %llu), which a 64-bit mask index cannot "
+                "address.\n", __FILE__, __LINE__, MaskPrependTotal,
+                MaskAppendTotal);
+            exit(1);
+          }
           Dodigits = MaskPrependLen + MaskAppendLen;
           Maxnumbers = MaskTotal;
           /* MaskChunkSize: rightmost non-literal class */
@@ -12846,7 +13114,8 @@ badrule:
             }
           chunk_done_n: ;
           }
-          fprintf(stderr, "Mask append: %s (%llu combinations)\n", optarg, MaskAppendTotal);
+          mask_side_report("append", optarg, MaskAppendPattern, MaskAppQ,
+                           MaskAppendLen, MaskAppNQ, MaskAppendTotal);
         } else {
           /* Not a mask and not a digit count the desugar above accepted.
            * -n 0 appended nothing, and -n i (IPv4) was removed: an IP
@@ -13424,6 +13693,87 @@ Keys_deferred_next:
 
   argc -= optind;
   argv += optind;
+  /* A quantifier on -N or -n makes the run every pair of one prepend mask and
+   * one append mask, cheapest first. Each word-list job carries its pair; the
+   * globals keep the longest lengths, for the reservations and gates that
+   * size by them, and MaskTotal the largest pair. */
+  if (MaskPreNQ || MaskAppNQ) {
+    static struct MaskPos empty_pat[1];
+    static struct MaskExp empty_exp;
+    struct MaskExp *pe = NULL, *ae = NULL;
+    struct mask_pair_ord *ord;
+    mdx_u128 sp, sa;
+    unsigned long long big = 0;
+    char nb[48];
+    int np = 1, na = 1, i, j, k, maxpre = 0, maxapp = 0;
+    char mt1[4 * MAX_MASK_POS + 16], mt2[4 * MAX_MASK_POS + 16];
+    empty_exp.pat = empty_pat; empty_exp.len = 0; empty_exp.total = 1;
+    if (MaskPrependLen)
+      np = mask_expand_list(MaskPrependPattern, MaskPrependLen, MaskPreQ, 1, 0, &pe, &sp);
+    else pe = &empty_exp;
+    if (MaskAppendLen)
+      na = mask_expand_list(MaskAppendPattern, MaskAppendLen, MaskAppQ, 1, 0, &ae, &sa);
+    else ae = &empty_exp;
+    if ((long long)np * na > MASK_EXPAND_MAX) {
+      fprintf(stderr, "FATAL: %s:%d -N and -n expand to %d x %d = %lld mask "
+              "pairs; the most is %d\n", __FILE__, __LINE__, np, na,
+              (long long)np * na, MASK_EXPAND_MAX);
+      exit(1);
+    }
+    MaskPairCount = np * na;
+    ord = malloc(MaskPairCount * sizeof(*ord));
+    MaskPairs = calloc(MaskPairCount, sizeof(*MaskPairs));
+    if (!ord || !MaskPairs) {
+      fprintf(stderr, "FATAL: %s:%d out of memory\n", __FILE__, __LINE__);
+      exit(1);
+    }
+    for (i = 0, k = 0; i < np; i++)
+      for (j = 0; j < na; j++, k++) {
+        ord[k].i = i; ord[k].j = j;
+        /* A pair is one job's mask range, so it must fit 64 bits; the sum
+         * over pairs is 128-bit. */
+        if (mdx_mul_ovf(pe[i].total, ae[j].total, &ord[k].total)) {
+          fprintf(stderr, "FATAL: %s:%d a -N/-n pair has more than 2^64 - 1 "
+                  "candidates per word, which a 64-bit mask index cannot "
+                  "address.\n", __FILE__, __LINE__);
+          exit(1);
+        }
+        if (u128_add(MaskPairSum, u128_of(ord[k].total), &MaskPairSum)) {
+          fprintf(stderr, "FATAL: %s:%d the -N/-n pairs have more than "
+                  "2^128 - 1 candidates per word in all.\n", __FILE__, __LINE__);
+          exit(1);
+        }
+      }
+    qsort(ord, MaskPairCount, sizeof(*ord), mask_pair_ord_cmp);
+    fprintf(stderr, "-N/-n: %d mask pairs, %s mask candidates per word in "
+            "all, run in this order:\n", MaskPairCount, u128_str(MaskPairSum, nb));
+    for (k = 0; k < MaskPairCount; k++) {
+      MaskPairs[k].pre = &pe[ord[k].i];
+      MaskPairs[k].app = &ae[ord[k].j];
+      MaskPairs[k].total = ord[k].total;
+      if (MaskPairs[k].pre->len > maxpre) maxpre = MaskPairs[k].pre->len;
+      if (MaskPairs[k].app->len > maxapp) maxapp = MaskPairs[k].app->len;
+      if (ord[k].total > big) big = ord[k].total;
+      mask_render(MaskPairs[k].pre->pat, MaskPairs[k].pre->len, mt1, sizeof(mt1));
+      mask_render(MaskPairs[k].app->pat, MaskPairs[k].app->len, mt2, sizeof(mt2));
+      fprintf(stderr, "  %3d  -N %-16s -n %-16s %llu\n", k + 1,
+              *mt1 ? mt1 : "(none)", *mt2 ? mt2 : "(none)", ord[k].total);
+    }
+    free(ord);
+    MaskPairMaxPre = maxpre;
+    MaskPairMaxApp = maxapp;
+    MaskPairBig = big;
+    /* With a GPU the globals hold the pair the device holds, starting with
+     * the first, so the start-up upload and self-test see it. On the CPU
+     * alone they hold the longest lengths (the submission loop sets them on
+     * the first pair once it knows there is no GPU). */
+    /* The GPU chooses its route at start, so the globals start at the first
+     * pair that has a mask; the bare word runs on the CPU (JOBFLAG_CPUONLY). */
+    for (k = 0; k < MaskPairCount - 1; k++)
+      if (MaskPairs[k].pre->len + MaskPairs[k].app->len > 0) break;
+    mask_pair_set_globals(&MaskPairs[k]);
+    MaskPairGpuCur = k;
+  }
   J1T(RC, Dohash, JOB_ED2000);
   if (RC) {
     J1T(RC, Dohash, JOB_MD4);
@@ -18231,6 +18581,7 @@ usage:
         }
         if (finalfam) gpu_opencl_compile_families(finalfam);
       }
+      if (MaskPairCount && gpujob_available()) mask_pairs_gpu_check("OpenCL");
       /* Upload mask descriptor to GPU if mask mode is active (OpenCL).
        * The template/slab-path uploader; MAX_MASK_POS_GPU_SIDE=16 per side. */
       if ((MaskPrependLen > 0 || MaskAppendLen > 0 || MaskLen > 0) && gpujob_available()) {
@@ -18343,6 +18694,7 @@ usage:
        * Kept as a parallel block rather than restructuring the OPENCL_GPU
        * outer gate at line 48216, which wraps family-compile + warm-probe
        * machinery that is OpenCL-only. */
+      if (MaskPairCount && gpujob_available()) mask_pairs_gpu_check("Metal");
       if ((MaskPrependLen > 0 || MaskAppendLen > 0 || MaskLen > 0) && gpujob_available()) {
         int m_gpu_ok = 1;
         if (MaskPrependLen > MAX_MASK_POS_GPU_SIDE ||
@@ -18457,9 +18809,78 @@ usage:
   if (argc == 1 && strcmp(argv[0], "stdin") != 0) {
     struct stat bf_sb;
     if (stat(argv[0], &bf_sb) != 0) {
+      static struct MaskPos bf_base[MAX_MASK_POS];
+      static struct MaskQuant bf_q[MAX_MASK_POS];
+      int bf_baselen = 0, bf_nq = 0, bf_nexp = 0, bf_mi;
+      unsigned long long bf_basetotal = 0, bf_part = 0, bf_prev_total = 0;
+      mdx_u128 bf_sum;
+      int bf_run = 0, bf_split_any = 0;
+      struct MaskExp *bf_exp = NULL;
       mask_init_classes();
-      if (parse_mask_into(argv[0], MaskAppendPattern, &MaskAppendLen,
-                          &MaskAppendTotal) == 0) {
+      if (parse_mask_quant(argv[0], bf_base, &bf_baselen, &bf_basetotal,
+                           bf_q, &bf_nq) == 0) {
+        /* A quantified mask is a list of plain masks, run cheapest first and
+         * strictly in sequence: each one sets the mask globals, uploads its
+         * tables and submits its chunks, and the next waits until every CPU
+         * job and every GPU slot is free again. An unquantified mask is a
+         * list of one, and runs exactly as before. */
+        bf_nexp = mask_expand_list(bf_base, bf_baselen, bf_q, 0, 1, &bf_exp, &bf_sum);
+        for (bf_mi = 0; bf_mi < bf_nexp; bf_mi++)
+          if (bf_exp[bf_mi].split) bf_split_any = 1;
+        BfSeqCount = bf_nexp;
+        BfSeqMulti = bf_nexp > 1 || bf_split_any;
+        BfSeqGrand = bf_sum;
+        if (BfSeqMulti) {
+          char mtxt[4 * MAX_MASK_POS + 64], n1[48], n2[48];
+          fprintf(stderr, "Brute force: mask '%s' expands to %d mask%s, %s "
+                  "candidates in all, run in this order:\n", argv[0], bf_nexp,
+                  bf_nexp == 1 ? "" : "s", u128_str(bf_sum, n1));
+          for (bf_mi = 0; bf_mi < bf_nexp; bf_mi++) {
+            mask_render(bf_exp[bf_mi].pat, bf_exp[bf_mi].len, mtxt, sizeof(mtxt));
+            if (bf_exp[bf_mi].split)
+              fprintf(stderr, "  %3d  %-32s %s, in %llu parts of %llu (the first "
+                      "%d position%s fixed in each)\n", bf_mi + 1, mtxt,
+                      u128_str(bf_exp[bf_mi].total128, n2), bf_exp[bf_mi].nparts,
+                      bf_exp[bf_mi].total, bf_exp[bf_mi].split,
+                      bf_exp[bf_mi].split == 1 ? "" : "s");
+            else
+              fprintf(stderr, "  %3d  %-32s %llu\n", bf_mi + 1, mtxt,
+                      bf_exp[bf_mi].total);
+          }
+        }
+       /* One run per part of each mask: (bf_mi, bf_part), cheapest mask first. */
+       for (bf_mi = 0; bf_mi < bf_nexp;
+            bf_part = (bf_part + 1 < bf_exp[bf_mi].nparts) ? bf_part + 1
+                                                            : (bf_mi++, 0ULL),
+            bf_run++) {
+        if (bf_run > 0) {
+          /* Drain: all CPU jobs free, then all GPU slots free (a slot is
+           * returned only after its hits are replayed). */
+          possess(FreeWaiting);
+          wait_for(FreeWaiting, TO_BE, alloc_maxt * 32);
+          release(FreeWaiting);
+#ifdef GPU_ENABLED
+          while (gpujob_available() && gpujob_free_count() < gpujob_pool_size())
+            usleep(1000);
+#endif
+          atomic_store(&BfSeqSwitching, 1);
+          u128_add(BfSeqPrior, u128_of(bf_prev_total), &BfSeqPrior);
+        }
+        memcpy(MaskAppendPattern, bf_exp[bf_mi].pat,
+               bf_exp[bf_mi].len * sizeof(struct MaskPos));
+        if (bf_exp[bf_mi].split) {
+          /* This part: the leading positions fixed, as literals, to the
+           * characters that the part number names. */
+          char lead[MAX_MASK_POS + 1];
+          int li, ln = mask_expand_into(bf_part, bf_exp[bf_mi].pat,
+                                        bf_exp[bf_mi].split, lead);
+          for (li = 0; li < ln && li < bf_exp[bf_mi].split; li++) {
+            MaskAppendPattern[li].classid = MASK_LITERAL;
+            MaskAppendPattern[li].literal = (unsigned char)lead[li];
+          }
+        }
+        MaskAppendLen = bf_exp[bf_mi].len;
+        MaskAppendTotal = bf_exp[bf_mi].total;
         MaskPrependLen = 0; MaskPrependTotal = 1;
         memcpy(MaskPattern, MaskAppendPattern, sizeof(MaskPattern));
         MaskLen = MaskAppendLen;
@@ -18475,7 +18896,21 @@ usage:
             }
           }
         }
-        if (MaskTotal > 1) {
+        if (BfSeqMulti) {
+          char mtxt[4 * MAX_MASK_POS + 64];
+          if (bf_part == 0) {
+            mask_render(bf_exp[bf_mi].pat, bf_exp[bf_mi].len, mtxt, sizeof(mtxt));
+            if (bf_exp[bf_mi].split)
+              fprintf(stderr, "Brute force mask %d/%d: '%s', in %llu parts of "
+                      "%llu candidates\n", bf_mi + 1, bf_nexp, mtxt,
+                      bf_exp[bf_mi].nparts, MaskTotal);
+            else
+              fprintf(stderr, "Brute force mask %d/%d: '%s', %llu candidates\n",
+                      bf_mi + 1, bf_nexp, mtxt, MaskTotal);
+          }
+          BruteForceMode = 1;
+          BruteForceTotal = MaskTotal;
+        } else if (MaskTotal > 1) {
           fprintf(stderr, "Brute force processing detected: %llu candidates from mask '%s'\n",
                   MaskTotal, argv[0]);
           BruteForceMode = 1;
@@ -18484,6 +18919,12 @@ usage:
           BruteForceMode = 1;  /* single candidate test mode */
           BruteForceTotal = 1;
         }
+        BfSeqIndex = bf_mi;
+        BfSeqPart = bf_part;
+        BfSeqParts = bf_exp[bf_mi].nparts;
+        bf_prev_total = MaskTotal;
+        BfSeqTothashBase = atomic_load(&Tothash);
+        atomic_store(&BfSeqSwitching, 0);
 
         /* Set up GPU mask tables if GPU is available.
          *
@@ -18961,6 +19402,7 @@ usage:
             J1N(RC, Dohash, NextX);
           }
         }
+       }  /* each expanded mask */
         Totallines = 1;
         goto bf_done;
       } else {
@@ -19134,6 +19576,65 @@ usage:
 	 * happens implicitly at start-of-run when malloc_lock zero-inits. */
 	J1N(RC, Dohash, lsi);
       }
+     /* One pass over this buffer per mask pair, cheapest first. Without
+      * quantifiers there is one pass and cur_pair is NULL. */
+     for (int mp_i = 0; mp_i < (MaskPairCount ? MaskPairCount : 1); mp_i++) {
+      const struct MaskPair *cur_pair = MaskPairCount ? &MaskPairs[mp_i] : NULL;
+      const unsigned long long _pt = cur_pair ? cur_pair->total : MaskTotal;
+      const int _hasmask = cur_pair
+          ? (cur_pair->pre->len + cur_pair->app->len) > 0
+          : (MaskLen || MaskPrependLen || MaskAppendLen);
+      /* A word's line is retired by the LAST pair, the most expensive one,
+       * so the line-based progress counts a word only when all its pairs
+       * have run. */
+      const int _retire_owner = !cur_pair || mp_i == MaskPairCount - 1;
+      /* The bare word beside masked pairs: CPU only, and no mask switch. */
+      const int _cpu_only = cur_pair && !_hasmask && MaskPairCount > 1;
+      if (cur_pair && !_cpu_only) {
+#ifdef GPU_ENABLED
+        if (gpujob_available()) {
+          if (!MaskPairGpuOn) {
+            MaskPairGpuOn = 1;
+            MaskPairF0 = atomic_load(&Totfound);
+            MaskPairC0 = mask_pair_credited();
+          }
+          /* The device holds one pair's masks at a time: when the next pair
+           * differs, wait until every CPU job and every GPU slot is free (a
+           * slot is returned only after its hits are replayed), then point
+           * the globals at the pair and upload it. */
+          if (mp_i != MaskPairGpuCur) {
+            struct timespec d0, d1;
+            clock_gettime(CLOCK_MONOTONIC, &d0);
+            possess(FreeWaiting);
+            wait_for(FreeWaiting, TO_BE, alloc_maxt * 32);
+            release(FreeWaiting);
+            while (gpujob_free_count() < gpujob_pool_size()) usleep(200);
+            confirm_drain();
+            clock_gettime(CLOCK_MONOTONIC, &d1);
+            mask_pair_gpu_credit();
+            MaskPairDrainSec += (d1.tv_sec - d0.tv_sec) + (d1.tv_nsec - d0.tv_nsec) / 1e9;
+            mask_pair_set_globals(cur_pair);
+            mask_gpu_reupload();
+            if (MaskPairSwitches++ == 0) selftest_stop();
+            MaskPairGpuCur = mp_i;
+          }
+        } else
+#endif
+        if (MaskPrependLen != MaskPairMaxPre || MaskAppendLen != MaskPairMaxApp) {
+          /* CPU only: the jobs read their pair, and the globals keep the
+           * longest lengths for the reservations that size by them. */
+          MaskPrependLen = MaskPairMaxPre;
+          MaskAppendLen = MaskPairMaxApp;
+          MaskTotal = MaskPairBig;
+          Dodigits = MaskPrependLen + MaskAppendLen;
+          Maxnumbers = MaskTotal;
+        }
+      }
+      if (mp_i > 0) {
+        Word_t lsi = 0; int lrc;
+        J1F(lrc, Dohash, lsi);
+        while (lrc) { LINEHINTS(lsi).curline = chunk_skip_offset; J1N(lrc, Dohash, lsi); }
+      }
       Lowline = 0;
       isdone = 0;
       while (!isdone) {
@@ -19165,8 +19666,8 @@ usage:
 	      LINEHINTS(x).lineswanted /= maxt;
 	    if (LIVESALTS(x))
 	      LINEHINTS(x).lineswanted /= LIVESALTS(x);
-	    if (MaskTotal > 1)
-	      LINEHINTS(x).lineswanted /= MaskTotal;
+	    if (_pt > 1)
+	      LINEHINTS(x).lineswanted /= _pt;
 	    /* Numrules division removed: packed GPU buffers handle all rules per word */
 	    /* Gate the one-word fan-out on work per WORD, not on the raw rate.
 	     *
@@ -19306,8 +19807,8 @@ usage:
           {
             unsigned long long _chunks = 1ULL;
             unsigned long long _chunk_threshold = (unsigned long long)maxt * 65536ULL;
-            if ((MaskLen || MaskPrependLen || MaskAppendLen) &&
-                MaskTotal >= _chunk_threshold &&
+            if (_hasmask &&
+                _pt >= _chunk_threshold &&
                 maxt > 1) {
               _chunks = (unsigned long long)maxt;
             }
@@ -19369,8 +19870,7 @@ usage:
               }
               {
                 unsigned long long _masks_cap = MDX_NDRANGE_HARD / _lanes_per_mask;
-                unsigned long long _need =
-                    (MaskTotal + _masks_cap - 1ULL) / _masks_cap;
+                unsigned long long _need = mdx_ceil_div(_pt, _masks_cap);
                 if (_need > _chunks)
                   _chunks = _need;
               }
@@ -19388,14 +19888,13 @@ usage:
             if (MaskLen || MaskPrependLen || MaskAppendLen) {
               unsigned long long _masks_cap =
                   0xFFFFFFFFULL / ((unsigned long long)Numrules + 1ULL);
-              unsigned long long _need =
-                  (MaskTotal + _masks_cap - 1ULL) / _masks_cap;
+              unsigned long long _need = mdx_ceil_div(_pt, _masks_cap);
               if (_need > _chunks)
                 _chunks = _need;
             }
 #endif  /* METAL_GPU */
-            unsigned long long _base_size = MaskTotal / _chunks;
-            unsigned long long _remainder = MaskTotal - (_base_size * _chunks);
+            unsigned long long _base_size = _pt / _chunks;
+            unsigned long long _remainder = _pt - (_base_size * _chunks);
             unsigned long long _chunk_start = 0ULL;
             unsigned long long _ci;
             for (_ci = 0; _ci < _chunks; _ci++) {
@@ -19417,17 +19916,21 @@ usage:
               job->flags = (Printsource | Addlf);
               /* Chunk 0 owns the seed lines; later chunks re-use them and must
                * not re-retire them.  Mirrors the InflightLines guard below. */
-              if (_ci > 0ULL)
+              if (_ci > 0ULL || !_retire_owner)
                 job->flags |= JOBFLAG_MASK_SUBCHUNK;
-              if (Dodigits)
+              if (cur_pair ? _hasmask : (Dodigits != 0))
                 job->flags |= JOBFLAG_NUMBERS;
-              if (MaskPrepend || MaskPrependLen > 0)
+              if (cur_pair ? cur_pair->pre->len > 0
+                           : (MaskPrepend || MaskPrependLen > 0))
                 job->flags |= JOBFLAG_PREPEND;
+              job->mpair = cur_pair;
+              if (_cpu_only)
+                job->flags |= JOBFLAG_CPUONLY;
               job->Numbers = Numbers;
               job->digits = Dodigits;
-              if (MaskLen || MaskPrependLen || MaskAppendLen) {
+              if (_hasmask) {
                 job->MaskIndex = _chunk_start;
-                job->MaskCount = (_chunks > 1ULL) ? _chunk_size : MaskTotal;
+                job->MaskCount = (_chunks > 1ULL) ? _chunk_size : _pt;
               } else {
                 job->MaskIndex = Numbers;
                 job->MaskCount = 0;
@@ -19438,7 +19941,7 @@ usage:
               job->numline = numline;
               /* word-retirement: only first sub-job counts the line as inflight;
                * later chunks share the same seed line(s). */
-              if (_ci == 0ULL)
+              if (_ci == 0ULL && _retire_owner)
                 __sync_fetch_and_add(&InflightLines, numline);
               job->readindex = readindex;
               job->readbuf = readbuf;
@@ -19457,6 +19960,7 @@ usage:
           J1N(RC, Dohash, NextX);
         }
       }
+     }  /* each mask pair */
     }
     if (!Creader.gz_closed) gzclose(zfi);
     creader_reset();
@@ -19514,6 +20018,25 @@ bf_done:
     gpujob_print_share_line(stderr);
 #endif
     fprintf(stderr, "\nDone - %d threads caught\n", x - 1);
+  }
+  if (MaskPairCount) {
+    /* Solves per mask pair: which lengths earned their cost. A CPU job
+     * credits its own pair; GPU solves go to the pair the device held. The
+     * GPU and the confirms are finished by now, so the last window closes. */
+    mask_pair_gpu_credit();
+    char mt1[4 * MAX_MASK_POS + 16], mt2[4 * MAX_MASK_POS + 16];
+    int k;
+    if (MaskPairSwitches)
+      fprintf(stderr, "Mask pair switches on the GPU: %llu, %.3f s waiting for "
+              "the GPU to drain\n", MaskPairSwitches, MaskPairDrainSec);
+    fprintf(stderr, "Solves per mask pair:\n");
+    for (k = 0; k < MaskPairCount; k++) {
+      mask_render(MaskPairs[k].pre->pat, MaskPairs[k].pre->len, mt1, sizeof(mt1));
+      mask_render(MaskPairs[k].app->pat, MaskPairs[k].app->len, mt2, sizeof(mt2));
+      fprintf(stderr, "  %3d  -N %-16s -n %-16s %12llu candidates/word  %llu solved\n",
+              k + 1, *mt1 ? mt1 : "(none)", *mt2 ? mt2 : "(none)",
+              MaskPairs[k].total, (unsigned long long)atomic_load(&MaskPairs[k].hits));
+    }
   }
   current_utc_time(&current);
   time(&end);

@@ -4,8 +4,14 @@
  * statistics).  Definitions live in exactly one .c file; this header carries
  * only includes, macros, types, static inline helpers and extern declarations.
  *
- * $Revision: 1.11 $
+ * $Revision: 1.13 $
  * $Log: mdxint.h,v $
+ * Revision 1.13  2026/11/30 02:52:27  dlr
+ * mdx_u128 for keyspace totals: unsigned __int128 where the compiler has it, otherwise (the 32-bit ARM builds) a pair of 64-bit halves under the same interface, its 64x64 product built from 32-bit pieces; add, subtract, multiply by a 64-bit value with overflow flags, compare, to double, decimal text. MDX_U128_STRUCT forces the fallback for testing. struct MaskExp gains total128, split and nparts; MaskPairSum is 128-bit; MASK_PART_MAX, the largest brute-force part, defaults to 2^64 - 1 and only a test build lowers it.
+ *
+ * Revision 1.12  2026/11/29 23:28:04  dlr
+ * mdx_mul_ovf, mdx_mul_sat and mdx_ceil_div for keyspace arithmetic; struct MaskQuant, MaskExp and MaskPair, MASK_EXPAND_MAX 4096, and the prototypes for parse_mask_quant, mask_expand_list and mask_render.
+ *
  * Revision 1.11  2026/11/20 15:45:11  dlr
  * Generic hx walker stages 3b and 4a. New walker bodies: MySQL 3 OLD_PASSWORD as a byte-wise accumulator in the dialect, BLAKE2b-512 and -256 and BLAKE2s-256 over the common b2b and b2s compress functions, and SHA3 and Keccak at 224, 256, 384 and 512 bits over keccakf1600; a final digest shorter than 16 bytes is compared as four words with the upper ones zero. User-defined types may now name mdxfind own hash functions: sha224, sha384, rmd128, rmd160, tiger, wrl, md2, gost, sne128, sne256, the fifteen HAVAL forms, mysql3, blake2b512, blake2b256, blake2s256, sha3_224 to sha3_512 and keccak224 to keccak512, each the call its catalog type makes. hashpipe registers its BLAKE2 digests as hx functions, which the verify registration had hidden. The drift check reads a NAME-prefixed hex digest and the bare digest as one value. 11 more catalog types run on the GPU: e410 e416 e449 e474 e478 e548 e711 e842 e843 e846 e847. Verified: each new user function agrees with its catalog type at x01 to x03 on the CPU and with hashpipe -X; the C mirror agrees for 567 of 567 cores and every earlier core changed only by the added dialect text; on dev3 (M2 Max, Metal) all new catalog types and 42 user types match -G none, and on gp1 (Tahiti, OpenCL) all do except the md2 user type, whose kernel the Tahiti compiler crashes on, which is FATAL there as for any such kernel.
  *
@@ -834,6 +840,160 @@ static inline unsigned short *typeopts_ref(unsigned op) {
 struct MaskClass { unsigned char chars[256]; int count; };
 struct MaskPos   { int classid; unsigned char literal; };
 extern struct MaskClass MaskClasses[MASK_MAX_CLASSES];
+
+/* Keyspace arithmetic. A mask index is 64 bits, so a keyspace is at most
+ * 2^64 - 1 candidates. A product past that wrapped silently: ten ?a reported
+ * 4,533,461,702,709,235,777 combinations (the true count is 95^10, about
+ * 5.99e19), and eight ?b wrapped to 0. mdx_mul_ovf returns nonzero on
+ * overflow and leaves the wrapped product in *r. mdx_mul_sat saturates, for
+ * estimates only. mdx_ceil_div cannot overflow, unlike (a + b - 1) / b. */
+static inline int mdx_mul_ovf(unsigned long long a, unsigned long long b,
+                              unsigned long long *r)
+{
+    return __builtin_mul_overflow(a, b, r);
+}
+static inline unsigned long long mdx_mul_sat(unsigned long long a,
+                                             unsigned long long b)
+{
+    unsigned long long r;
+    return __builtin_mul_overflow(a, b, &r) ? ~0ULL : r;
+}
+static inline unsigned long long mdx_ceil_div(unsigned long long a,
+                                              unsigned long long b)
+{
+    return a / b + (a % b != 0);
+}
+
+/* Keyspace totals in 128 bits: the sum over a quantified mask's plain masks,
+ * or over -N/-n pairs, can pass 2^64 while each plain mask fits, and a
+ * single brute-force mask over 2^64 - 1 is run in parts. Native where the
+ * compiler has unsigned __int128; otherwise (the 32-bit ARM builds) two
+ * 64-bit halves with the same interface, the 64x64 product built from 32-bit
+ * pieces. MDX_U128_STRUCT forces the fallback, for testing it. */
+#if defined(__SIZEOF_INT128__) && !defined(MDX_U128_STRUCT)
+typedef unsigned __int128 mdx_u128;
+static inline mdx_u128 u128_of(unsigned long long a) { return a; }
+static inline unsigned long long u128_hi(mdx_u128 a) { return (unsigned long long)(a >> 64); }
+static inline unsigned long long u128_lo(mdx_u128 a) { return (unsigned long long)a; }
+static inline mdx_u128 u128_make(unsigned long long hi, unsigned long long lo)
+{ return ((mdx_u128)hi << 64) | lo; }
+static inline int u128_add(mdx_u128 a, mdx_u128 b, mdx_u128 *r)
+{ *r = a + b; return *r < a; }
+static inline mdx_u128 u128_sub(mdx_u128 a, mdx_u128 b) { return a - b; }
+static inline int u128_mul64(mdx_u128 a, unsigned long long b, mdx_u128 *r)
+{
+    unsigned long long ah = (unsigned long long)(a >> 64), al = (unsigned long long)a;
+    mdx_u128 lo = (mdx_u128)al * b, hi = (mdx_u128)ah * b;
+    if (hi >> 64) return 1;
+    hi <<= 64;
+    *r = lo + hi;
+    return *r < lo;
+}
+static inline int u128_cmp(mdx_u128 a, mdx_u128 b) { return a < b ? -1 : (a > b); }
+static inline double u128_to_double(mdx_u128 a) { return (double)a; }
+#else
+typedef struct { unsigned long long hi, lo; } mdx_u128;
+static inline mdx_u128 u128_make(unsigned long long hi, unsigned long long lo)
+{ mdx_u128 r; r.hi = hi; r.lo = lo; return r; }
+static inline mdx_u128 u128_of(unsigned long long a) { return u128_make(0, a); }
+static inline unsigned long long u128_hi(mdx_u128 a) { return a.hi; }
+static inline unsigned long long u128_lo(mdx_u128 a) { return a.lo; }
+static inline int u128_add(mdx_u128 a, mdx_u128 b, mdx_u128 *r)
+{
+    unsigned long long lo = a.lo + b.lo, c = lo < a.lo;
+    unsigned long long hi = a.hi + b.hi, o = hi < a.hi;
+    unsigned long long hc = hi + c;
+    o |= hc < hi;
+    r->hi = hc; r->lo = lo;
+    return (int)o;
+}
+static inline mdx_u128 u128_sub(mdx_u128 a, mdx_u128 b)
+{ mdx_u128 r; r.lo = a.lo - b.lo; r.hi = a.hi - b.hi - (a.lo < b.lo); return r; }
+/* 64 x 64 -> 128 from 32-bit pieces. */
+static inline void u64_mul_full(unsigned long long a, unsigned long long b,
+                                unsigned long long *hi, unsigned long long *lo)
+{
+    unsigned long long a0 = a & 0xffffffffULL, a1 = a >> 32;
+    unsigned long long b0 = b & 0xffffffffULL, b1 = b >> 32;
+    unsigned long long p00 = a0 * b0, p01 = a0 * b1, p10 = a1 * b0, p11 = a1 * b1;
+    unsigned long long mid = (p00 >> 32) + (p01 & 0xffffffffULL) + (p10 & 0xffffffffULL);
+    *lo = (mid << 32) | (p00 & 0xffffffffULL);
+    *hi = p11 + (p01 >> 32) + (p10 >> 32) + (mid >> 32);
+}
+static inline int u128_mul64(mdx_u128 a, unsigned long long b, mdx_u128 *r)
+{
+    unsigned long long lh, ll, hh, hl;
+    u64_mul_full(a.lo, b, &lh, &ll);
+    u64_mul_full(a.hi, b, &hh, &hl);
+    if (hh) return 1;
+    r->lo = ll;
+    r->hi = lh + hl;
+    return r->hi < lh;
+}
+static inline int u128_cmp(mdx_u128 a, mdx_u128 b)
+{
+    if (a.hi != b.hi) return a.hi < b.hi ? -1 : 1;
+    return a.lo < b.lo ? -1 : (a.lo > b.lo);
+}
+static inline double u128_to_double(mdx_u128 a)
+{ return (double)a.hi * 18446744073709551616.0 + (double)a.lo; }
+#endif
+static inline int u128_fits64(mdx_u128 a) { return u128_hi(a) == 0; }
+/* Decimal text of a, into buf (at least 40 bytes); returns buf. Long
+ * division by 10 over four 32-bit limbs, so both representations share it. */
+static inline char *u128_str(mdx_u128 a, char *buf)
+{
+    unsigned int limb[4];
+    unsigned long long hi = u128_hi(a), lo = u128_lo(a);
+    char tmp[40];
+    int n = 0, i, nz;
+    limb[0] = (unsigned int)(hi >> 32); limb[1] = (unsigned int)hi;
+    limb[2] = (unsigned int)(lo >> 32); limb[3] = (unsigned int)lo;
+    do {
+        unsigned long long rem = 0;
+        nz = 0;
+        for (i = 0; i < 4; i++) {
+            unsigned long long cur = (rem << 32) | limb[i];
+            limb[i] = (unsigned int)(cur / 10);
+            rem = cur % 10;
+            if (limb[i]) nz = 1;
+        }
+        tmp[n++] = (char)('0' + rem);
+    } while (nz);
+    for (i = 0; i < n; i++) buf[i] = tmp[n - 1 - i];
+    buf[n] = 0;
+    return buf;
+}
+
+/* Mask quantifiers. ?{m,n} repeats the position before it m to n times
+ * (?{n} exactly, ?{,n} 0 to n). A quantified mask expands into a list of
+ * plain masks, one per combination of counts, run cheapest first. */
+#define MASK_EXPAND_MAX 4096            /* most plain masks one mask may expand to */
+/* Largest brute-force part: the 64-bit mask index. A test build may define
+ * it lower to make ordinary masks run in parts; nothing else sets it. */
+#ifndef MASK_PART_MAX
+#define MASK_PART_MAX 0xffffffffffffffffULL
+#endif
+struct MaskQuant { short lo, hi; };     /* {1,1} when not quantified */
+struct MaskExp {
+    struct MaskPos *pat;                /* MAX_MASK_POS entries */
+    int len;
+    unsigned long long total;           /* candidates in one part */
+    mdx_u128 total128;                  /* candidates in all parts */
+    int split;                          /* leading positions fixed per part, 0 = one part */
+    unsigned long long nparts;          /* parts: the product of the first split classes */
+};
+/* With a quantified -n or -N, the run is every pair of one prepend mask and
+ * one append mask, cheapest first. Either side may be empty (len 0, total 1);
+ * the pair with both empty is the bare word. */
+struct MaskPair {
+    const struct MaskExp *pre, *app;
+    unsigned long long total;           /* pre->total x app->total */
+    atomic_ullong hits;                 /* solves made under this pair */
+};
+extern struct MaskPair *MaskPairs;
+extern int MaskPairCount;
+extern mdx_u128 MaskPairSum;
 extern struct MaskPos MaskPattern[MAX_MASK_POS];
 extern int MaskLen;
 extern int MaskPrepend;
@@ -847,6 +1007,12 @@ extern int MaskPrependLen;
 extern unsigned long long MaskPrependTotal;
 void mask_init_classes(void);
 int parse_mask_into(const char *s, struct MaskPos *pattern, int *len_out, unsigned long long *total_out);
+int parse_mask_quant(const char *s, struct MaskPos *pattern, int *len_out,
+                     unsigned long long *total_out, struct MaskQuant *q, int *nquant);
+int mask_render(const struct MaskPos *p, int len, char *buf, int bufsz);
+int mask_expand_list(const struct MaskPos *pattern, int len, const struct MaskQuant *q,
+                     int allow_empty, int allow_split, struct MaskExp **out,
+                     mdx_u128 *sum_out);
 /* Expand a mask pattern at a given index into buf. Returns pattern length. */
 static inline int mask_expand_into(unsigned long long index,
                                    const struct MaskPos *pattern, int patlen,

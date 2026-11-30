@@ -1,8 +1,29 @@
 .\" mdxfind(1) -- man-macro reference page
 .\" This file is a man page.  The mm-macro reference document of the same
 .\" stem is a separate, unrelated deliverable and is not derived from this.
-.\" $Revision: 1.27 $
+.\" $Revision: 1.34 $
 .\" $Log: mdxfind.1,v $
+.\" Revision 1.34  2026/11/30 02:52:28  dlr
+.\" MASK SYNTAX: one run of a plain mask covers at most 2^64 - 1 candidates and totals are 128-bit; a brute-force mask over 2^64 - 1 runs in parts (ten ?a as 95), the status line naming the part; over 2^128 - 1 is fatal; with -n and -N each plain mask and pair stays within 2^64 - 1 per word.
+.\"
+.\" Revision 1.33  2026/11/30 00:56:22  dlr
+.\" MASK SYNTAX: the -N/-n pair with both sides empty runs on the CPU beside the GPU masked pairs, and the run says so.
+.\"
+.\" Revision 1.32  2026/11/29 23:53:05  dlr
+.\" MASK SYNTAX: quantified -N/-n pairs run on the GPU one pair at a time, with the switch count and wait reported; every pair must fit the GPU limits, and the pair with both sides empty is fatal with a GPU.
+.\"
+.\" Revision 1.31  2026/11/29 23:28:05  dlr
+.\" MASK SYNTAX: quantifiers ?{n}, ?{m,n}, ?{,n}; expansion cheapest first, at most 4096 masks; brute-force sequencing and its status line; -N/-n pairs, the bare word, retirement on the last pair, the per-pair report, and CPU-only running. ?? documented; at most eight custom classes; the 2^64 - 1 keyspace limit; the GPU position limits corrected (16 per side for -n/-N, fatal with a GPU; 32 for brute force, longer on the CPU). -n and -N digit-count ranges m-n.
+.\"
+.\" Revision 1.30  2026/11/26 20:57:20  dlr
+.\" State the user-type label rule as it is: with no stored form the label carries the iteration depth, USER_<name>xNN, where x02 is the expression applied again to the hex of the x01 result with the same salt; a type with emit() is compared at x01 only; a type with a stored form is labelled without a suffix, as a built-in stored form is.
+.\"
+.\" Revision 1.29  2026/11/15 08:06:26  dlr
+.\" CAVEATS: base64-decoding types hash the decode of the longest valid base64 prefix.
+.\"
+.\" Revision 1.28  2026/11/14 22:14:48  dlr
+.\" The S rule is removed and is refused when a rule file loads. The v rule runs on the GPU; vNX counts codepoints and the quoted form counts grapheme clusters. procrule refuses a rule with an unknown verb and continues with the rest of the file.
+.\"
 .\" Revision 1.27  2026/11/11 06:01:08  dlr
 .\" Compressed input: 7z and lzma added to the wordlist formats, with the single-file LZMA2 restriction for 7z and how a .lzma file is recognised without a magic number. New paragraph on pipes, standard input and hash files: only gzip is decompressed there, why, and that input beginning with another format's signature is a fatal error naming the format.
 .\"
@@ -252,6 +273,21 @@ types they load into, still happens when
 .BR getopt (3)
 reaches them, so they continue to belong after their
 .BR \-M .
+.PP
+Rule files are the other exception.
+.B \-r
+and
+.B \-R
+files are read after every option has been parsed, in the order they appear,
+so
+.B \-8
+and
+.B \-L
+apply to them wherever they are placed:
+.B "\-r rules \-8"
+and
+.B "\-8 \-r rules"
+load the same rules.
 .SH "SELECTING HASH TYPES"
 Until the first
 .BR \-m ,
@@ -796,6 +832,10 @@ options concatenate their rule sets.  Each rule is validated at load time
 against the probe word
 .RB \(lq Password \(rq;
 a rule that fails validation is reported with its line number and dropped.
+The
+.B S
+verb is no longer accepted: a rule using it is reported as an unknown rule
+command and dropped.
 .IP
 Nine verbs accept a
 .I character class
@@ -930,15 +970,33 @@ or
 .BR X ,
 and nothing else.  Trailing characters are an error rather than being
 ignored.
+A range of digit counts,
+.IB m \- n\fR,
+with the same optional
+.B x
+or
+.BR X ,
+is shorthand for a quantified mask:
+.B \-n 0\-3
+is
+.BR ?d?{0,3} ,
+the word itself and then 0\(en9, 00\(en99 and 000\(en999 appended.
 .TP
 .BI \-N " spec"
 As
 .BR \-n ,
-but prepends.  A run may use both;
+but prepends, and its digit-count forms take no
+.B x
+or
+.BR X .
+A run may use both;
 .B \-n
 and
 .B \-N
 compose, and the combined keyspace is their product.
+With a quantifier on either side the run is every pair of one prepend mask
+and one append mask; see
+.BR "MASK SYNTAX" .
 .TP
 .B \-a
 Sweep every dotting of an email address's
@@ -1345,6 +1403,19 @@ the
 .I "N TYPE hashes found"
 summary no longer agrees with the number of hashes loaded.  That is the honest
 number for a truncated digest, but it is no longer a hash count.
+.IP
+On the GPU,
+.B \-C
+reports a hash at most once per iteration round, so a repeated word that
+hits the same hash at the same round is reported once.  At
+.B "\-i 33"
+and above, a hit in round
+.IR r +32
+on a hash already hit in round
+.I r
+of the same batch is also reported once.  Use
+.B "\-G none"
+when every occurrence is needed.
 .SH "OUTPUT AND DIAGNOSTICS"
 .TP
 .B \-p
@@ -1433,12 +1504,20 @@ a rule reaching it does what it can and stops, with no diagnostic.  There is
 no retry to the CPU.  Use
 .B "\-G none"
 when CPU-exact output is required.  Both limits are compile-time; no
-environment variable changes either.  All rule verbs but
-.BR S ,
-.B vNC
-and Control-B are implemented in the GPU kernels; a rule using one of those
-three routes to the CPU while the rest of the set still runs on the GPU, and
-the reported hit set is the union of the two.
+environment variable changes either.  All rule verbs but Control-B are
+implemented in the GPU kernels; a rule using it routes to the CPU while the
+rest of the set still runs on the GPU, and the reported hit set is the union
+of the two.
+.IP
+The
+.I "total rule-generated passwords tested"
+line at the end of a run counts the words read, plus every rule output the
+CPU hashed, plus every (word, rule) pair sent to the GPU.  The CPU does not
+count a rule that rejects a word or leaves it unchanged, since nothing is
+hashed for it; the GPU count includes those pairs.  A run with rules on the
+GPU therefore reports a larger number than the same run under
+.BR "\-G none" ,
+with the same hits.
 .TP
 .BI \-t " count"
 Worker thread count.  Defaults to the number of online processors.  Valid
@@ -1493,10 +1572,93 @@ for a literal
 Any character not introduced by
 .B ?
 is a literal.
+.B ??
+is a literal
+.BR ? .
+At most eight custom classes may be used in one run.
 .PP
-Masks may be up to 256 positions.  GPU dispatch handles at most 16 variable
-positions per side; longer masks are computed on the CPU and a notice is
-printed.
+A quantifier repeats the position before it, a class or a literal byte:
+.BI ?{ n }
+exactly
+.I n
+times,
+.BI ?{ m , n }
+from
+.I m
+to
+.I n
+times, and
+.BI ?{, n }
+from 0 to
+.I n
+times.
+.B ?d?{1,4}
+is one to four digits, and
+.B 19?d?{0,2}
+is 19, 19 and a digit, and 19 and two digits; a position with no quantifier
+is always present.  The upper bound is required, since a keyspace must be
+finite, and one position takes at most one quantifier.
+The tokenizer reads left to right, so
+.B ???{1,2}
+is a literal
+.B ?
+once or twice, while
+.B ??{1,2}
+is a literal
+.B ?
+followed by the literal text
+.BR {1,2} .
+.PP
+A quantified mask expands into plain masks, one for each combination of
+counts, at most 4096, and they run cheapest first: in ascending keyspace,
+ties in the order of expansion.  The expansion is printed before the run.
+.PP
+In brute-force mode the plain masks run one after another, each to
+completion.  The status line names the mask in progress and its own
+percentage, and gives the total and the ETA over all of them.  A brute-force
+mask must not be able to expand to the empty candidate.
+.PP
+With
+.B \-n
+or
+.BR \-N ,
+either side may expand to nothing, and the run is every pair of one prepend
+mask and one append mask, cheapest first, the pair with both sides empty
+being the word itself.  Each buffer of the word list is run through every
+pair in turn.  A word's line counts as processed when its last, most
+expensive pair has run, so the status line's progress and ETA cover all of
+the pairs.  The end of the run reports the solves made under each pair.
+On the GPU the device holds one pair at a time: before each pair it waits
+until the work in flight has finished and its solves are reported, then
+loads the pair's masks, and the end of the run reports how many times it
+switched and how long it waited.  Every pair must fit the GPU limits below.
+The pair with both sides empty, the word itself, runs on the CPU beside the
+GPU's masked pairs, and the run says so.
+.PP
+Masks may be up to 256 positions.  The mask index is 64 bits, so one run of
+a plain mask covers at most 2^64\-1 candidates; totals are kept in 128 bits.
+A brute-force mask over 2^64\-1 candidates runs in parts: its first few
+positions, the fewest that leave the rest within 2^64\-1, are fixed to each
+of their values in turn, and the status line names the part in progress.
+Ten
+.B ?a
+run as 95 parts, one for each first character.  A brute-force mask over
+2^128\-1 candidates is a fatal error.  With
+.B \-n
+and
+.BR \-N ,
+each plain mask, and each pair of a prepend and an append mask, may have at
+most 2^64\-1 candidates per word; more is a fatal error.
+.PP
+On the GPU, every position counts, literals included.  For
+.B \-n
+and
+.BR \-N ,
+the limit is 16 positions per side; a longer mask is a fatal error while a
+GPU is in use, and
+.B "\-G none"
+runs it on the CPU.  A brute\-force mask may have up to 32 positions on the
+GPU; a longer one runs on the CPU, across all cores, and a notice says so.
 .SH "OUTPUT FORMAT"
 A solve is written to standard output as
 .PP
@@ -1531,16 +1693,21 @@ emits
 .BR USER_BWTDT .
 The bare stanza name is matched only internally, by
 .BR \-h 's
-regex.  A user type evaluates its
-.BR hx (7)
-expression once and has no iteration ladder, so there is no depth to report and
-.B no
-.BI x NN
-.B suffix is written:
-the label is
-.B USER_BWTDT
-and never
-.BR USER_BWTDTx01 .
+regex.  A user type with no stored form carries the iteration depth, as a
+built-in type does:
+.BI USER_ name x01
+is the expression applied to the password, and
+.BI USER_ name x02
+is the expression applied again to the hex of the x01 result, with the same
+salt, up to the depth
+.B \-i
+allows.  A type whose expression uses
+.B emit()
+is compared at x01 only.  A type that declares a stored form is labelled
+without a suffix, as a built-in stored form is: the
+.B [BWTDT]
+type declares one, so its label is
+.BR USER_BWTDT .
 .BR hashpipe (1)
 emits the identical label, and
 .BR mdsplit (1)
@@ -1593,11 +1760,25 @@ directory separator, the current directory is used.  With
 .B MDXFIND_CACHE
 unset, no user-defined types are loaded and the GPU kernel cache is
 disabled with a warning.
+.TP
+.B MDXFIND_HX_CODEGEN_DUMP
+A debugging aid, off by default.  When set to a directory, every GPU kernel
+that
+.B mdxfind
+builds from an
+.BR hx (1)
+expression during the run is also written there as source, one file per type
+and device, named
+.BI mdxfind-codegen-e N - pid - dev .metal
+(Metal) or
+.BI codegen-e N - pid - dev .cl
+(OpenCL).  The directory must already exist; a requested dump that cannot be
+written stops the run with an error.  Unset or empty, nothing is written.  It
+changes nothing about what a run computes or reports.
 .PP
 .B MDXFIND_CACHE
-is the only environment variable
-.B mdxfind
-reads.  Nothing else about a run is settable from the environment: the GPU
+is the only environment variable that affects a run.  Nothing else about it
+is settable from the environment: the GPU
 backend, work-group and page sizing, warm-up, kernel selection and every
 tracing channel are decided by the program from the work in front of it.
 Earlier versions carried some forty
@@ -1691,6 +1872,20 @@ fails silently.  See
 .B \-z
 generates hashes; it does not solve them.  Output that looks like a crack
 is arithmetic, not a discovery.
+.IP \(bu 3
+The base64\-decoding types
+.B MD5DECBASE64
+.RB ( e694 )
+and
+.B SHA1DECBASE64
+.RB ( e695 )
+hash a word that is only partly base64 as the decode of its longest valid
+prefix, so
+.B abc!\&
+is hashed as the decode of
+.BR abc .
+A word with no valid prefix produces nothing, and the empty word is hashed
+as empty.
 .IP \(bu 3
 The
 .B r

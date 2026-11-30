@@ -2,8 +2,17 @@
  * hx_plan.c -- build the generic GPU walker's plan from an hx program.
  * See hx_plan.h.
  *
- * $Revision: 1.6 $
+ * $Revision: 1.9 $
  * $Log: hx_plan.c,v $
+ * Revision 1.9  2026/11/26 19:41:27  dlr
+ * hx text programs (phase 4a). for v in ("cp1252", ...) { } and for v in charsets("group") { } are unrolled at compile time over registry names; inside the body the variable may only be a convert() source or target, an encoding of valid() or roundtrip(), or an emit() label, so every conversion keeps static operands and identity, fusion, dedup and the stable id are unchanged. charsets() groups come from one table (all, windows, oem, iso8859, mac, ebcdic, cjk, unicode). if t is true when t is not empty, compiling exactly as t != "". valid(x, cs) and roundtrip(x, a, b) return "1" or "". emit(x, label, ...) writes the labels and the value separated by tabs, each field as $HEX[...] unless it is printable ASCII and does not begin with $HEX[; one-argument emit(x) is unchanged. The VM gains a capture mode in which emit() collects its values; in mdxfind and hashpipe user types every emitted value is one candidate digest for the password, compared at x01. Text programs are CPU-only, with the planner naming why. Verified: golden corpus, 25 stable ids, dedup verdicts, GPU eligibility (705 of 969), the 565 cores and the C mirror unchanged; hashpipe -T 1064 passed, 0 failed; 4,295,447 conformance checks pass; five test user types with emit() crack 53 of 53 in mdxfind and verify 53 of 53 in hashpipe.
+ *
+ * Revision 1.8  2026/11/26 16:58:55  dlr
+ * hx convert phase 2: all 39 Windows code pages as cpNNN charsets, from tables generated out of exhaustive Windows 11 dumps into hx_conv_tables.h (never in RCS): DBCS decode by the Windows rules (a lead byte and any non-NUL byte are one pair), encode per UTF-16 unit, strict or best fit; koi8r and koi8u; UTF-16LE/BE decoding with the fffd, q and cesu lone-surrogate policies and the aliases from_utf16le, from_utf16be and their _q and _cesu forms; premaps in the byte domain (upper, lower, rev, rot13, ASCII only, no C library) and the character domain (Unicode 18.0.0 simple lower and upper, the Windows case table as lower_win and upper_win, rev, rot13, and upper_oem, Windows' upcase-to-OEM for LM); the lenient decode token, which is exactly the decoding fromhex() and frombase64() have always done; ulength, ucut and utrunc. upper, lower, rev, rot13, fromhex and frombase64 now compile to OP_CONVERT. hx -b names JUMP_LT, JUMP_GT, JUMP_GE, DUP, POP and CONVERT correctly; the dedup comparator unrolls f^k on its own copy. Verified: the 69,932-input golden corpus through 26 expressions is byte-identical; all 25 userdef stable ids unchanged; dedup verdicts identical over 969 catalog rows and 25 user types; GPU eligibility identical (705 of 969) and the 565 cores byte-identical; every page equals the Windows dumps on every byte, DBCS pair and BMP code point in both encode modes, and the case and upper_oem tables equal theirs on every code point; 247 specification vectors pass; hashpipe -T 1064 passed, 0 failed; mdindex selftest passes.
+ *
+ * Revision 1.7  2026/11/26 16:17:57  dlr
+ * hx convert phase 1: add OP_CONVERT (from, to, policy, premap) and the convert() function, with a registry of charsets (utf8, utf16le, utf16be, utf7, latin1, cp1252, cp1251) and transfer encodings (raw, hex, base64, base64url, base32, crypt64, crypt64be, bcrypt64), string-literal arguments only, and compile errors for unknown names, repeated token groups, inapplicable tokens and charset/transfer mixing. utf16le, utf16be, utf7, zext16, from_cp1252, from_cp1251, hex, base64, phpass_encode and cisco4_encode now compile to OP_CONVERT; new aliases cp1252_to_utf8, cp1251_to_utf8, latin1_to_utf8, utf8_to_latin1. ebcdic, fromhex and frombase64 stay ordinary calls: their outputs differ from every convert parameter choice. Verified: a 69,932-input golden corpus through 26 legacy expressions is byte-identical before and after; all 25 userdef stable shared ids unchanged; dedup verdicts identical over 1,015 expressions; GPU plan eligibility unchanged (705 of 969 catalog rows) and the 565 generated cores byte-identical; hashpipe -T 1064 passed, 0 failed.
+ *
  * Revision 1.6  2026/11/20 15:45:12  dlr
  * Generic hx walker stages 3b and 4a. New walker bodies: MySQL 3 OLD_PASSWORD as a byte-wise accumulator in the dialect, BLAKE2b-512 and -256 and BLAKE2s-256 over the common b2b and b2s compress functions, and SHA3 and Keccak at 224, 256, 384 and 512 bits over keccakf1600; a final digest shorter than 16 bytes is compared as four words with the upper ones zero. User-defined types may now name mdxfind own hash functions: sha224, sha384, rmd128, rmd160, tiger, wrl, md2, gost, sne128, sne256, the fifteen HAVAL forms, mysql3, blake2b512, blake2b256, blake2s256, sha3_224 to sha3_512 and keccak224 to keccak512, each the call its catalog type makes. hashpipe registers its BLAKE2 digests as hx functions, which the verify registration had hidden. The drift check reads a NAME-prefixed hex digest and the bare digest as one value. 11 more catalog types run on the GPU: e410 e416 e449 e474 e478 e548 e711 e842 e843 e846 e847. Verified: each new user function agrees with its catalog type at x01 to x03 on the CPU and with hashpipe -X; the C mirror agrees for 567 of 567 cores and every earlier core changed only by the added dialect text; on dev3 (M2 Max, Metal) all new catalog types and 42 user types match -G none, and on gp1 (Tahiti, OpenCL) all do except the md2 user type, whose kernel the Tahiti compiler crashes on, which is FATAL there as for any such kernel.
  *
@@ -216,10 +225,69 @@ static int hmac_body_for(const char *name)
  * the walk below sees straight-line code; *ncode -1 when the repeat is longer
  * than the plan could hold anyway. Names follow their calls. */
 #define HXP_MAX_CODE 512
-static int unroll(const hx_program *prog, const char *const *call_names,
+
+/* An OP_CONVERT the walker has a node for is planned as the call it replaced
+ * (hx-functions.md 18.3a, 18.5a, 18.7): utf8 -> utf16le/utf16be under "null"
+ * is utf16le()/utf16be(), raw -> hex is hex(), raw -> base64 is base64(),
+ * raw -> raw with the byte premaps upper/lower/rev/rot13 is upper() ...
+ * rot13(), and hex -> raw under "lenient" is fromhex() (HXX_FROMHEX, which
+ * reads a non-hex character as nibble 0 and drops an odd final character,
+ * exactly as "lenient" does).  The strict hex decoder (null on those inputs)
+ * is not fromhex() and stays on the CPU.  Any other conversion gets a name no
+ * body or transform has, so the plan fails with a reason naming it. */
+static const char *conv_as_call(const hx_inst *c)
+{
+    static char other[HXP_MAX_CODE][96];
+    static int nother;
+    const char *legacy = hx_convert_legacy_name(c);
+    char d[80];
+    static const char *const planned[] = {
+        "utf16le", "utf16be", "hex", "base64", "upper", "lower", "rev", "rot13",
+        "fromhex", "frombase64", NULL
+    };
+    int k;
+    for (k = 0; legacy && planned[k]; k++)
+        if (strcmp(legacy, planned[k]) == 0) return legacy;
+    hx_convert_describe(c, d, sizeof d);
+    nother = (nother + 1) % HXP_MAX_CODE;
+    snprintf(other[nother], sizeof other[nother], "convert %s", d);
+    return other[nother];
+}
+
+static int unroll(const hx_program *prog_in, const char *const *call_names_in,
                   hx_inst *code, const char **names)
 {
     int i, n = 0, r;
+    static hx_inst ccode[HXP_MAX_CODE];
+    static const char *cnames[HXP_MAX_CODE];
+    hx_program cprog;
+    const hx_program *prog = prog_in;
+    const char *const *call_names = call_names_in;
+
+    /* rewrite conversions as the calls they stand for, so the repeat
+     * pattern below and the walk see the shape they always have */
+    for (i = 0; i < prog_in->ncode; i++)
+        if (prog_in->code[i].op == OP_CONVERT) break;
+    if (i < prog_in->ncode) {
+        if (prog_in->ncode > HXP_MAX_CODE) return -1;
+        for (i = 0; i < prog_in->ncode; i++) {
+            ccode[i] = prog_in->code[i];
+            cnames[i] = call_names_in ? call_names_in[i]
+                      : (ccode[i].op == OP_CALL && ccode[i].u.call.entry)
+                        ? ccode[i].u.call.entry->name : NULL;
+            if (ccode[i].op == OP_CONVERT) {
+                cnames[i] = conv_as_call(&prog_in->code[i]);
+                memset(&ccode[i].u, 0, sizeof ccode[i].u);
+                ccode[i].op = OP_CALL;
+                ccode[i].u.call.nargs = 1;
+                ccode[i].u.call.role = ROLE_DEFAULT;
+            }
+        }
+        cprog = *prog_in;
+        cprog.code = ccode;
+        prog = &cprog;
+        call_names = cnames;
+    }
     for (i = 0; i < prog->ncode; i++) {
         const hx_inst *c = &prog->code[i];
         if (i + 6 < prog->ncode && c[0].op == OP_PUSH_INT && c[1].op == OP_STORE &&
@@ -264,6 +332,19 @@ int hx_plan_build(const hx_program *prog, const char *const *call_names,
     for (i = 0; i < 64; i++) bound[i] = -1;
     ncode = unroll(prog, call_names, code, names);
     if (ncode < 0) return fail(p, "a repeat too long to unroll", NULL);
+    /* text programs (hx-functions.md 19) are CPU only, and say why */
+    if (prog->text_loop)
+        return fail(p, "a text program: for ... in over encodings (CPU only)", NULL);
+    for (i = 0; i < prog->ncode; i++) {
+        const hx_inst *in = &prog->code[i];
+        const char *nm = in->op != OP_CALL ? NULL
+                       : call_names ? call_names[i]
+                       : in->u.call.entry ? in->u.call.entry->name : NULL;
+        if (nm && (strcmp(nm, "valid") == 0 || strcmp(nm, "roundtrip") == 0))
+            return fail(p, "a text program: %s() (CPU only)", nm);
+        if (nm && strcmp(nm, "emit") == 0 && in->u.call.nargs > 1)
+            return fail(p, "a text program: emit() with labels (CPU only)", NULL);
+    }
     if (prog->has_emit) return fail(p, "emit(): several digests per input (stage 6)", NULL);
 
     for (i = 0; i < ncode; i++) {
@@ -332,7 +413,8 @@ int hx_plan_build(const hx_program *prog, const char *const *call_names,
             break;
         }
         case OP_CALL: {
-            const char *name = call_names ? names[i]
+            /* names[i] also carries a rewritten conversion's name */
+            const char *name = names[i] ? names[i] : call_names ? NULL
                              : (in->u.call.entry ? in->u.call.entry->name : NULL);
             int nargs = in->u.call.nargs, role = in->u.call.role, bi, xo, j;
             struct slot args[8];

@@ -1,6 +1,9 @@
-/* $Revision: 1.21 $
+/* $Revision: 1.22 $
  *
  * $Log: ruleproc32.c,v $
+ * Revision 1.22  2026/11/27 23:49:54  dlr
+ * A run of [ or ] is one operation in the UTF-32 walker: k drops cost one shift and one cluster walk, not k of each. The run is counted, cl_start finds the start of cluster k (or of the last k clusters for ]) in one forward walk, and the word is cut once at that cluster boundary, so the clusters on the kept side are unchanged.
+ *
  * Revision 1.21  2026/11/14 22:14:33  dlr
  * The GPU rules engine now covers every GPU type on OpenCL and Metal, including the crypt types, MD5MD5SALT and the MD5PASS family, with masks and iteration. The S rule is removed and the v rule runs on the GPU. Each GPU job covers exactly its own slice of the mask, and Metal mask jobs are chunked below 2^32. Unused Kernel-A test code and profiling knobs are removed. GPU dispatch and replay failures are fatal, and hash counts are accounted on every GPU path.
  *
@@ -2222,20 +2225,27 @@ int applyrule32(const uint32_t *rule, const uint32_t *in, int inlen,
              * These two verbs take no position operand, so cluster semantics
              * here are unambiguous: there is no index for a caller to have
              * meant in codepoints. */
+            /* A run of [ or ] is one operation: k drops cost one shift and one
+             * cluster walk, not k of each. cl_next looks only forward, so the
+             * start of cluster k is where k single drops would leave the front,
+             * and cutting at a cluster boundary leaves the clusters before it
+             * as they were. */
             case RULE_OP_DROP_FIRST: {
-                int e;
+                int e, k = 1;
+                while (*rule == RULE_OP_DROP_FIRST) { k++; rule++; }
                 if (!len) break;
-                e = cl_next(buf, len, 0);
+                e = cl_start(buf, len, k);
                 for (i = 0; i + e < len; i++) buf[i] = buf[i + e];
                 len -= e;
                 break;
             }
 
             case RULE_OP_DROP_LAST: {
-                int nc;
+                int nc, k = 1;
+                while (*rule == RULE_OP_DROP_LAST) { k++; rule++; }
                 if (!len) break;
                 nc = cl_count(buf, len);
-                len = cl_start(buf, len, nc - 1);
+                len = cl_start(buf, len, nc > k ? nc - k : 0);
                 break;
             }
 

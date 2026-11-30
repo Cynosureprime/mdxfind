@@ -1082,6 +1082,15 @@ static void emit_inst(FILE *fp, const hx_inst *ip, int idx,
                 ip->u.call.nargs, (unsigned)ip->u.call.role,
                 ip->u.call.entry ? ip->u.call.entry->name : "?");
         break;
+    case OP_CONVERT: {
+        char d[128];
+        hx_convert_describe(ip, d, sizeof d);
+        fprintf(fp, ", .u.conv = { .from = %u, .to = %u, .premap = %u, "
+                    ".policy = 0x%04x } /* convert %s */",
+                (unsigned)ip->u.conv.from, (unsigned)ip->u.conv.to,
+                (unsigned)ip->u.conv.premap, (unsigned)ip->u.conv.policy, d);
+        break;
+    }
     case OP_CONCAT:
     case OP_HALT:
     case OP_DUP:

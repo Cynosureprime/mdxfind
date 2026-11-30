@@ -41,9 +41,12 @@ int HasSSSE3;
 extern unsigned char trhex[];
 extern int b64_encode(char *clrstr, char *b64dst, int inlen);
 
-static char *Version __attribute__((unused)) = "$Header: /Users/dlr/src/mdfind/RCS/ruleproc.c,v 1.50 2026/11/14 22:14:32 dlr Exp dlr $";
+static char *Version __attribute__((unused)) = "$Header: /Users/dlr/src/mdfind/RCS/ruleproc.c,v 1.51 2026/11/27 23:49:51 dlr Exp dlr $";
 /*
  * $Log: ruleproc.c,v $
+ * Revision 1.51  2026/11/27 23:49:51  dlr
+ * Runs of [ and ] collapse again. The run loops in both walkers compared the next rule byte with the ASCII [ and ], but since 1.25 packrules emits RULE_OP_DROP_FIRST (0xe6) and RULE_OP_DROP_LAST (0xf7), so a compiled run never matched and every [ or ] ran on its own. The loops now accept both forms. Measured with procrule -B 400000 -t 1 on a 16-character word: [[[[ 12.9 ns against D0D0D0D0 27.4 ns for the same result.
+ *
  * Revision 1.50  2026/11/14 22:14:32  dlr
  * The GPU rules engine now covers every GPU type on OpenCL and Metal, including the crypt types, MD5MD5SALT and the MD5PASS family, with masks and iteration. The S rule is removed and the v rule runs on the GPU. Each GPU job covers exactly its own slice of the mask, and Metal mask jobs are chunked below 2^32. Unused Kernel-A test code and profiling knobs are removed. GPU dispatch and replay failures are fatal, and hash counts are accounted on every GPU path.
  *
@@ -3061,7 +3064,7 @@ if (len < FASTLEN) {
       case '[':
         if (clen > 0) {
           y = 1;
-          while (*rule == '[' && y < clen) {
+          while (((unsigned char)*rule == '[' || (unsigned char)*rule == RULE_OP_DROP_FIRST) && y < clen) {
             y++;
             rule++;
           }
@@ -3074,7 +3077,7 @@ if (len < FASTLEN) {
       case ']':
         if (clen > 0) {
           y = 1;
-          while (*rule == ']' && y < clen) {
+          while (((unsigned char)*rule == ']' || (unsigned char)*rule == RULE_OP_DROP_LAST) && y < clen) {
             y++;
             rule++;
           }
@@ -4170,7 +4173,7 @@ slowrule:
       case '[':
         if (clen > 0) {
           y = 1;
-          while (*rule == '[' && y < clen) {
+          while (((unsigned char)*rule == '[' || (unsigned char)*rule == RULE_OP_DROP_FIRST) && y < clen) {
             y++;
             rule++;
           }
@@ -4183,7 +4186,7 @@ slowrule:
       case ']':
         if (clen > 0) {
           y = 1;
-          while (*rule == ']' && y < clen) {
+          while (((unsigned char)*rule == ']' || (unsigned char)*rule == RULE_OP_DROP_LAST) && y < clen) {
             y++;
             rule++;
           }

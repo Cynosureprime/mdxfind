@@ -6,7 +6,12 @@
  *   stmt        = assignment | for_stmt | if_stmt | expr
  *   assignment  = IDENT '=' expr
  *   for_stmt    = for IDENT '=' expr to expr { stmt_list }
+ *               | for IDENT in '(' STRING, ... ')' { stmt_list }
+ *               | for IDENT in charsets '(' STRING ')' { stmt_list }
+ *                 (encoding names, unrolled at compile time; "in" is not
+ *                 a keyword, so an existing variable called in still works)
  *   if_stmt     = if condition { stmt_list } [else { stmt_list }]
+ *   condition   = expr OP expr | expr     (a bare value: true unless "")
  *   expr        = primary | expr '.' primary      (concat)
  *   primary     = IDENT | builtin | NUMBER | STRING | funcall | '(' expr ')'
  *   funcall     = IDENT '(' arglist ')'
@@ -144,6 +149,19 @@ assignment:
 for_stmt:
       FOR IDENT '=' expr TO expr block
                         { $$ = hx_for($2, $4, $6, $7, hx_line); }
+    | FOR IDENT IDENT '(' arglist ')' block
+                        { if (strcmp($3, "in") != 0) {
+                              yyerror("expected '=' or 'in' after the for variable");
+                              YYERROR;
+                          }
+                          $$ = hx_forin($2, hx_funcall("", $5.items, $5.count, hx_line),
+                                        $7, hx_line); }
+    | FOR IDENT IDENT funcall block
+                        { if (strcmp($3, "in") != 0) {
+                              yyerror("expected '=' or 'in' after the for variable");
+                              YYERROR;
+                          }
+                          $$ = hx_forin($2, $4, $5, hx_line); }
     ;
 
 /* } else { must be on one line (no newline between } and else) */
@@ -163,6 +181,8 @@ condition:
     | expr '>' expr     { $$ = hx_binop_node(HX_OP_GT, $1, $3, hx_line); }
     | expr LE expr      { $$ = hx_binop_node(HX_OP_LE, $1, $3, hx_line); }
     | expr GE expr      { $$ = hx_binop_node(HX_OP_GE, $1, $3, hx_line); }
+    | expr              { $$ = hx_binop_node(HX_OP_NE, $1,
+                              hx_literal("", 0, hx_line), hx_line); }
     ;
 
 /* ---- expressions ---- */

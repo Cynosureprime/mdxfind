@@ -592,7 +592,7 @@ Solves per mask pair:
     6  -N ?d               -n ?d?d                     1000 candidates/word  1 solved
 ```
 
-On the GPU the device holds one pair at a time and switches between pairs, and the end of the run reports the switches; the pair with both sides empty runs on the CPU beside the GPU's pairs. Every pair must fit the GPU mask limit of 16 positions per side, literals included. A mask, or `-N` and `-n` together, may have at most 2^64 - 1 candidates; a larger keyspace is a fatal error. At most eight custom classes may be used in one run. See [docs/EXAMPLES.md](docs/EXAMPLES.md) for more examples and [docs/BRUTE_FORCE.md](docs/BRUTE_FORCE.md) for quantifiers in brute-force mode.
+On the GPU the device holds one pair at a time and switches between pairs, and the end of the run reports the switches; the pair with both sides empty runs on the CPU beside the GPU's pairs. Every pair must fit the GPU mask limit of 16 positions per side, literals included. With `-n` and `-N`, each plain mask and each pair may have at most 2^64 - 1 candidates per word, and totals are kept in 128 bits; a brute-force mask over 2^64 - 1 candidates runs in parts (see [docs/BRUTE_FORCE.md](docs/BRUTE_FORCE.md#masks-over-264---1-candidates)). At most eight custom classes may be used in one run. See [docs/EXAMPLES.md](docs/EXAMPLES.md) for more examples and [docs/BRUTE_FORCE.md](docs/BRUTE_FORCE.md) for quantifiers in brute-force mode.
 
 ### Hash Rotation
 

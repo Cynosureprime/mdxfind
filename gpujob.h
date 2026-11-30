@@ -534,6 +534,9 @@ int gpujob_queue_depth(void);
 /* Returns number of free jobg buffers available. */
 int gpujob_free_count(void);
 
+/* Slots in both pools, free or not. */
+int gpujob_pool_size(void);
+
 /* Emit one-line per-device dispatch share to fp, e.g.:
  *   GPU share: [0]=56.1% [1]=43.9%
  * Computed from per-device hash totals (words × rule_count + legacy
@@ -602,6 +605,8 @@ struct selftest_op {
 };
 void selftest_oracle(const int *ops, int nops);
 void selftest_bf(void);
+void selftest_stop(void);
+void confirm_drain(void);
 struct selftest_op *selftest_due(int dev, int op, const struct jobg *g);
 void selftest_jobg(const struct selftest_op *st, struct jobg *t, const struct jobg *g);
 /* SHA256CRYPT / SHA512CRYPT / SHA512CRYPTMD5 hit claim, shared with the CPU's
