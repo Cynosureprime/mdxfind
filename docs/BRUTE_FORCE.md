@@ -25,7 +25,33 @@ The candidate count is `MaskTotal`, the cardinality of the parsed mask. It is al
 
 If parsing the argument as a mask fails, mdxfind exits with `Could not parse '...' as a mask pattern, exiting`. There is no fall-through to wordlist mode in that case — a one-arg invocation that is neither a real file nor a valid mask is treated as a fatal error.
 
-For full mask syntax (character classes `?l ?u ?d ?h ?H ?s ?a ?b`, custom sets `?[...]`, and literal mixing such as `password?d?d`), see [EXAMPLES.md](EXAMPLES.md).
+For full mask syntax (character classes `?l ?u ?d ?h ?H ?s ?a ?b`, custom sets `?[...]`, literal mixing such as `password?d?d`, and quantifiers such as `?l?{1,8}`), see [EXAMPLES.md](EXAMPLES.md).
+
+## Several lengths in one run (quantifiers)
+
+A quantifier repeats the position before it: `?{n}` exactly `n` times, `?{m,n}` from `m` to `n` times, `?{,n}` from 0 to `n` times. A quantified brute-force mask expands into plain masks, one for each combination of counts, at most 4096, and they run cheapest first (ascending keyspace, ties in the order of expansion), each to completion before the next starts:
+
+```
+$ mdxfind -m e1 -f hashes.txt '?d?{1,4}'
+Brute force: mask '?d?{1,4}' expands to 4 masks, 11110 candidates in all, run in this order:
+    1  ?d                               10
+    2  ?d?d                             100
+    3  ?d?d?d                           1000
+    4  ?d?d?d?d                         10000
+Brute force mask 1/4: '?d', 10 candidates
+MD5x01 8f14e45fceea167a5a36dedd4bea2543:7
+Brute force mask 2/4: '?d?d', 100 candidates
+MD5x01 a1d0c6e83f027327d8461063f4ac58a6:42
+Brute force mask 3/4: '?d?d?d', 1000 candidates
+Brute force mask 4/4: '?d?d?d?d', 10000 candidates
+MD5x01 07811dc6c422334ce36a09ff5cd6fe71:2024
+```
+
+Between two masks mdxfind waits until every CPU job and every GPU batch has finished and its hits are reported, then loads the next mask's tables. With a warm kernel cache the switch costs nothing measurable: on a GTX 1080, `?d?{1,8}` takes the same 0.78 s as `?d?d?d?d?d?d?d?d` alone. Each mask is routed on its own, so a mask over the GPU's 32-position brute-force limit runs on the CPU while the shorter ones run on the GPU.
+
+The progress line names the mask in progress with its own percentage, and gives the total and the ETA over all of the masks; see [PROGRESS.md](PROGRESS.md). Solves in a cheap mask retire their salts before the expensive masks run.
+
+A brute-force mask must not be able to expand to the empty candidate (a mask with no positions), so at least one position needs a minimum of 1. A mask over 2^64 - 1 candidates, and expanded masks over 2^64 - 1 in all, are fatal errors: a 64-bit mask index cannot address them.
 
 ## Single-GPU Dispatch
 
@@ -172,8 +198,6 @@ Practical guidance:
 ## Limitations and future direction
 
 **Multi-op brute force.** When a single mdxfind invocation runs brute force across multiple hash families (e.g., `-h md5,sha1`), the partition is computed once at activation using the rate of the first selected op's family. Per-op repartitioning is possible but would re-stall every dispatch; the current single-shot partition gives correct results but slightly suboptimal balance when per-family rates differ significantly across devices. Most BF jobs are single-op in practice, so this limitation rarely matters.
-
-**Hashcat-style `--increment`.** Iterating mask length (e.g., trying `?l?l`, then `?l?l?l`, then `?l?l?l?l`, etc., within one invocation) is not yet supported; the user runs mdxfind once per length. Designed but not implemented.
 
 **Probe timing floor on extremely fast GPUs.** The warm-probe uses a 32-bit per-dispatch work-item count (capped at 2³¹ − 1). On GPUs that complete that workload faster than the 1 ms timing-reliability floor, the rescue multiplier dispatches the kernel back-to-back to accumulate measurable time; if even the rescue total stays under 1 ms, the device is excluded from the partition (it still participates via the tail cursor). Plumbing 64-bit work-item counts through the kernel-side `OCLParams` would lift this; the change is straightforward but not yet shipped.
 

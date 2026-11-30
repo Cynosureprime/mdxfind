@@ -156,7 +156,12 @@ Available mask character classes:
 | `?s` | Special characters | 33 |
 | `?a` | All printable ASCII | 95 |
 | `?b` | All bytes (0x00-0xff) | 256 |
-| `[...]` | Custom character set | varies |
+| `?h` | Lowercase hex (0-9a-f) | 16 |
+| `?H` | Uppercase hex (0-9A-F) | 16 |
+| `?[...]` | Custom character set | varies |
+| `??` | A literal `?` | 1 |
+
+At most eight custom sets may be used in one run.
 
 Custom character sets use bracket notation:
 
@@ -167,6 +172,26 @@ mdxfind -n '?[0-9a-f]?[0-9a-f]' -f hashes.txt wordlist.txt
 # Append a year from 2000-2029
 mdxfind -n '20?[0-2]?d' -f hashes.txt wordlist.txt
 ```
+
+### Varying the length (quantifiers)
+
+A quantifier repeats the position before it: `?{n}` exactly `n` times, `?{m,n}` from `m` to `n` times, and `?{,n}` from 0 to `n` times. One run then covers several lengths:
+
+```
+# The word, then 1 to 4 digits appended
+mdxfind -n '?d?{0,4}' -f hashes.txt wordlist.txt
+
+# The same, as a digit-count range
+mdxfind -n 0-4 -f hashes.txt wordlist.txt
+
+# 19, 19 and a digit, or 19 and two digits: the literal stays whole
+mdxfind -n '19?d?{0,2}' -f hashes.txt wordlist.txt
+
+# A lowercase letter or nothing, then one or two digits
+mdxfind -n '?l?{0,1}?d?{1,2}' -f hashes.txt wordlist.txt
+```
+
+A quantified mask expands into plain masks, one for each combination of counts, and they run cheapest first. `-n '?d?{0,4}'` runs the word itself, then `?d`, `?d?d`, `?d?d?d` and `?d?d?d?d`. The upper bound is required, and one position takes one quantifier. A quantifier on a literal `?` is written `???{1,2}`; `??{1,2}` is a literal `?` followed by the text `{1,2}`.
 
 ### Multiplier effect
 
@@ -182,6 +207,8 @@ The `-n` switch multiplies your wordlist by the number of combinations. A wordli
 | `-n 3x` | 4,096 | 40.96B |
 | `-n '?l?d'` | 260 | 2.6B |
 | `-n '?d?d?d?d'` | 10,000 | 100B |
+| `-n 0-3` | 1,111 | 11.11B |
+| `-n '?d?{1,4}'` | 11,110 | 111.1B |
 
 ## Prepending Characters (-N switch)
 
@@ -196,11 +223,12 @@ If your wordlist contains "test", mdxfind will try: 00test, 01test, 02test, ... 
 The mask syntax for `-N` is the same as for `-n`. This is useful for passwords where users prefix with digits or short codes:
 
 ```
-# Prepend 1-3 digits
-mdxfind -N '?d' -f hashes.txt wordlist.txt
-mdxfind -N '?d?d' -f hashes.txt wordlist.txt
-mdxfind -N '?d?d?d' -f hashes.txt wordlist.txt
+# Prepend 1-3 digits, in one run
+mdxfind -N 1-3 -f hashes.txt wordlist.txt
+mdxfind -N '?d?{1,3}' -f hashes.txt wordlist.txt
 ```
+
+The digit-count forms of `-N` take no `x` or `X`.
 
 ### Combining -n and -N
 
@@ -211,6 +239,40 @@ mdxfind -N '?d' -n '?d?d' -f hashes.txt wordlist.txt
 ```
 
 This prepends one digit and appends two digits to each candidate, for 10 x 100 = 1,000 combinations per word.
+
+With a quantifier on either side, the run is every pair of one prepend mask and one append mask, cheapest first. Either side may expand to nothing, and the pair with both sides empty is the word itself:
+
+```
+$ mdxfind -m e1 -N '?d?{0,1}' -n '?d?{0,2}' -f hashes.txt words.txt
+-N/-n: 6 mask pairs, 1221 mask candidates per word in all, run in this order:
+    1  -N (none)           -n (none)           1
+    2  -N (none)           -n ?d               10
+    3  -N ?d               -n (none)           10
+    4  -N (none)           -n ?d?d             100
+    5  -N ?d               -n ?d               100
+    6  -N ?d               -n ?d?d             1000
+MD5x01 570a90bfbf8c7eab5dc5d4e26832d5b1:fred
+MD5x01 dd0717328bcab3c05b27460b6918379c:sunshine2
+MD5x01 46cf94cef6c663135d81de87a56bf84c:1fred
+MD5x01 8810c545f46bfeb77827c44c46664c47:mary12
+MD5x01 d024f8774b31b798f30810d4ffc3e802:7sunshine42
+```
+
+Every pair gets the full rule set. The end of the run reports the solves under each pair, so a run doubles as a measurement of which lengths are worth their cost:
+
+```
+Solves per mask pair:
+    1  -N (none)           -n (none)                      1 candidates/word  1 solved
+    2  -N (none)           -n ?d                         10 candidates/word  1 solved
+    3  -N ?d               -n (none)                     10 candidates/word  1 solved
+    4  -N (none)           -n ?d?d                      100 candidates/word  1 solved
+    5  -N ?d               -n ?d                        100 candidates/word  0 solved
+    6  -N ?d               -n ?d?d                     1000 candidates/word  1 solved
+```
+
+Ordering cheapest first means the cheap pairs solve first, and for a salted type each solved salt drops out of the work for the expensive pairs. Keyspace is the order, not probability: a short pair may simply be less likely to hit than a longer one, and the report is how to tell.
+
+On the GPU, the device holds one pair at a time; the pair with both sides empty runs on the CPU beside the GPU's pairs. Every pair must fit the GPU limit of 16 positions per side, literals included, and `-N` and `-n` together may have at most 2^64 - 1 candidates.
 
 ## Selecting Hash Types (-h and -m switches)
 

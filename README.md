@@ -143,8 +143,8 @@ mdxfind -f hashfile [options] [wordlist ...]
 |--------|-------------|
 | `-r FILE` | Apply rules (concatenated form) |
 | `-R FILE` | Apply rules (dot-product form) |
-| `-n SPEC` | Append mask/digits: `-n 2` (2 digits), `-n 3x` (3 hex), `-n '?l?d'` (letter+digit), `-n '?[0-9a-f]?[0-9a-f]'` |
-| `-N SPEC` | Prepend mask/digits (same syntax as `-n`) |
+| `-n SPEC` | Append mask/digits: `-n 2` (2 digits), `-n 3x` (3 hex), `-n 0-3` (none to 3 digits), `-n '?l?d'` (letter+digit), `-n '?d?{1,4}'` (1 to 4 digits), `-n '?[0-9a-f]?[0-9a-f]'` |
+| `-N SPEC` | Prepend mask/digits (same syntax as `-n`; digit counts take no `x`/`X`) |
 | `-a` | Email addresses: sweep every dotting of the local part (Gmail ignores dots there, so one account has many spellings). Costs 2^L candidates for a local part of L characters |
 | `-E` | Email addresses: apply `-r`, `-n`, `-N` and `-k` to the **local part only**, rejoining the domain onto every candidate. A word with no `@` is unaffected |
 | `-b` | Expand each word to Unicode (UTF-16LE), best effort |
@@ -348,7 +348,12 @@ mdxfind -m e1 -f hashes.txt '?d?d?d?d?d?d'
 
 # Mixed literal and mask characters
 mdxfind -m e1 -f hashes.txt 'pass?d?d?d?d'
+
+# Every length from 1 to 8 lowercase letters, shortest first
+mdxfind -m e1 -f hashes.txt '?l?{1,8}'
 ```
+
+A quantifier `?{m,n}` repeats the position before it, so one mask can cover several lengths. The plain masks it expands to run one after another, cheapest first, and the progress line names the mask in progress; see [Hybrid Mask Attacks](#hybrid-mask-attacks).
 
 See [docs/BRUTE_FORCE.md](docs/BRUTE_FORCE.md) for the full activation rules, mask syntax, multi-GPU dispatch, scaling benchmarks, and the `-G` device-selection flag.
 
@@ -454,6 +459,12 @@ mdxfind -m e1 -f hashes.txt -N 4 wordlist.txt
 
 # Combine rules with mask
 mdxfind -m e1 -f hashes.txt -r rules.txt -n 2 wordlist.txt
+
+# The word, then 1 to 3 digits appended, in one run
+mdxfind -m e1 -f hashes.txt -n 0-3 wordlist.txt
+
+# Up to one digit before the word and up to two after: every pair, cheapest first
+mdxfind -m e1 -f hashes.txt -N '?d?{0,1}' -n '?d?{0,2}' wordlist.txt
 ```
 
 ### Iterated hashes
@@ -548,8 +559,40 @@ The `-n` and `-N` options append or prepend character patterns to each candidate
 | `?s` | One special character |
 | `?a` | Any printable character |
 | `?[charset]` | Custom character class |
+| `??` | A literal `?` |
+| `?{n}`, `?{m,n}`, `?{,n}` | Repeat the position before it `n` times, `m` to `n` times, or 0 to `n` times |
+| `m-n` | Digit-count range: `-n 0-3` is `?d?{0,3}`; `-n 1-2x` is `?h?{1,2}` |
 
 Masks are composable: `-n '?u?l?d'` appends uppercase+lowercase+digit (e.g., `passwordAb3`).
+
+**Quantifiers.** `?{m,n}` repeats the class or literal before it, so `?d?{1,4}` is one to four digits and `19?d?{0,2}` is `19`, `19` and a digit, or `19` and two digits. A position without a quantifier is always present, so literals stay whole. The upper bound is required, since a keyspace must be finite: `?{m,}` is refused. The tokenizer reads left to right, so `???{1,2}` is a literal `?` once or twice, while `??{1,2}` is a literal `?` followed by the text `{1,2}`.
+
+A quantified mask expands into plain masks, at most 4096, and they run cheapest first: in ascending keyspace, ties in the order of expansion. The expansion is printed before the run. With `-n` and `-N`, either side may expand to nothing, and the run is every pair of one prepend mask and one append mask; the pair with both sides empty is the word itself:
+
+```
+$ mdxfind -m e1 -N '?d?{0,1}' -n '?d?{0,2}' -f hashes.txt words.txt
+-N/-n: 6 mask pairs, 1221 mask candidates per word in all, run in this order:
+    1  -N (none)           -n (none)           1
+    2  -N (none)           -n ?d               10
+    3  -N ?d               -n (none)           10
+    4  -N (none)           -n ?d?d             100
+    5  -N ?d               -n ?d               100
+    6  -N ?d               -n ?d?d             1000
+```
+
+Each buffer of the word list runs through every pair in turn, and a word counts as processed when its last, most expensive pair has run, so progress and ETA cover all of the pairs. The end of the run reports the solves made under each pair, which shows which lengths earn their cost:
+
+```
+Solves per mask pair:
+    1  -N (none)           -n (none)                      1 candidates/word  1 solved
+    2  -N (none)           -n ?d                         10 candidates/word  1 solved
+    3  -N ?d               -n (none)                     10 candidates/word  1 solved
+    4  -N (none)           -n ?d?d                      100 candidates/word  1 solved
+    5  -N ?d               -n ?d                        100 candidates/word  0 solved
+    6  -N ?d               -n ?d?d                     1000 candidates/word  1 solved
+```
+
+On the GPU the device holds one pair at a time and switches between pairs, and the end of the run reports the switches; the pair with both sides empty runs on the CPU beside the GPU's pairs. Every pair must fit the GPU mask limit of 16 positions per side, literals included. A mask, or `-N` and `-n` together, may have at most 2^64 - 1 candidates; a larger keyspace is a fatal error. At most eight custom classes may be used in one run. See [docs/EXAMPLES.md](docs/EXAMPLES.md) for more examples and [docs/BRUTE_FORCE.md](docs/BRUTE_FORCE.md) for quantifiers in brute-force mode.
 
 ### Hash Rotation
 

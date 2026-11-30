@@ -43,6 +43,16 @@ Brute-force mode is selected positionally — when exactly one non-option argume
 - Keyspace progress `dprog/dtotal (pct%)`, where the denominator is `BruteForceTotal = MaskTotal` and the numerator is `Tothash` divided by the active multiplier (algorithm count × salt count).
 - A sample candidate at the current progress index — see the field reference below.
 
+A quantified mask (such as `?l?{1,8}`) runs its plain masks one after another, and the line gains the mask in progress:
+
+```
+Brute ?l?{1,8}, mask 8/8 (59.5%), 132.6G/217.2G (61.1%), Found=0, 2.21Gh/s, 'pmhbiscu', ETA 38s
+```
+
+- `mask k/n (pct%)` — the mask in progress, of `n`, and how far through its own keyspace it is.
+- `dprog/dtotal (pct%)` — the whole run: the masks already finished, counted by their totals, plus the position in the current one, against the sum of every mask. The percentage reaches 100 only when the last mask is done.
+- The sample candidate comes from the current mask, and the ETA covers all of the masks still to run.
+
 The brute-force line has **no `gq=` field and no `w=` field**. Multi-GPU coordination in brute-force mode uses an atomic mask cursor rather than the work-queue model used in wordlist mode, so the queue-depth diagnostics that gate `gq=` and `w=` do not apply. The CPU/GPU split that produces the four wordlist variants above does not apply either: there is one brute-force format. See [BRUTE_FORCE.md](BRUTE_FORCE.md) for activation rules and dispatch details.
 
 ## Field Reference
@@ -53,7 +63,7 @@ The brute-force line has **no `gq=` field and no `w=` field**. Multi-GPU coordin
 | `w=N` | Depth of the `WorkWaiting` queue — line-buffers produced by the reader and not yet claimed by a worker thread. High values mean workers are saturated; values near zero mean the reader is the bottleneck. Same definition in all four formats. |
 | `gq=PENDING/FREE` | Present only when at least one GPU job slot is available. `PENDING` is `gpujob_queue_depth()` (jobs queued for GPU dispatch); `FREE` is `gpujob_free_count()` (unused jobg buffers). High `PENDING` + low `FREE` = GPU saturated; low `PENDING` + high `FREE` = CPU producer is starving the GPU. |
 | `Xh/Yh (P%)` | Progress as `Tothash / expected_total`, where `expected_total = total_lines × salt_mult × rules × iterations`. The `h` suffix is hashes computed; the SI prefix (`K`/`M`/`G`/`T`) is autoscaled by `format_rate()`. |
-| `line N` | Lowest line position currently being processed (`Lowline + LowSkip`), reported when no wordlist total is known. |
+| `line N` | Lowest line position currently being processed (`Lowline + LowSkip`), reported when no wordlist total is known. With quantified `-n`/`-N` masks, a line counts as processed only when its last, most expensive mask pair has run, so the position and the percentage cover every pair. |
 | `Found=N` | Total successful hash matches across all algorithms in the run (`Totfound`), cumulative since start. |
 | `X.YY[K\|M\|G\|T]h/s` | Hash rate. `Tothash / wtime` — total hashes computed divided by elapsed wallclock seconds since the run started. Long-run average, not an instantaneous reading. |
 | `X.YY[K\|M\|G\|T]c/s` | Candidate rate over the most recent 15-second window. When rules are loaded this is `(Totrules - lastline)/15`; otherwise it is `(TotLines - lastline)/15`. **A 15s sliding window, not a long-run average** — short-term changes show up here first. |
