@@ -4,8 +4,14 @@
  * The hash engine, procjob and everything it calls, is in mdxfind.c; what
  * the two share is declared in mdxint.h.
  *
- * $Revision: 1.29 $
+ * $Revision: 1.31 $
  * $Log: mdxmain.c,v $
+ * Revision 1.31  2026/12/01 19:10:46  dlr
+ * Whole-batch jobs for every salted op in gpu_ops[], on both backends: gpu_salted_wholebatch_op() replaces md5salt_template_op(). A survey of all 38 salted gpu_ops types (5000 salts and 100k words; crypt types 200 or 26 salts), same binary with and without whole-batch jobs, found the same solves both ways and the 512-line floor costing every type it reached. Metal M2 Max GPU busy: fast salted 9 to 11x (SHA512SALTPASS 42.2 to 4.1 s, HMAC-SHA512-KPASS 189 to 16 s), HMAC-STREEBOG 5 to 6x, MD5CRYPT 17.9 to 3.1 s wall. OpenCL GTX 1080: busy unchanged since the grid spans the salts, but wall time falls (SHA256SALTPASS 17.3 to 0.60 s, DESCRYPT 11.0 to 0.05 s, PHPBB3 12.2 to 0.39 s, BCRYPT 83 to 64 s). Types whose rate already gave large jobs (KSALT HMACs) unchanged; SHA256CRYPT and SHA512CRYPT run on the CPU under Metal. Ops reached only through the generic hx walker are not included: none was measured. Validated with the candidate binaries on fpga and dev3: every genuine target found for all 38 types, batch counts equal to the survey whole-batch column, GPU equals -G none for e31 e350 e347 e367 and a mixed run.
+ *
+ * Revision 1.30  2026/12/01 17:31:43  dlr
+ * Whole-batch jobs for every MD5SALT-template op, on both backends. md5salt_template_op() names e31 e350 e541 e542 e347 e367 and sets LINEHINTS .gpu=1 / lineswanted=UINT_MAX for them, so they get 32768-line jobs instead of the 512-line floor; the end-of-job flush dispatches the batch, so job size is batch size. Metal named JOB_MD5SALT only, so the siblings ran 512-word batches: e367 on an M2 Max, 25000 salts, 100k words, took 122.7 s, now 9.27 s (e31 2.77 to 2.17 s). The OpenCL test read fam AND FAM_MD5SALT where fam holds 1u shifted by FAM_MD5SALT and FAM_MD5SALT is 0, so it was never true and every OpenCL md5salt op got 512 too: fpga GTX 1080, 10M words, 2811 125.7 to 112.5 s and 2611 101.9 to 91.6 s, 19533 batches to 612. GPU equals -G none for e31 e350 e347 e367 and a mixed e31+e367 run on OpenCL and Metal.
+ *
  * Revision 1.29  2026/11/30 02:52:28  dlr
  * The brute-force loop runs each expanded mask part by part, with the drain between every two runs: a part fixes the leading positions, as literals, to the characters its number names. The listing gives each split mask its parts, and the status line names the part in progress; BfSeqPrior and BfSeqGrand are 128-bit, so the overall position and percentage stay exact past 2^64. The -N/-n pair sums are 128-bit, a single pair staying within 2^64 - 1 per word; the bootstrap ETA saturates past 2^64; the side count over all lengths is 128-bit. An unquantified -n/-N mask over 2^64 - 1 is fatal in its option handler, and a quantified side skips the base-total product check that the pair build now does exactly. Verified: the CPU regression suite; the GPU suites on fpga.local and dev3.local; mdxfind.arm7 on a 32-bit ARM host gives the same totals as x86 (95 parts, 18519084246547628288 for ?b?{1,8}, 272 for -n 1-2x); a 110-part run keeps a monotonic status line and an accurate ETA.
  *
@@ -2832,6 +2838,38 @@ static int op_can_reach_gpu(int op) {
 #else
 static int op_can_reach_gpu(int op) { (void)op; return 0; }
 #endif
+
+/* gpu_salted_wholebatch_op: a salted op in gpu_ops[], which on the GPU takes
+ * whole-batch jobs (LINEHINTS .gpu = 1, lineswanted = UINT_MAX, then 32768
+ * lines per job at the dispatch gate) instead of the 512-line floor.  The
+ * end-of-job flush dispatches the batch, so the job size IS the batch size.
+ *
+ * History (2026-12-01).  Until mdxmain.c 1.30 only MD5SALT had this, and only
+ * on Metal: Metal named JOB_MD5SALT alone, and the OpenCL test read
+ * `fam & FAM_MD5SALT` where fam holds `1u << FAM_MD5SALT` and FAM_MD5SALT is
+ * 0, so it was never true.  1.30 covered the six MD5SALT-template ops; a
+ * survey of every salted op in gpu_ops[] (5,000 salts, 100k words; the crypt
+ * types 200 salts, 5k words; same binary both ways, same solves both ways)
+ * then showed the 512 floor costing every one of them that it reached:
+ *   Metal, M2 Max, GPU busy: fast salted 9-11x (SHA512SALTPASS 42.2 -> 4.1 s,
+ *     HMAC-SHA512-KPASS 189 -> 16 s), HMAC-STREEBOG 5-6x.
+ *   OpenCL, GTX 1080, wall: GPU busy is unchanged -- the grid already spans
+ *     the salts -- but the host side is not: SHA256SALTPASS 17.3 -> 0.60 s,
+ *     DESCRYPT 11.0 -> 0.05 s, PHPBB3 12.2 -> 0.39 s, BCRYPT 83 -> 64 s.
+ * Ops whose rate already gives large jobs (the KSALT HMACs) are unchanged.
+ * Ops reached only through the generic hx walker are NOT included: none was
+ * measured.  The FRAGILE CPU-side gate at the dispatch site is untouched --
+ * it decides lineswanted for ops without .gpu set, which these now never are. */
+static int gpu_salted_wholebatch_op(int op) {
+#ifdef GPU_ENABLED
+    int i;
+    if (!(TYPEOPTS(op) & TYPEOPT_NEEDSALT)) return 0;
+    for (i = 0; gpu_ops[i] >= 0; i++)
+        if (gpu_ops[i] == op) return 1;
+#endif
+    (void)op;
+    return 0;
+}
 
 
 /* Capacity helpers for the HashData entry arrays and byte buffer.
@@ -18572,7 +18610,7 @@ usage:
             case JOB_BLAKE2B256: fam |= 1u << FAM_BLAKE2S256UNSALTED; break;
             case JOB_BLAKE2B512: fam |= 1u << FAM_BLAKE2S256UNSALTED; break;
           }
-	  if (fam & FAM_MD5SALT) {
+	  if (gpu_salted_wholebatch_op((int)lsi)) {
 	    LINEHINTS(lsi).lineswanted = UINT_MAX;
 	    LINEHINTS(lsi).gpu = 1;
 	  }
@@ -18676,11 +18714,11 @@ usage:
        * ~32x dispatch overhead at high salt counts. Validated against
        * BENCHMARK.md sm-saltfull (1M salts) 2026-05-13 — without this
        * loop, dev3 M2 Max regressed from 2.65 G/s baseline to ~41 Mh/s.
-       * Extend ops list as Phase 2d+ salted siblings land. */
+       * The op set is gpu_salted_wholebatch_op(), shared with the OpenCL block. */
       { Word_t lsi_mt = 0; int RC_mt;
         J1F(RC_mt, Dohash, lsi_mt);
         while (RC_mt) {
-          if ((int)lsi_mt == JOB_MD5SALT) {
+          if (gpu_salted_wholebatch_op((int)lsi_mt)) {
             LINEHINTS(lsi_mt).lineswanted = UINT_MAX;
             LINEHINTS(lsi_mt).gpu = 1;
           }

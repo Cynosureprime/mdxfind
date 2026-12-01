@@ -199,10 +199,10 @@ int Neon;
 #define bswap_64(x) __builtin_bswap64(x)
 #endif
 
-char *Version = "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.694 2026/11/30 02:52:27 dlr Exp dlr $";
+char *Version = "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.695 2026/12/01 19:17:06 dlr Exp dlr $";
 
 /* Parse the RCS revision out of Version[] for use as the GPU kernel cache
- * version stamp. Layout: "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.694 2026/11/30 02:52:27 dlr Exp dlr $".
+ * version stamp. Layout: "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.695 2026/12/01 19:17:06 dlr Exp dlr $".
  * Returns a pointer to a static buffer; safe to call multiple times. */
 __attribute__((unused)) const char *mdxfind_rev_string(void) {
     static char rev[32] = {0};
@@ -220,6 +220,9 @@ __attribute__((unused)) const char *mdxfind_rev_string(void) {
 }
 /*
  * $Log: mdxfind.c,v $
+ * Revision 1.695  2026/12/01 19:17:06  dlr
+ * Release revision for salted-type GPU throughput; the code changes are in mdxmain.c 1.30-1.31, gpu/gpu_opencl.c 1.245-1.246 and the MD5SALT GPU kernel (OpenCL 1.11, Metal 1.8). (1) The MD5SALT salts-per-page servo no longer saves its state between runs. The saved ema and convergence count came from whatever run wrote them, so the first dispatch of a later run read as a throughput cliff, halved salts per page and capped growth there; a stale file held e31 (hashcat 2611) at 96 salts per page, 13x slow on a GTX 1080. Every run now starts at N=64 spp=8192. (2) e367 MD5-MD5SALTMD5PASS (hashcat 2811) recomputed md5(pass) for every salt on the GPU, 3 compressions per pair instead of 2; md5(pass) is now hoisted per word on both backends, and e367 joins the servo with its own entry. (3) Every salted GPU type gets 32768-line jobs: the OpenCL test for this read fam AND FAM_MD5SALT, always 0, and Metal named JOB_MD5SALT only, so the rest ran 512-word batches; Metal was 9 to 11x slow on fast salted types.
+ *
  * Revision 1.694  2026/11/30 02:52:27  dlr
  * Brute-force masks over 2^64 - 1 candidates run in parts, and keyspace totals are 128-bit. mask_expand_list computes each plain mask total in 128 bits from suffix products; a plain mask the 64-bit mask index cannot address is, with allow_split, run in parts, its first split positions, the fewest that leave the rest within 2^64 - 1, fixed to each of their values in turn, nparts being the product of their classes; without allow_split it is fatal. The sort and the sum are 128-bit; over 2^128 - 1 is fatal. parse_mask_quant, where quantifiers are allowed, records a total over 2^64 - 1 as 0 for the caller to decide; parse_mask_into still refuses it. Verified: native and fallback 128-bit arithmetic byte-identical over 200,000 random cases and checked against an independent computation, and identical on a 32-bit ARM host; with the part limit lowered in a test build, every candidate of ?d?d?d?d and ?l?l?l is found across their parts; ten ?a run as 95 parts of 630249409724609375 and find the planted first candidate on an fpga.local GTX 1080 and a dev3.local M2 Max.
  *

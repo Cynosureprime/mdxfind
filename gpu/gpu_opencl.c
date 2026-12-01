@@ -75,16 +75,15 @@ extern void tsfprintf(FILE *fp, const char *fmt, ...)
  *   - SALT_BATCH (compile-time, baked into kernel via -DSALT_BATCH=N)
  *   - salts_per_page (host-side outer-loop step)
  *
- * Activated by env MDXFIND_DYNSIZE=1. When MDXFIND_SPP is set, the
- * feedback loop is bypassed (user has pinned the value). The loop's
- * persistent state lives in ~/.mdxfind/dynsize/<dev_uuid>/kern_md5salt.txt
- * (one file per device covers algo_modes 0-3 which share the kernel).
+ * Always on. When MDXFIND_SPP is set, the feedback loop is bypassed (user
+ * has pinned the value). The state lives only for the run: nothing is read
+ * from or written to disk (2026-12-01, see dynsize_ensure_loaded).
  *
- * Modes 0-3 (JOB_MD5SALT/MD5UCSALT/MD5revMD5SALT/MD5sub8_24SALT) ONLY:
- * the gate is on `kern == d->kern_template_phase0_md5salt`. Modes 4/5/6
- * (e367 + HMAC-MD5 KSALT/KPASS) are intentionally excluded from the
- * prototype; they share the kernel but their feedback should be
- * separately tuned in a follow-up (different per-pair work mix).
+ * Modes 0-4 and 7 (e31, e350, e541, e542, e367, e347): the gate is on the
+ * op AND `kern == d->kern_template_phase0_md5salt`.  e367 (mode 4) is tuned
+ * by its own entry, dynsize_e367, because its per-pair work is ~2x the
+ * others'.  Modes 5/6 (HMAC-MD5 KSALT/KPASS) share the kernel and stay
+ * excluded.
  *
  * Spec: ~/.claude/projects/-Users-dlr-src-mdfind/memory/project_dynamic_spp_sizing_design.md
  *
@@ -102,7 +101,6 @@ struct dynsize_entry {
     uint32_t current_spp;          /* salts_per_page host-side step */
     uint32_t spp_cap_observed;     /* upper cliff guard, learned per-session */
     uint32_t initialized;          /* 0 = need cold start, 1 = active */
-    uint32_t loaded_from_cache;    /* 1 if we successfully loaded from disk */
 
     /* Telemetry / control */
     double   ema_mhz;
@@ -147,9 +145,6 @@ static int      dynsize_is_enabled(void);
 static int      dynsize_spp_pinned(void);
 static int      dynsize_verbose(void);
 static void     dynsize_compute_device_uuid(struct gpu_device *d, char *out, size_t outlen);
-static int      dynsize_cache_path(const char *uuid, char *out, size_t outlen);
-static int      dynsize_cache_load(const char *uuid, struct dynsize_entry *e);
-static int      dynsize_cache_store(const char *uuid, const struct dynsize_entry *e);
 static void     dynsize_ensure_loaded(struct gpu_device *d, int dev_idx);
 static uint32_t dynsize_compile_time_N(struct gpu_device *d, int dev_idx);
 static void tpl_kernel_report(cl_kernel k, cl_device_id dev, int dev_idx,
@@ -964,6 +959,9 @@ struct gpu_device {
     /* Dynamic-sizer state (2026-05-09) for kern_template_phase0_md5salt.
      * Modes 0-3 share this entry. See block comment above struct gpu_device. */
     struct dynsize_entry dynsize_md5salt;
+    struct dynsize_entry dynsize_e367;   /* e367 alone: ~2x e31's cost per pair, so a
+                                         * shared EMA would read every e367 dispatch
+                                         * in a mixed run as a cliff (2026-12-01) */
 
     /* Two-kernel pipeline prototype (Phase 4, 2026-05-19).
      * Gated behind MDXFIND_KERNEL_B_PROTO env flag; NULL when unset.
@@ -1083,8 +1081,6 @@ static __thread int      _kb_last_stage_valid    = 0;
  * See block comment + struct dynsize_entry above struct gpu_device.
  * ============================================================ */
 
-static int _dynsize_atexit_registered = 0;
-
 /* Dynamic sizing is always on (2026-05-09 user direction) and has no opt-out;
  * salts-per-page is never pinned; the verbose trace is gone. All three were
  * env-driven until 2026-09-16 (MDXFIND_DYNSIZE, _SPP, _DYNSIZE_VERBOSE). They
@@ -1134,216 +1130,48 @@ static void dynsize_compute_device_uuid(struct gpu_device *d, char *out, size_t 
     snprintf(out, outlen, "%016llx", (unsigned long long)h);
 }
 
-static int dynsize_cache_path(const char *uuid, char *out, size_t outlen) {
-    const char *home = getenv("HOME");
-    if (!home || !*home) return -1;
-    int n = snprintf(out, outlen, "%s/.mdxfind/dynsize/%s/kern_md5salt.txt",
-                     home, uuid);
-    return (n > 0 && (size_t)n < outlen) ? 0 : -1;
-}
-
-/* Best-effort recursive mkdir. Returns 0 on success / already-exists.
- * Windows mkdir takes 1 argument (no mode); wrap so both platforms work.
- * Caught during the @mastercho Windows O_BINARY fix cross-compile attempt
- * 2026-05-10 — the parallel bf_sidecar_mkdir_p helper in mdxfind.c was
- * fixed first; this one was missed. Linux/macOS unchanged. */
-#ifdef _WIN32
-#define DYNSIZE_MKDIR(path) (void)mkdir(path)
-#else
-#define DYNSIZE_MKDIR(path) (void)mkdir((path), 0755)
-#endif
-static int dynsize_mkdir_p(const char *path) {
-    char buf[1024];
-    size_t n = strlen(path);
-    if (n >= sizeof(buf)) return -1;
-    memcpy(buf, path, n + 1);
-    /* Walk path and mkdir each segment */
-    for (size_t i = 1; i < n; i++) {
-        if (buf[i] == '/') {
-            buf[i] = '\0';
-            DYNSIZE_MKDIR(buf);
-            buf[i] = '/';
-        }
-    }
-    DYNSIZE_MKDIR(buf);
-    return 0;
-}
-
-static int dynsize_cache_load(const char *uuid, struct dynsize_entry *e) {
-    char path[1024];
-    if (dynsize_cache_path(uuid, path, sizeof(path)) < 0) return -1;
-    FILE *fp = fopen(path, "r");
-    if (!fp) return -1;
-    char line[256];
-    /* Defaults in case some keys are missing */
-    e->current_N = 16;
-    e->current_spp = 8192;
-    e->spp_cap_observed = DYNSIZE_SPP_MAX;
-    e->ema_mhz = 0.0;
+/* Idempotent initialiser. Called from the compile helper (eager) AND from the
+ * salts_per_page derivation site (lazy fallback).
+ *
+ * The servo state is NOT persisted (2026-12-01).  It used to be loaded from and
+ * saved to ~/.mdxfind/dynsize/<uuid>/kern_md5salt.txt, and every field of that
+ * file was a property of the WORKLOAD that wrote it, not of the device: words
+ * per batch, rules, masks and salt count all move the pairs/s figure.  A loaded
+ * ema_mhz compared today's run against yesterday's; a loaded convergence_count
+ * satisfied DYNSIZE_CLIFF_GUARD_COUNT before this run had measured anything, so
+ * the first (JIT-laden) dispatch read as a cliff and halved; and the cliff set
+ * spp_cap_observed, after which growth could never pass it.  Measured on fpga
+ * (GTX 1080, e31, 25,000 salts, 1M words): a saved spp=96 ran 423 s and ended
+ * at spp=96; a cold start ran the same 10M-word job in 102 s at spp=65536.
+ * The cold start costs nothing measurable, so there is nothing to save. */
+static void dynsize_seed(struct dynsize_entry *e) {
+    e->current_N           = 64;
+    e->current_spp         = 8192;
+    e->spp_cap_observed    = DYNSIZE_SPP_MAX;
+    e->ema_mhz             = 0.0;
     e->prev_window_ema_mhz = 0.0;
-    e->convergence_count = 0;
-    e->plateau_streak = 0;
-    e->loop_weight = DYNSIZE_LOOP_WEIGHT_INIT;
-    e->prev_nsalts_active = 0;
-    e->halves_this_session = 0;  /* rev 1.181: per-session counter, not persisted */
-    while (fgets(line, sizeof(line), fp)) {
-        char key[64]; double dval; unsigned long long uval;
-        if (sscanf(line, " %63[^=]= %lf", key, &dval) == 2) {
-            if      (!strcmp(key, "current_N"))         e->current_N         = (uint32_t)dval;
-            else if (!strcmp(key, "current_spp"))       e->current_spp       = (uint32_t)dval;
-            /* spp_cap_observed is deliberately NOT loaded (2026-10-14).  The
-             * struct documents it as "learned per-session", and that is the
-             * only reading under which it is safe: it is the value observed
-             * JUST BEFORE a throughput cliff, which is a property of the
-             * WORKLOAD, not of the device.  Persisting it welded the cliff
-             * guard shut -- growth is clamped to the cap, so once a run had
-             * halved its way down (pre-rev-1.181 death spiral) the cap was
-             * locked at the bottom and EVERY later run on that device was
-             * pinned there, with no way back up.  Observed in the field:
-             * fpga.local held current_spp=64 cap=128, and mmt held
-             * current_spp=64 cap=85 with ema_mhz=159.2 on an RTX 4070 Ti
-             * SUPER -- a 25x shortfall that looked exactly like a clean run.
-             * The rev 1.181 guard stops NEW spirals but cannot repair a
-             * cache already poisoned.  The default above (DYNSIZE_SPP_MAX)
-             * restores the headroom; the cap is still learned, and still
-             * clamps, within the session that observes the cliff. */
-            else if (!strcmp(key, "ema_mhz"))           e->ema_mhz           = dval;
-            else if (!strcmp(key, "loop_weight"))       e->loop_weight       = dval;
-            else if (!strcmp(key, "convergence_count")) e->convergence_count = (uint32_t)dval;
-        }
-        (void)uval;
-    }
-    fclose(fp);
-    if (e->current_N == 0 || e->current_N > 256) e->current_N = 16;
-    if (e->current_spp < DYNSIZE_SPP_MIN) e->current_spp = DYNSIZE_SPP_MIN;
-    if (e->current_spp > DYNSIZE_SPP_MAX) e->current_spp = DYNSIZE_SPP_MAX;
-    if (e->spp_cap_observed < e->current_spp) e->spp_cap_observed = e->current_spp;
-    if (e->loop_weight < DYNSIZE_LOOP_WEIGHT_FLOOR) e->loop_weight = DYNSIZE_LOOP_WEIGHT_FLOOR;
-    if (e->loop_weight > DYNSIZE_LOOP_WEIGHT_INIT) e->loop_weight = DYNSIZE_LOOP_WEIGHT_INIT;
-    return 0;
+    e->convergence_count   = 0;
+    e->plateau_streak      = 0;
+    e->loop_weight         = DYNSIZE_LOOP_WEIGHT_INIT;
+    e->prev_nsalts_active  = 0;
+    e->halves_this_session = 0;
+    e->initialized         = 1;
 }
 
-static int dynsize_cache_store(const char *uuid, const struct dynsize_entry *e) {
-    char path[1024];
-    if (dynsize_cache_path(uuid, path, sizeof(path)) < 0) return -1;
-    /* Make parent dir tree */
-    char dirbuf[1024];
-    size_t plen = strlen(path);
-    /* trim filename */
-    size_t i = plen;
-    while (i > 0 && path[i-1] != '/') i--;
-    if (i == 0) return -1;
-    if (i >= sizeof(dirbuf)) return -1;
-    memcpy(dirbuf, path, i - 1);
-    dirbuf[i - 1] = '\0';
-    dynsize_mkdir_p(dirbuf);
-    /* Write atomically: tmp file + rename */
-    char tmp[1100];
-    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
-    FILE *fp = fopen(tmp, "w");
-    if (!fp) return -1;
-    fprintf(fp,
-        "schema=1\n"
-        "current_N=%u\n"
-        "current_spp=%u\n"
-        "ema_mhz=%.4f\n"
-        "convergence_count=%u\n"
-        "loop_weight=%.6f\n"
-        "last_update_ts_unix=%lld\n",
-        e->current_N, e->current_spp,
-        e->ema_mhz, e->convergence_count, e->loop_weight,
-        (long long)time(NULL));
-    fclose(fp);
-    if (rename(tmp, path) != 0) {
-        unlink(tmp);
-        return -1;
-    }
-    return 0;
+/* The servo entry an op is tuned by: e367 has its own (see dynsize_e367). */
+static struct dynsize_entry *dynsize_entry_for(struct gpu_device *d, int op) {
+    return (op == JOB_MD5_MD5SALTMD5PASS) ? &d->dynsize_e367 : &d->dynsize_md5salt;
 }
 
-/* atexit hook — persists every device's converged dynsize state. */
-static void dynsize_atexit_persist(void) {
-    for (int di = 0; di < num_gpu_devs; di++) {
-        struct gpu_device *d = &gpu_devs[di];
-        if (!d->dynsize_md5salt.initialized) continue;
-        if (d->dynsize_md5salt.convergence_count == 0) continue;
-        char uuid[33];
-        dynsize_compute_device_uuid(d, uuid, sizeof(uuid));
-        (void)dynsize_cache_store(uuid, &d->dynsize_md5salt);
-    }
-}
-
-/* Idempotent loader. Called from compile helper (eager) AND from
- * salts_per_page derivation site (lazy fallback). */
 static void dynsize_ensure_loaded(struct gpu_device *d, int dev_idx) {
     (void)dev_idx;
     if (!d) return;
     if (d->dynsize_md5salt.initialized) return;
-    if (!dynsize_is_enabled()) {
-        /* Even if disabled at this moment, populate with defaults so
-         * later code paths read sane values. We will not write the
-         * cache on exit because convergence_count remains 0.
-         * N=64 is the empirical Pascal optimum per gpu_md5salt_core.cl
-         * rev 1.5 log ("N=64 spp=16384 closes ~76% of slab-vs-template
-         * gap on 1080"); confirmed 2026-05-11 — N=64 yields 2.03 GH/s
-         * on fpga GTX 1080 vs 0.52 GH/s at the old N=16 default. */
-        d->dynsize_md5salt.current_N = 64;
-        d->dynsize_md5salt.current_spp = 8192;
-        d->dynsize_md5salt.spp_cap_observed = DYNSIZE_SPP_MAX;
-        d->dynsize_md5salt.loop_weight = DYNSIZE_LOOP_WEIGHT_INIT;
-        d->dynsize_md5salt.ema_mhz = 0.0;
-        d->dynsize_md5salt.initialized = 1;
-        d->dynsize_md5salt.loaded_from_cache = 0;
-        d->dynsize_md5salt.halves_this_session = 0;  /* rev 1.181 */
-        return;
-    }
-    char uuid[33];
-    dynsize_compute_device_uuid(d, uuid, sizeof(uuid));
-    if (dynsize_cache_load(uuid, &d->dynsize_md5salt) == 0) {
-        d->dynsize_md5salt.loaded_from_cache = 1;
-        if (dynsize_verbose()) {
-            GPU_DEBUG_FPRINTF(stderr,
-                "[dynsize] dev=%d cache HIT uuid=%s N=%u spp=%u "
-                "spp_cap=%u ema=%.1f weight=%.3f conv=%u\n",
-                dev_idx, uuid,
-                d->dynsize_md5salt.current_N,
-                d->dynsize_md5salt.current_spp,
-                d->dynsize_md5salt.spp_cap_observed,
-                d->dynsize_md5salt.ema_mhz,
-                d->dynsize_md5salt.loop_weight,
-                d->dynsize_md5salt.convergence_count);
-        }
-    } else {
-        /* Cold start: seed the PLL at the empirical Pascal optimum
-         * (N=64 spp=8192). gpu_md5salt_core.cl rev 1.5 cites N=64
-         * spp=16384 as the slab-vs-template gap closer; confirmed
-         * 2026-05-11 — N=64 spp=8192 sustains 2.03 GH/s on fpga GTX
-         * 1080 vs 0.52 GH/s at the old N=16 default (3.9× speedup).
-         * The dynsize servo adapts from this seed; starting at the
-         * known-good operating point cuts convergence time and avoids
-         * shipping the first-session perf cliff. */
-        d->dynsize_md5salt.current_N         = 64;
-        d->dynsize_md5salt.current_spp       = 8192;
-        d->dynsize_md5salt.spp_cap_observed  = DYNSIZE_SPP_MAX;
-        d->dynsize_md5salt.ema_mhz           = 0.0;
-        d->dynsize_md5salt.prev_window_ema_mhz = 0.0;
-        d->dynsize_md5salt.convergence_count = 0;
-        d->dynsize_md5salt.plateau_streak    = 0;
-        d->dynsize_md5salt.loop_weight       = DYNSIZE_LOOP_WEIGHT_INIT;
-        d->dynsize_md5salt.prev_nsalts_active = 0;
-        d->dynsize_md5salt.loaded_from_cache = 0;
-        d->dynsize_md5salt.halves_this_session = 0;  /* rev 1.181 */
-        if (dynsize_verbose()) {
-            GPU_DEBUG_FPRINTF(stderr,
-                "[dynsize] dev=%d cache MISS uuid=%s — cold start "
-                "N=64 spp=8192\n", dev_idx, uuid);
-        }
-    }
-    d->dynsize_md5salt.initialized = 1;
-    if (!_dynsize_atexit_registered) {
-        atexit(dynsize_atexit_persist);
-        _dynsize_atexit_registered = 1;
-    }
+    /* Seed at the empirical Pascal optimum (N=64 spp=8192): N=64 sustains
+     * 2.03 GH/s on fpga GTX 1080 vs 0.52 GH/s at N=16 (2026-05-11); the
+     * servo adapts spp from there. */
+    dynsize_seed(&d->dynsize_md5salt);
+    dynsize_seed(&d->dynsize_e367);
 }
 
 /* Used by the compile helper to choose -DSALT_BATCH=N. Falls back to
@@ -6198,11 +6026,8 @@ static int gpu_opencl_template_compile_md5salt(struct gpu_device *d, int dev_idx
      * computation.
      *
      * 2026-05-09 dynsize prototype: SALT_BATCH source priority:
-     *   1. dynsize feedback loop (MDXFIND_DYNSIZE=1, cache hit) — reads
-     *      d->dynsize_md5salt.current_N which was loaded from
-     *      ~/.mdxfind/dynsize/<uuid>/kern_md5salt.txt
-     *   2. MDXFIND_SALT_BATCH env var (if set, [1..256])
-     *   3. Default 16
+     *   1. MDXFIND_SALT_BATCH env var (if set, [1..256])
+     *   2. d->dynsize_md5salt.current_N, seeded at 64 every run
      * The defines_str entry mirrors SALT_BATCH so the kernel-cache key
      * disambiguates (a fresh JIT is needed if SALT_BATCH changes). */
     int salt_batch_env = (int)dynsize_compile_time_N(d, dev_idx);
@@ -11624,29 +11449,32 @@ uint32_t *gpu_opencl_dispatch_md5_rules(int dev_idx,
             } else if (dynsize_is_enabled() &&
                        (op == JOB_MD5SALT || op == JOB_MD5UCSALT ||
                         op == JOB_MD5revMD5SALT || op == JOB_MD5sub8_24SALT ||
-                        op == JOB_MD5MD5SALT)) {
+                        op == JOB_MD5MD5SALT || op == JOB_MD5_MD5SALTMD5PASS)) {
                 /* Dynsize gate at salts_per_page derivation:
                  * `kern` is not in scope at this site (the kernel is
                  * resolved further down). Use op-based gate covering
-                 * algo_modes 0-3 ONLY:
+                 * algo_modes 0-4 and 7:
                  *   JOB_MD5SALT       (e31,  mode 0)
                  *   JOB_MD5UCSALT     (e350, mode 1)
                  *   JOB_MD5revMD5SALT (e541, mode 2)
                  *   JOB_MD5sub8_24SALT(e542, mode 3)
-                 * Modes 4/5/6 (e367 + HMAC-MD5) also resolve to
-                 * kern_template_phase0_md5salt but are EXCLUDED from
-                 * the prototype (different per-pair work mix; a single
-                 * shared dynsize entry would mistune them).
+                 *   JOB_MD5_MD5SALTMD5PASS (e367, mode 4) -- its OWN
+                 *     entry, dynsize_e367 (2026-12-01): ~2x the per-pair
+                 *     work, so sharing an EMA would mistune both.
+                 *   JOB_MD5MD5SALT    (e347, mode 7)
+                 * Modes 5/6 (HMAC-MD5) also resolve to
+                 * kern_template_phase0_md5salt and stay EXCLUDED.
                  *
                  * The post-dispatch feedback site uses kern == ...
                  * equality (kern is in scope there). The two gates
                  * MUST agree on which dispatches are dynsize-targeted;
                  * keep them in sync if either changes. */
                 dynsize_ensure_loaded(d, dev_idx);
-                if (d->dynsize_md5salt.initialized &&
-                    d->dynsize_md5salt.current_spp >= DYNSIZE_SPP_MIN &&
-                    d->dynsize_md5salt.current_spp <= DYNSIZE_SPP_MAX) {
-                    spp_default = d->dynsize_md5salt.current_spp;
+                struct dynsize_entry *de = dynsize_entry_for(d, op);
+                if (de->initialized &&
+                    de->current_spp >= DYNSIZE_SPP_MIN &&
+                    de->current_spp <= DYNSIZE_SPP_MAX) {
+                    spp_default = de->current_spp;
                 }
             }
         }
@@ -13077,7 +12905,7 @@ uint32_t *gpu_opencl_dispatch_md5_rules(int dev_idx,
     int dynsize_target = dynsize_is_enabled() && !dynsize_spp_pinned() &&
                          (op == JOB_MD5SALT || op == JOB_MD5UCSALT ||
                           op == JOB_MD5revMD5SALT || op == JOB_MD5sub8_24SALT ||
-                          op == JOB_MD5MD5SALT) &&
+                          op == JOB_MD5MD5SALT || op == JOB_MD5_MD5SALTMD5PASS) &&
                          (kern == d->kern_template_phase0_md5salt);
     struct timespec t_dispatch_start = {0}, t_dispatch_end = {0};
     if (dynsize_target) {
@@ -13484,7 +13312,7 @@ uint32_t *gpu_opencl_dispatch_md5_rules(int dev_idx,
         uint64_t wall_ns_page = wall_ns / (n_pages ? (uint64_t)n_pages : 1ULL);
         if (wall_ns_page < 1) wall_ns_page = 1;
 
-        struct dynsize_entry *e = &d->dynsize_md5salt;
+        struct dynsize_entry *e = dynsize_entry_for(d, op);
 
         /* "pairs" = candidates explored on the GPU this call.
          * Phase 2 BF chunk-as-job (2026-05-10): use effective_mask_size
