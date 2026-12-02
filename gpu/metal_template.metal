@@ -428,20 +428,28 @@ kernel void template_phase0(
      * shape.  The scratch slots are per LANE; the host sizes both pools at
      * n_words x L.  Every hit still carries word_idx and the LOCAL mask
      * index, so the replay and combined_ridx are unchanged. */
+    /* Word x rule lanes: the block is taken over the COMBINED (rule, mask)
+     * axis of this dispatch, rule_count x mask_size, index
+     * (rule_idx - rule_base) x mask_size + mask_idx_local.  With no mask it
+     * is the rule axis alone, so a short batch with many rules spreads its
+     * rules over L lanes per word instead of walking them all in one lane.
+     * The host chooses L from the batch's TOTAL rules x masks; a rule chunk
+     * smaller than that leaves the surplus lanes an empty block, and they
+     * return.  Each rule's slice of the block is [mlo, mhi) on the mask axis,
+     * set in the rule loop, so the odometer restart below is unchanged. */
     uint mlanes = (uint)params.mask_base1;
     if (mlanes == 0u) mlanes = 1u;
     if ((ulong)gid >= (ulong)n_words * (ulong)mlanes) return;
     uint word_idx = gid / mlanes;
     uint mlane = gid - word_idx * mlanes;
-    uint mlo, mhi;
+    ulong c_lo, c_hi;
     {
-        ulong per = ((ulong)mask_size + (ulong)mlanes - 1ul) / (ulong)mlanes;
-        ulong lo = (ulong)mlane * per;
-        ulong hi = lo + per;
-        if (hi > (ulong)mask_size) hi = (ulong)mask_size;
-        if (lo >= hi) return;
-        mlo = (uint)lo;
-        mhi = (uint)hi;
+        ulong total = (ulong)rule_count * (ulong)mask_size;
+        ulong per = (total + (ulong)mlanes - 1ul) / (ulong)mlanes;
+        c_lo = (ulong)mlane * per;
+        c_hi = c_lo + per;
+        if (c_hi > total) c_hi = total;
+        if (c_lo >= c_hi) return;
     }
 
     /* B3 cursor protocol read-only in Phase 1/2a. The kernel reads the
@@ -586,9 +594,14 @@ kernel void template_phase0(
      * processed inside the same range (host populates the program at
      * absolute rule_idx==0; sub-batches that include rule_base==0 also
      * include the synthetic pass). */
-    uint rule_end = rule_base + rule_count;
-    for (uint rule_idx = rule_base; rule_idx < rule_end; rule_idx++) {
+    uint r_first = rule_base + (uint)(c_lo / (ulong)mask_size);
+    uint r_last  = rule_base + (uint)((c_hi - 1ul) / (ulong)mask_size);
+    uint m_first = (uint)(c_lo % (ulong)mask_size);
+    uint m_stop  = (uint)((c_hi - 1ul) % (ulong)mask_size) + 1u;
+    for (uint rule_idx = r_first; rule_idx <= r_last; rule_idx++) {
         (void)rule_idx;  /* silence -Wunused when neither axis defined */
+        uint mlo = (rule_idx == r_first) ? m_first : 0u;
+        uint mhi = (rule_idx == r_last)  ? m_stop  : mask_size;
 
         for (uint mask_idx_local = mlo; mask_idx_local < mhi; mask_idx_local++) {
             (void)mask_idx_local;

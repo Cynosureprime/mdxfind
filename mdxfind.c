@@ -199,10 +199,10 @@ int Neon;
 #define bswap_64(x) __builtin_bswap64(x)
 #endif
 
-char *Version = "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.698 2026/12/02 04:40:12 dlr Exp dlr $";
+char *Version = "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.699 2026/12/02 07:04:43 dlr Exp dlr $";
 
 /* Parse the RCS revision out of Version[] for use as the GPU kernel cache
- * version stamp. Layout: "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.698 2026/12/02 04:40:12 dlr Exp dlr $".
+ * version stamp. Layout: "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.699 2026/12/02 07:04:43 dlr Exp dlr $".
  * Returns a pointer to a static buffer; safe to call multiple times. */
 __attribute__((unused)) const char *mdxfind_rev_string(void) {
     static char rev[32] = {0};
@@ -220,6 +220,9 @@ __attribute__((unused)) const char *mdxfind_rev_string(void) {
 }
 /*
  * $Log: mdxfind.c,v $
+ * Revision 1.699  2026/12/02 07:04:43  dlr
+ * Metal word x rule lanes (gpu/metal_template.metal 1.24, gpu_metal.m 1.164). The template kernel walked every rule and the whole mask of a dispatch inside one lane per word, so a short batch with many rules ran on a handful of lanes. Each of L lanes per word now walks a contiguous block of the combined (rule, mask) axis; the host chooses L from the total rules times masks of the batch. M2 Max, GPU busy: salted MD5 with 200 words x 1000 rules x 500 salts 2.65 s to 0.12 s, HMAC-SHA256-KPASS 29.93 s to 1.50 s, SHA512CRYPT 300 words x 8 rules x 26 salts 76.9 s to 38.6 s; a full 10k-word batch is unchanged. Output identical to -G none across byte and -8 rules, rules with -n and -N, -i 3, salted MD5 and the crypt types. Correction to the 1.696 entry: the 15 -z lines it described as not loading back through -F (the pepper types, SHA1WRLUCTRUNCSALT, SHA1SHA256TRUNCMD5SALT, SHA1SALTSHA256TRUNC, SHA1SALTSHA256TRUNCMD5 and MD5DSALT) are correct. Each verifies in hashpipe as its own type, and each loads through -F when the line is split by its fields: the pepper is given with -j, the truncation parameter after the salt is not part of the stored salt, and MD5DSALT stores its 3-byte salt once. The round trip that reported them fed the whole remainder of the line back as the salt.
+ *
  * Revision 1.698  2026/12/02 04:40:12  dlr
  * A ? in a character operand that is not followed by a class letter is a literal ?. rule_parse_class_operand (ruleproc.c) and read_class_operand (ruleproc32.c) refused it as an invalid class, so hashcat's @? (purge every ?) was a bad rule line: a hashcat rule file loses @? x25 o0) and every rule like it. Now ? followed by the end of the rule, a space or any character that names no class is a literal ? and the operand ends there; ?? is still the literal escape, ? followed by a class letter is still a class, and the hashcat ~? form still requires a class. This applies to every verb with a character operand, @ s e ! / ( ) = and %, in both rule engines alike. @?d still purges digits here where hashcat purges ? and then duplicates; that one reading cannot match both. The UTF-32 compiler also tested a codepoint after ? as a class letter by truncating it to a char, so U+0164 read as d; only an ASCII letter is tested now. Verified: nine rules covering every such verb on words containing ?, identical output in byte mode and under -8, and on a GTX 1080 the GPU emits exactly the CPU's 14 of 14 in both modes with 9 of 9 rules GPU-eligible.
  *

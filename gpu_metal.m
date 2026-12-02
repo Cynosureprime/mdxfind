@@ -7881,8 +7881,15 @@ uint32_t *gpu_metal_dispatch_md5_rules(int dev_idx,
          * kernel splits its local mask axis among L lanes per word.  Its
          * scratch slots are per lane, so both pools grow to num_words x L --
          * never past the full-batch size they are already allocated for. */
-        uint32_t mask_lanes = gpu_mask_lanes(num_words,
-                                             (uint64_t)mask_size_for_pack,
+        /* Word x rule lanes: L splits the combined (rule, mask) axis, so it
+         * is chosen from the batch's total rules (gpu_rule_count, which
+         * already counts the synthetic no-rule pass: total_rules below)
+         * times its masks.  The rule axis is chunked per dispatch
+         * below for the watchdog; a chunk smaller than L x per-lane work
+         * leaves surplus lanes an empty block, and the kernel returns them. */
+        uint64_t lane_axis = (uint64_t)mask_size_for_pack *
+            (use_rules ? (uint64_t)gpu_rule_count : 1ULL);
+        uint32_t mask_lanes = gpu_mask_lanes(num_words, lane_axis,
                                              GPU_MASK_LANE_TARGET_POOL);
         params->mask_base1           = (uint64_t)mask_lanes;
         if (metal_ensure_buf_scratch_pool(num_words * mask_lanes) < 0) return NULL;
