@@ -1,6 +1,9 @@
-/* $Revision: 1.22 $
+/* $Revision: 1.23 $
  *
  * $Log: ruleproc32.c,v $
+ * Revision 1.23  2026/12/02 04:40:08  dlr
+ * A ? in a character operand that is not followed by a class letter is a literal ?. rule_parse_class_operand (ruleproc.c) and read_class_operand (ruleproc32.c) refused it as an invalid class, so hashcat's @? (purge every ?) was a bad rule line: a hashcat rule file loses @? x25 o0) and every rule like it. Now ? followed by the end of the rule, a space or any character that names no class is a literal ? and the operand ends there; ?? is still the literal escape, ? followed by a class letter is still a class, and the hashcat ~? form still requires a class. This applies to every verb with a character operand, @ s e ! / ( ) = and %, in both rule engines alike. @?d still purges digits here where hashcat purges ? and then duplicates; that one reading cannot match both. The UTF-32 compiler also tested a codepoint after ? as a class letter by truncating it to a char, so U+0164 read as d; only an ASCII letter is tested now. Verified: nine rules covering every such verb on words containing ?, identical output in byte mode and under -8, and on a GTX 1080 the GPU emits exactly the CPU's 14 of 14 in both modes with 9 of 9 rules GPU-eligible.
+ *
  * Revision 1.22  2026/11/27 23:49:54  dlr
  * A run of [ or ] is one operation in the UTF-32 walker: k drops cost one shift and one cluster walk, not k of each. The run is counted, cl_start finds the start of cluster k (or of the last k clusters for ]) in one forward walk, and the word is cut once at that cluster boundary, so the clusters on the kept side are unchanged.
  *
@@ -816,9 +819,16 @@ static int read_class_operand(const uint32_t *line, int linelen, int i,
          * could not mean two different things in the two engines; now it means
          * the same thing, because both consult rule_class_byte() and the one
          * shared membership table in rule_ops.h. */
-        if (i + 1 >= linelen) return -1;
-        {   unsigned char cb = rule_class_byte((char)line[i + 1], 0);
-            if (!cb) return -1;
+        /* A `?` with no class letter after it -- end of rule, a space, any
+         * other character -- is a literal `?`, as ruleproc.c reads it. */
+        {   unsigned char cb = (i + 1 < linelen && line[i + 1] < 128u)
+                ? rule_class_byte((char)line[i + 1], 0) : 0;
+            if (!cb) {
+                if (bufmax < 1) return -1;
+                buf[0] = (uint32_t)'?';
+                *used = 1;
+                return 1;
+            }
             if (clsp) *clsp = cb;
             *used = 2; return 1; }
     }

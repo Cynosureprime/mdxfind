@@ -41,9 +41,12 @@ int HasSSSE3;
 extern unsigned char trhex[];
 extern int b64_encode(char *clrstr, char *b64dst, int inlen);
 
-static char *Version __attribute__((unused)) = "$Header: /Users/dlr/src/mdfind/RCS/ruleproc.c,v 1.51 2026/11/27 23:49:51 dlr Exp dlr $";
+static char *Version __attribute__((unused)) = "$Header: /Users/dlr/src/mdfind/RCS/ruleproc.c,v 1.52 2026/12/02 04:40:04 dlr Exp dlr $";
 /*
  * $Log: ruleproc.c,v $
+ * Revision 1.52  2026/12/02 04:40:04  dlr
+ * A ? in a character operand that is not followed by a class letter is a literal ?. rule_parse_class_operand (ruleproc.c) and read_class_operand (ruleproc32.c) refused it as an invalid class, so hashcat's @? (purge every ?) was a bad rule line: a hashcat rule file loses @? x25 o0) and every rule like it. Now ? followed by the end of the rule, a space or any character that names no class is a literal ? and the operand ends there; ?? is still the literal escape, ? followed by a class letter is still a class, and the hashcat ~? form still requires a class. This applies to every verb with a character operand, @ s e ! / ( ) = and %, in both rule engines alike. @?d still purges digits here where hashcat purges ? and then duplicates; that one reading cannot match both. The UTF-32 compiler also tested a codepoint after ? as a class letter by truncating it to a char, so U+0164 read as d; only an ASCII letter is tested now. Verified: nine rules covering every such verb on words containing ?, identical output in byte mode and under -8, and on a GTX 1080 the GPU emits exactly the CPU's 14 of 14 in both modes with 9 of 9 rules GPU-eligible.
+ *
  * Revision 1.51  2026/11/27 23:49:51  dlr
  * Runs of [ and ] collapse again. The run loops in both walkers compared the next rule byte with the ASCII [ and ], but since 1.25 packrules emits RULE_OP_DROP_FIRST (0xe6) and RULE_OP_DROP_LAST (0xf7), so a compiled run never matched and every [ or ] ran on its own. The loops now accept both forms. Measured with procrule -B 400000 -t 1 on a 16-character word: [[[[ 12.9 ns against D0D0D0D0 27.4 ns for the same result.
  *
@@ -1097,9 +1100,14 @@ static char format_op_for_error(unsigned char b) {
  *         >0  packed class byte, *sp advanced 2
  *         -1  malformed: truncated, or a letter that names no class
  *
- * `??` is John's escape for a literal `?`, which is why `@?` -- purge the
- * literal `?` -- must now be written `@??`.  Under table 1 (~-prefixed) a
- * class is mandatory: hashcat defines no literal form there.
+ * `??` is John's escape for a literal `?`.  A `?` that is NOT followed by a
+ * class letter -- the end of the rule, a space, or any other character -- is
+ * a literal `?`, advancing 1, so hashcat's `@?` (purge `?`) works as hashcat
+ * writes it: `@? x25 o0)` purges `?`, then extracts, then overwrites.  Only
+ * `?` + a class letter is a class, so `@?d` still purges digits here where
+ * hashcat would purge `?` and then duplicate; that one reading cannot match
+ * both.  Under table 1 (~-prefixed) a class is mandatory: hashcat defines no
+ * literal form there.
  */
 static int rule_parse_class_operand(char **sp, int table, char *litp) {
   char *s = *sp;
@@ -1117,9 +1125,10 @@ static int rule_parse_class_operand(char **sp, int table, char *litp) {
   }
   if (!s[0]) return (-1);
   if (s[0] != '?') { *litp = s[0]; *sp = s + 1; return 0; }
-  if (!s[1]) return (-1);
   if (s[1] == '?') { *litp = '?'; *sp = s + 2; return 0; }
-  if (!(cb = rule_class_byte(s[1], 0))) return (-1);
+  if (!s[1] || !(cb = rule_class_byte(s[1], 0))) {
+    *litp = '?'; *sp = s + 1; return 0;     /* no class letter: literal `?` */
+  }
   *sp = s + 2;
   return (int)cb;
 }

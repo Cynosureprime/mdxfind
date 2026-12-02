@@ -4,8 +4,14 @@
  * The hash engine, procjob and everything it calls, is in mdxfind.c; what
  * the two share is declared in mdxint.h.
  *
- * $Revision: 1.31 $
+ * $Revision: 1.33 $
  * $Log: mdxmain.c,v $
+ * Revision 1.33  2026/12/02 04:16:59  dlr
+ * -n/-N with a large rule file no longer exits at the NDRange ceiling. The mask producer sized the OpenCL grid with the job's line count, but a dispatch holds at most GPU_RULES_MAX_WORDS_PER_BATCH words, because the pack site flushes at that count; so 47,600 lines x 49,943 rules with -n ?s -N ?s was FATAL although no dispatch could hold more than 16,384 of the lines. The producer now sizes mask chunks with min(lines, 16384) words and, when even one mask index does not fit, chunks at one index. The pack site caps the words of a -n/-N batch at MDX_NDRANGE_HARD / ((rules + 1) x the job's mask count), so the grid stays under the ceiling for any rule count; this covers a rule file past 131,071 rules, where 16,384 words at one mask index would not fit. OpenCL only: Metal's grid has no mask axis. Verified on a GTX 1080: 150,000 rules, 60,000 words, -n ?s -N ?s, where the previous binary was FATAL at 23,906 lines x 150,000 rules, runs and finds the same planted answers; 20 words x 3 rules x -n ?s -N ?s gives output identical to -G none.
+ *
+ * Revision 1.32  2026/12/02 03:12:56  dlr
+ * Salted GPU rules runs, overlong lines, -z defaults, and decompression failures that skip the file. Salted rules runs now take whole-batch jobs: the dispatch gate no longer tests !Rules, so a salted type in gpu_ops[] gets 32768-line jobs with or without rules, on both backends. On Metal SHA256CRYPT and SHA512CRYPT run on the GPU with rules too; the Metal-only exclusion at the four admission sites is removed. A survey of the 38 salted gpu_ops types with 8 rules (10k words and 5000 salts, crypt types 1.5k words and 26 salts), against the previous binary: identical solves for every type on both backends; M2 Max fast salted types 7 to 12x (SHA384-KPASS HMAC 46.2 to 4.2 s), HMAC-STREEBOG 2.6x, SHA256CRYPT 90 s and SHA512CRYPT 76 s where the CPU path did not finish in 120 s; GTX 1080 unchanged within noise. A line longer than GPU_RULES_MAX_INPUT_LEN is hashed on the CPU by the thread that runs the job, so a whole-batch job put every such line on one thread: 10k words with one line in five of 2000 bytes took e394 from 0.47 s at 512-line jobs to 3.10 s at whole-batch, no rules, and the same held with rules. The gate now closes a job once it holds 64 such lines, scanning Readindex lengths; the same list runs in 0.30 s, with rules 2.55 s against 2.99 s, and lists without such lines keep whole batches. -z with minimum flags emitted nothing, or a line with an empty key or pepper, for 116 types and the pepper types. The 13 f,s HMAC types had an empty default salt and now have Salt; the 9 KSALT HMAC types (f,u) had no default user and now have administrator; 78 more f,s types get Salt, 15 more f,u types get administrator, MD5DSALT gets abc since it pairs 3-byte salts, HMAC-SHA256-SHA1SALTPASS gets Salt:Pepper since its salt has two fields, WPA-PMK gets a type 01 setting as WPA-PMKID has, and a type that takes a pepper gets Pepper when no -j or -P pepper is given. Each type still reads its key only from the channel the type table names. Verified on fpga and dev3: the HMAC lines and 79 of the 95 other new lines, fed back through -F, crack on the GPU and with -G none, and the hashlib-computable HMAC lines match python hmac (24 of 24). The other 16, the pepper types, SHA1WRLUCTRUNCSALT, SHA1SHA256TRUNCMD5SALT, SHA1SALTSHA256TRUNC, SHA1SALTSHA256TRUNCMD5 and MD5DSALT, print a line identical to the previous binary given the same -s and -j, and that line does not load back through -F in either binary; not addressed here. By design and unchanged: MD5UC, SHA1UC, MD5RAWUC, SHA256UC and MD5UCMD5 emit from -i 2; MD5CAP emits from the first round that capitalizes; SHA1UTF7 only where UTF-7 differs from the bytes; MD5SPECAM takes its structure from the candidate; WPA-PMK needs a 64-hex PMK as the candidate; PARALLEL is a measurement type. Decompression failures skip the file instead of exiting: an unsupported or damaged 7z header or directory skips the whole file, a decode failure or input that ends inside a 7z, .lzma, deflate-in-zip or gzip stream skips the rest of it, and a non-gzip format on a pipe, on stdin or as a hash file is skipped; each prints WARNING with the reason and the run continues with the next file, exit 0. Lines decoded before the failure have been hashed and a partial last line is dropped. A 7z size or CRC mismatch is found after the data has been hashed and is a WARNING. A read error is still FATAL. A truncated gzip stream was read as a clean end of file with no message; gzerror now reports it and the rest is skipped with a WARNING. sevenz_open returns the reason instead of exiting, through a jmp_buf in the parse cursor, since the reader and the line counter parse on different threads. Verified on macOS and Linux with truncated 7z, gz, .lzma and zip files, a 7z with a flipped byte, an encoded-header 7z, an xz hash file and gzip on stdin: each warns and skips, the next file's word is found, exit 0, and intact archives are unchanged.
+ *
  * Revision 1.31  2026/12/01 19:10:46  dlr
  * Whole-batch jobs for every salted op in gpu_ops[], on both backends: gpu_salted_wholebatch_op() replaces md5salt_template_op(). A survey of all 38 salted gpu_ops types (5000 salts and 100k words; crypt types 200 or 26 salts), same binary with and without whole-batch jobs, found the same solves both ways and the 512-line floor costing every type it reached. Metal M2 Max GPU busy: fast salted 9 to 11x (SHA512SALTPASS 42.2 to 4.1 s, HMAC-SHA512-KPASS 189 to 16 s), HMAC-STREEBOG 5 to 6x, MD5CRYPT 17.9 to 3.1 s wall. OpenCL GTX 1080: busy unchanged since the grid spans the salts, but wall time falls (SHA256SALTPASS 17.3 to 0.60 s, DESCRYPT 11.0 to 0.05 s, PHPBB3 12.2 to 0.39 s, BCRYPT 83 to 64 s). Types whose rate already gave large jobs (KSALT HMACs) unchanged; SHA256CRYPT and SHA512CRYPT run on the CPU under Metal. Ops reached only through the generic hx walker are not included: none was measured. Validated with the candidate binaries on fpga and dev3: every genuine target found for all 38 types, batch counts equal to the survey whole-batch column, GPU equals -G none for e31 e350 e347 e367 and a mixed run.
  *
@@ -101,6 +107,7 @@
  *
  */
 #define MDX_NO_MD6 1    /* see mdxint.h: only mdxfind.c may include md6.h */
+#include <setjmp.h>
 #include "mdxint.h"
 #include "codegen/hx_spec_entry.h"
 #include "codegen/hx_plan.h"   /* the generic hx walker */
@@ -216,13 +223,14 @@ int linecmp(const void *a, const void *b) {
  * at most 64 MB for LZMA2:26, not the 7.6 GB a whole-block extract would
  * hold.  The archive's directory is at the END of the file, and it is the only
  * place the dictionary size, the decoded size and the CRC are written, so a
- * 7z must be a regular file: a 7z on a pipe is FATAL rather than being read
+ * 7z must be a regular file: a 7z on a pipe is skipped rather than being read
  * as plain text.  Anything else -- several files or blocks, a filter such as
  * BCJ or Delta, another method, encryption, a compressed (encoded) header --
- * is FATAL and names what it found.  The decoded size and the CRC32 are
- * checked when the LZMA2 end marker is reached, and a decode error, a read
- * error or input that ends first is FATAL: none of them may look like a
- * clean end of the wordlist. */
+ * skips the file with a WARNING naming what it found.  The decoded size and
+ * the CRC32 are checked when the LZMA2 end marker is reached; a decode error
+ * or input that ends first skips the rest of the file, with a WARNING, so
+ * none of them looks like a clean end of the wordlist.  A read error is
+ * still FATAL. */
 static const unsigned char SevenzMagic[6] = { '7', 'z', 0xBC, 0xAF, 0x27, 0x1C };
 
 /* bzip2: "BZh1".."BZh9" followed by the block magic (pi) or, for an empty
@@ -290,18 +298,16 @@ struct sevenz_info {
   unsigned char prop;    /* LZMA2 dictionary-size property byte */
 };
 
-struct sevenz_cur { const unsigned char *p, *end; const char *fn; };
-
-static void sevenz_fatal(const char *fn, int line, const char *why)
-{
-  fprintf(stderr, "FATAL: %s:%d 7z input %s: %s\n", __FILE__, line, fn, why);
-  exit(1);
-}
-#define SZ_FATAL(fn, why) sevenz_fatal((fn), __LINE__, (why))
+/* A parse failure longjmps back to sevenz_open, which returns -1 with the
+ * reason in *why.  The jmp_buf is in the cursor, so the reader and the line
+ * counter, which parse the same archive on different threads, cannot share
+ * one. */
+struct sevenz_cur { const unsigned char *p, *end; const char *fn; const char **why; jmp_buf jb; };
+#define SZ_FAIL(c, w) do { *(c)->why = (w); longjmp((c)->jb, 1); } while (0)
 
 static unsigned sevenz_byte(struct sevenz_cur *c)
 {
-  if (c->p >= c->end) SZ_FATAL(c->fn, "header ends early (truncated or corrupt)");
+  if (c->p >= c->end) SZ_FAIL(c, "header ends early (truncated or corrupt)");
   return *c->p++;
 }
 
@@ -326,7 +332,7 @@ static uint64_t sevenz_num(struct sevenz_cur *c)
 static void sevenz_digests(struct sevenz_cur *c, uint64_t n, uint32_t *crc, int *has)
 {
   unsigned all = sevenz_byte(c), defined;
-  if (n > 1) SZ_FATAL(c->fn, "more than one stream carries a CRC");
+  if (n > 1) SZ_FAIL(c, "more than one stream carries a CRC");
   if (n == 0) return;
   defined = all ? 1 : (sevenz_byte(c) & 0x80);
   if (defined) {
@@ -354,11 +360,13 @@ static int sevenz_readat(int fd, void *buf, size_t n, uint64_t off)
 }
 
 /* Read and check the start header and the directory of the 7z archive open on
- * fd, fill zi, and leave fd at the start of the LZMA2 stream.  Every way the
- * archive can fall outside the supported form is FATAL. */
-static void sevenz_open(int fd, const char *fn, struct sevenz_info *zi)
+ * fd, fill zi, and leave fd at the start of the LZMA2 stream.  Returns 0, or
+ * -1 with the reason in *why for every way the archive can fall outside the
+ * supported form; the caller skips the file. */
+static int sevenz_open(int fd, const char *fn, struct sevenz_info *zi, const char **why)
 {
-  unsigned char sh[32], *hdr;
+  unsigned char sh[32];
+  unsigned char *volatile hdr = NULL;
   uint64_t next_off = 0, next_size = 0, fsize, packpos, n;
   uint32_t want_crc;
   unsigned b, flags;
@@ -368,68 +376,70 @@ static void sevenz_open(int fd, const char *fn, struct sevenz_info *zi)
   uint32_t folder_crc = 0;
 
   memset(zi, 0, sizeof(*zi));
-  if (fstat(fd, &st) != 0) SZ_FATAL(fn, "fstat failed");
+  c.fn = fn; c.why = why;
+  if (setjmp(c.jb)) { free(hdr); return -1; }
+  if (fstat(fd, &st) != 0) SZ_FAIL(&c, "fstat failed");
   fsize = (uint64_t)st.st_size;
-  if (sevenz_readat(fd, sh, 32, 0) != 0) SZ_FATAL(fn, "cannot read the 32-byte start header");
-  if (memcmp(sh, SevenzMagic, 6) != 0) SZ_FATAL(fn, "not a 7z archive");
-  if (sh[6] != 0) SZ_FATAL(fn, "unsupported 7z format major version");
+  if (sevenz_readat(fd, sh, 32, 0) != 0) SZ_FAIL(&c, "cannot read the 32-byte start header");
+  if (memcmp(sh, SevenzMagic, 6) != 0) SZ_FAIL(&c, "not a 7z archive");
+  if (sh[6] != 0) SZ_FAIL(&c, "unsupported 7z format major version");
   want_crc = sh[8] | (sh[9] << 8) | (sh[10] << 16) | ((uint32_t)sh[11] << 24);
-  if (lzma_crc32(sh + 12, 20, 0) != want_crc) SZ_FATAL(fn, "start header CRC mismatch");
+  if (lzma_crc32(sh + 12, 20, 0) != want_crc) SZ_FAIL(&c, "start header CRC mismatch");
   for (i = 7; i >= 0; i--) {
     next_off  = (next_off  << 8) | sh[12 + i];
     next_size = (next_size << 8) | sh[20 + i];
   }
   want_crc = sh[28] | (sh[29] << 8) | (sh[30] << 16) | ((uint32_t)sh[31] << 24);
-  if (next_size == 0) SZ_FATAL(fn, "archive has no directory (empty archive)");
-  if (next_size > (1u << 20)) SZ_FATAL(fn, "directory larger than 1 MB; not a single-file archive");
+  if (next_size == 0) SZ_FAIL(&c, "archive has no directory (empty archive)");
+  if (next_size > (1u << 20)) SZ_FAIL(&c, "directory larger than 1 MB; not a single-file archive");
   if (next_off > fsize || next_size > fsize - 32 - next_off)
-    SZ_FATAL(fn, "directory lies past the end of the file (truncated)");
+    SZ_FAIL(&c, "directory lies past the end of the file (truncated)");
   hdr = malloc(next_size);
-  if (!hdr) SZ_FATAL(fn, "malloc failed for the directory");
+  if (!hdr) SZ_FAIL(&c, "malloc failed for the directory");
   if (sevenz_readat(fd, hdr, next_size, 32 + next_off) != 0)
-    SZ_FATAL(fn, "cannot read the directory");
-  if (lzma_crc32(hdr, next_size, 0) != want_crc) SZ_FATAL(fn, "directory CRC mismatch");
+    SZ_FAIL(&c, "cannot read the directory");
+  if (lzma_crc32(hdr, next_size, 0) != want_crc) SZ_FAIL(&c, "directory CRC mismatch");
 
-  c.p = hdr; c.end = hdr + next_size; c.fn = fn;
+  c.p = hdr; c.end = hdr + next_size;
   b = sevenz_byte(&c);
-  if (b == 0x17) SZ_FATAL(fn, "directory is compressed (encoded header); recompress with 7z -mhc=off or extract with 7zz x -so");
-  if (b != 0x01) SZ_FATAL(fn, "directory does not start with a header record");
+  if (b == 0x17) SZ_FAIL(&c, "directory is compressed (encoded header); recompress with 7z -mhc=off or extract with 7zz x -so");
+  if (b != 0x01) SZ_FAIL(&c, "directory does not start with a header record");
   b = sevenz_byte(&c);
-  if (b == 0x02) SZ_FATAL(fn, "archive properties record is not supported");
-  if (b == 0x03) SZ_FATAL(fn, "additional streams record is not supported");
-  if (b != 0x04) SZ_FATAL(fn, "archive holds no compressed data");
+  if (b == 0x02) SZ_FAIL(&c, "archive properties record is not supported");
+  if (b == 0x03) SZ_FAIL(&c, "additional streams record is not supported");
+  if (b != 0x04) SZ_FAIL(&c, "archive holds no compressed data");
 
   /* PackInfo: exactly one packed stream. */
-  if (sevenz_byte(&c) != 0x06) SZ_FATAL(fn, "packed-stream record missing");
+  if (sevenz_byte(&c) != 0x06) SZ_FAIL(&c, "packed-stream record missing");
   packpos = sevenz_num(&c);
-  if (sevenz_num(&c) != 1) SZ_FATAL(fn, "more than one packed stream; only a single LZMA2 block is supported");
+  if (sevenz_num(&c) != 1) SZ_FAIL(&c, "more than one packed stream; only a single LZMA2 block is supported");
   while ((b = sevenz_byte(&c)) != 0x00) {
     if (b == 0x09) zi->pack_size = sevenz_num(&c);
     else if (b == 0x0A) { uint32_t x; int h = 0; sevenz_digests(&c, 1, &x, &h); }
-    else SZ_FATAL(fn, "unexpected record in packed-stream info");
+    else SZ_FAIL(&c, "unexpected record in packed-stream info");
   }
 
   /* UnPackInfo: one folder of one coder, LZMA2 (method id 0x21). */
-  if (sevenz_byte(&c) != 0x07) SZ_FATAL(fn, "folder record missing");
-  if (sevenz_byte(&c) != 0x0B) SZ_FATAL(fn, "folder list missing");
-  if (sevenz_num(&c) != 1) SZ_FATAL(fn, "more than one block; only a single LZMA2 block is supported");
-  if (sevenz_byte(&c) != 0) SZ_FATAL(fn, "external folder data is not supported");
+  if (sevenz_byte(&c) != 0x07) SZ_FAIL(&c, "folder record missing");
+  if (sevenz_byte(&c) != 0x0B) SZ_FAIL(&c, "folder list missing");
+  if (sevenz_num(&c) != 1) SZ_FAIL(&c, "more than one block; only a single LZMA2 block is supported");
+  if (sevenz_byte(&c) != 0) SZ_FAIL(&c, "external folder data is not supported");
   n = sevenz_num(&c);
-  if (n != 1) SZ_FATAL(fn, "block uses more than one coder (a filter such as BCJ or Delta, or AES encryption); only plain LZMA2 is supported");
+  if (n != 1) SZ_FAIL(&c, "block uses more than one coder (a filter such as BCJ or Delta, or AES encryption); only plain LZMA2 is supported");
   flags = sevenz_byte(&c);
-  if (flags & 0x10) SZ_FATAL(fn, "block uses a multi-stream coder (BCJ2); only plain LZMA2 is supported");
-  if (flags & 0x80) SZ_FATAL(fn, "block uses alternative coder methods; not supported");
+  if (flags & 0x10) SZ_FAIL(&c, "block uses a multi-stream coder (BCJ2); only plain LZMA2 is supported");
+  if (flags & 0x80) SZ_FAIL(&c, "block uses alternative coder methods; not supported");
   if ((flags & 0x0F) != 1 || sevenz_byte(&c) != 0x21) {
-    SZ_FATAL(fn, "compression method is not LZMA2 (LZMA, PPMd, BZip2, Deflate and AES are not supported)");
+    SZ_FAIL(&c, "compression method is not LZMA2 (LZMA, PPMd, BZip2, Deflate and AES are not supported)");
   }
-  if (!(flags & 0x20) || sevenz_num(&c) != 1) SZ_FATAL(fn, "LZMA2 coder has no dictionary property");
+  if (!(flags & 0x20) || sevenz_num(&c) != 1) SZ_FAIL(&c, "LZMA2 coder has no dictionary property");
   zi->prop = sevenz_byte(&c);
-  if (zi->prop > 40) SZ_FATAL(fn, "invalid LZMA2 dictionary property");
-  if (sevenz_byte(&c) != 0x0C) SZ_FATAL(fn, "decoded-size record missing");
+  if (zi->prop > 40) SZ_FAIL(&c, "invalid LZMA2 dictionary property");
+  if (sevenz_byte(&c) != 0x0C) SZ_FAIL(&c, "decoded-size record missing");
   zi->unpack_size = sevenz_num(&c);
   while ((b = sevenz_byte(&c)) != 0x00) {
     if (b == 0x0A) sevenz_digests(&c, 1, &folder_crc, &folder_has);
-    else SZ_FATAL(fn, "unexpected record in folder info");
+    else SZ_FAIL(&c, "unexpected record in folder info");
   }
   if (folder_has) { zi->crc = folder_crc; zi->has_crc = 1; }
 
@@ -440,21 +450,23 @@ static void sevenz_open(int fd, const char *fn, struct sevenz_info *zi)
     while ((b = sevenz_byte(&c)) != 0x00) {
       if (b == 0x0D) {
         nfiles = sevenz_num(&c);
-        if (nfiles != 1) SZ_FATAL(fn, "block holds more than one file; only a single-file archive is supported");
+        if (nfiles != 1) SZ_FAIL(&c, "block holds more than one file; only a single-file archive is supported");
       } else if (b == 0x0A) {
         sevenz_digests(&c, folder_has ? 0 : nfiles, &zi->crc, &zi->has_crc);
-      } else SZ_FATAL(fn, "unexpected record in file-stream info");
+      } else SZ_FAIL(&c, "unexpected record in file-stream info");
     }
     b = sevenz_byte(&c);
   }
-  if (b != 0x00) SZ_FATAL(fn, "unexpected record after stream info");
+  if (b != 0x00) SZ_FAIL(&c, "unexpected record after stream info");
   free(hdr);
+  hdr = NULL;
 
   zi->data_off = 32 + packpos;
   if (zi->pack_size == 0 || zi->data_off > 32 + next_off ||
       zi->pack_size > 32 + next_off - zi->data_off)
-    SZ_FATAL(fn, "packed stream size does not fit the archive");
-  if (lseek(fd, (off_t)zi->data_off, SEEK_SET) < 0) SZ_FATAL(fn, "lseek to the packed stream failed");
+    SZ_FAIL(&c, "packed stream size does not fit the archive");
+  if (lseek(fd, (off_t)zi->data_off, SEEK_SET) < 0) SZ_FAIL(&c, "lseek to the packed stream failed");
+  return 0;
 }
 
 /* Start a raw LZMA2 decoder for zi on strm. */
@@ -494,7 +506,7 @@ static uint32_t sevenz_dict_size(unsigned char prop)
  * When a non-gzip compressed format is detected, subsequent reads
  * use the appropriate library decoder instead of gzread(). */
 
-enum compress_type { CMP_GZ = 0, CMP_XZ, CMP_BZ2, CMP_ZIP, CMP_ZSTD, CMP_7Z, CMP_LZMA };
+enum compress_type { CMP_GZ = 0, CMP_XZ, CMP_BZ2, CMP_ZIP, CMP_ZSTD, CMP_7Z, CMP_LZMA, CMP_FAILED };
 
 static struct {
     enum compress_type type;
@@ -525,14 +537,27 @@ static struct {
     uint64_t sz_out;       /* bytes decoded so far */
     uint32_t sz_crc;       /* running CRC32 of the decoded bytes */
     int lz_inend;          /* .lzma: no more input in the file */
+    int failed;            /* decompression failed: the file reads as ended */
 } Creader;
+
+/* Decompression failed: warn, and read the file as ended so the run goes on
+ * to the next one.  Lines decoded before the failure have been hashed; the
+ * reader drops a partial last line (rb_reader). */
+static void creader_skip(int line, const char *why)
+{
+    fprintf(stderr, "WARNING: %s:%d skipping %s: %s\n", __FILE__, line,
+            Creader.filename[0] ? Creader.filename : "(stdin or hash file)", why);
+    Creader.failed = 1;
+    Creader.eof = 1;
+}
 
 /* Read from the active decoder. Returns bytes read, 0 on EOF. */
 static size_t creader_read(void *buf, size_t len) {
+    if (Creader.failed) return 0;
     if (Creader.type == CMP_LZMA) {
         /* .lzma: the stream's own end -- its end marker, or the decoded size
          * in the header -- is the only clean end.  A decode error, or a file
-         * that ends first, is FATAL. */
+         * that ends first, skips the rest of the file with a WARNING. */
         Creader.xz.next_out = (uint8_t *)buf;
         Creader.xz.avail_out = len;
         while (Creader.xz.avail_out > 0 && !Creader.eof) {
@@ -549,11 +574,10 @@ static size_t creader_read(void *buf, size_t len) {
             lzma_ret r = lzma_code(&Creader.xz, Creader.lz_inend ? LZMA_FINISH : LZMA_RUN);
             if (r == LZMA_STREAM_END) Creader.eof = 1;
             else if (r != LZMA_OK) {
-                fprintf(stderr, "FATAL: %s:%d LZMA decode failed (ret=%d) on .lzma input %s: %s\n",
-                        __FILE__, __LINE__, (int)r, Creader.filename,
-                        r == LZMA_BUF_ERROR ? "the file ends before the stream does (truncated)"
-                                            : "corrupt data");
-                exit(1);
+                creader_skip(__LINE__, r == LZMA_BUF_ERROR
+                             ? "LZMA: the file ends before the stream does (truncated)"
+                             : "LZMA: corrupt data");
+                return len - Creader.xz.avail_out;
             }
         }
         return len - Creader.xz.avail_out;
@@ -565,11 +589,21 @@ static size_t creader_read(void *buf, size_t len) {
             if (Creader.xz.avail_in == 0) {
                 size_t want = sizeof(Creader.xz_inbuf);
                 ssize_t n;
-                if (Creader.sz_left == 0)
-                    SZ_FATAL(Creader.filename, "packed stream ended before the LZMA2 end marker (truncated or corrupt)");
+                if (Creader.sz_left == 0) {
+                    creader_skip(__LINE__, "7z: packed stream ended before the LZMA2 end marker (truncated or corrupt)");
+                    return len - Creader.xz.avail_out;
+                }
                 if (want > Creader.sz_left) want = Creader.sz_left;
                 n = read(Creader.fd, Creader.xz_inbuf, want);
-                if (n <= 0) SZ_FATAL(Creader.filename, "read error or file ended inside the packed stream");
+                if (n < 0) {
+                    fprintf(stderr, "FATAL: %s:%d read error on 7z input %s: %s\n",
+                            __FILE__, __LINE__, Creader.filename, strerror(errno));
+                    exit(1);
+                }
+                if (n == 0) {
+                    creader_skip(__LINE__, "7z: the file ends inside the packed stream (truncated)");
+                    return len - Creader.xz.avail_out;
+                }
                 Creader.sz_left -= n;
                 Creader.xz.next_in = Creader.xz_inbuf;
                 Creader.xz.avail_in = n;
@@ -577,29 +611,25 @@ static size_t creader_read(void *buf, size_t len) {
             lzma_ret r = lzma_code(&Creader.xz, LZMA_RUN);
             if (r == LZMA_STREAM_END) Creader.eof = 1;
             else if (r != LZMA_OK) {
-                fprintf(stderr, "FATAL: %s:%d LZMA2 decode failed (ret=%d) on 7z input %s after %llu bytes\n",
-                        __FILE__, __LINE__, (int)r, Creader.filename,
-                        (unsigned long long)(Creader.sz_out + (len - Creader.xz.avail_out)));
-                exit(1);
+                creader_skip(__LINE__, "7z: LZMA2 decode failed (corrupt data)");
+                return len - Creader.xz.avail_out;
             }
         }
         got = len - Creader.xz.avail_out;
         Creader.sz_crc = lzma_crc32((const uint8_t *)buf, got, Creader.sz_crc);
         Creader.sz_out += got;
         if (Creader.eof) {
-            if (Creader.sz_out != Creader.sz.unpack_size) {
-                fprintf(stderr, "FATAL: %s:%d 7z input %s decoded to %llu bytes, directory says %llu\n",
+            /* Checked at the end, so the lines are already hashed: the
+             * warning says the file's contents were not what it claims. */
+            if (Creader.sz_out != Creader.sz.unpack_size)
+                fprintf(stderr, "WARNING: %s:%d 7z input %s decoded to %llu bytes, directory says %llu\n",
                         __FILE__, __LINE__, Creader.filename,
                         (unsigned long long)Creader.sz_out,
                         (unsigned long long)Creader.sz.unpack_size);
-                exit(1);
-            }
-            if (Creader.sz.has_crc && Creader.sz_crc != Creader.sz.crc) {
-                fprintf(stderr, "FATAL: %s:%d 7z input %s CRC mismatch: decoded %08x, directory says %08x\n",
+            else if (Creader.sz.has_crc && Creader.sz_crc != Creader.sz.crc)
+                fprintf(stderr, "WARNING: %s:%d 7z input %s CRC mismatch: decoded %08x, directory says %08x\n",
                         __FILE__, __LINE__, Creader.filename,
                         (unsigned)Creader.sz_crc, (unsigned)Creader.sz.crc);
-                exit(1);
-            }
         }
         return got;
     } else if (Creader.type == CMP_XZ) {
@@ -672,18 +702,14 @@ static size_t creader_read(void *buf, size_t len) {
                     Creader.zip.avail_in = (unsigned)zip_got;
                 }
                 if (Creader.zip.avail_in == 0) {
-                    fprintf(stderr, "FATAL: %s:%d zip input %s ended before its deflate stream did (%llu compressed bytes unread)\n",
-                            __FILE__, __LINE__, Creader.filename,
-                            (unsigned long long)Creader.zip_remaining);
-                    exit(1);
+                    creader_skip(__LINE__, "zip: the file ends before its deflate stream does (truncated)");
+                    break;
                 }
                 int r = inflate(&Creader.zip, Z_NO_FLUSH);
                 if (r == Z_STREAM_END) { Creader.zip_ended = Creader.eof = 1; break; }
                 if (r != Z_OK) {
-                    fprintf(stderr, "FATAL: %s:%d inflate failed on zip input %s (ret=%d%s%s)\n",
-                            __FILE__, __LINE__, Creader.filename, r,
-                            Creader.zip.msg ? ": " : "", Creader.zip.msg ? Creader.zip.msg : "");
-                    exit(1);
+                    creader_skip(__LINE__, "zip: inflate failed (corrupt data)");
+                    break;
                 }
             }
             return len - Creader.zip.avail_out;
@@ -823,18 +849,23 @@ static int creader_detect(char *buf, size_t buflen) {
      * at the end of the file -- which a pipe cannot do.  Input that starts
      * with another format's signature would otherwise be read as plain text
      * and its compressed bytes hashed as candidates: a run that completes,
-     * exits 0 and finds nothing.  So it is FATAL.  The bzip2 test requires
+     * exits 0 and finds nothing.  So it is skipped with a WARNING.  The bzip2 test requires
      * the block or end-of-stream magic after "BZh1".."BZh9", since a plain
      * wordlist can begin with the letters BZh; the other signatures hold a
      * NUL or bytes no text line starts with. */
     if (!Creader.filename[0]) {
         const char *how = NULL, *fmt = compressed_signature(b, buflen, &how);
         if (fmt) {
-            fprintf(stderr, "FATAL: %s:%d %s-compressed input on a pipe, on stdin, or as a hash "
-                    "file (-f, -F, -J). Only gzip is decompressed there. Name a compressed "
-                    "wordlist on the command line, or decompress it first: %s | mdxfind ...\n",
+            fprintf(stderr, "WARNING: %s:%d skipping %s-compressed input on a pipe, on stdin, or "
+                    "as a hash file (-f, -F, -J). Only gzip is decompressed there. Name a "
+                    "compressed wordlist on the command line, or decompress it first: %s | mdxfind ...\n",
                     __FILE__, __LINE__, fmt, how);
-            exit(1);
+            /* Return 0: the caller still owns the gzFile and closes it.
+             * Returning 1 here closed it in rb_read, and the hash-file
+             * loader's own gzclose then freed it twice. */
+            Creader.type = CMP_FAILED;
+            Creader.failed = Creader.eof = 1;
+            return 0;
         }
         return 0;
     }
@@ -847,7 +878,18 @@ static int creader_detect(char *buf, size_t buflen) {
                     __FILE__, __LINE__, Creader.filename, strerror(errno));
             exit(1);
         }
-        sevenz_open(Creader.fd, Creader.filename, &Creader.sz);
+        {
+            const char *why = NULL;
+            if (sevenz_open(Creader.fd, Creader.filename, &Creader.sz, &why) != 0) {
+                char msg[256];
+                snprintf(msg, sizeof(msg), "7z: %s", why);
+                close(Creader.fd);
+                Creader.fd = 0;
+                Creader.type = CMP_FAILED;
+                creader_skip(__LINE__, msg);
+                return 1;
+            }
+        }
         sevenz_decoder(&Creader.xz, &Creader.sz, Creader.filename);
         Creader.xz.avail_in = 0;
         Creader.sz_left = Creader.sz.pack_size;
@@ -1115,8 +1157,28 @@ static int rb_read(gzFile fi, char *dst, unsigned int len) {
   n = gzread(fi, dst, len);
   if (n < 0) {
     int err;
-    fprintf(stderr, "FATAL %s:%d: gzread: %s\n", __FILE__, __LINE__, gzerror(fi, &err));
-    exit(1);
+    const char *msg = gzerror(fi, &err);
+    if (err == Z_ERRNO) {
+      fprintf(stderr, "FATAL %s:%d: gzread: %s\n", __FILE__, __LINE__, strerror(errno));
+      exit(1);
+    }
+    /* Corrupt or truncated gzip data: skip the rest of the file. */
+    Creader.detected = 1;
+    Creader.type = CMP_FAILED;
+    creader_skip(__LINE__, msg);
+    return 0;
+  }
+  /* A gzip stream cut short reads as a clean end of file; zlib reports it
+   * only through gzerror, as Z_BUF_ERROR, once the input is exhausted. */
+  if (n < (int)len && gzeof(fi)) {
+    int err;
+    const char *msg = gzerror(fi, &err);
+    if (err == Z_BUF_ERROR) {
+      Creader.detected = 1;
+      Creader.type = CMP_FAILED;
+      creader_skip(__LINE__, msg);
+      return n;
+    }
   }
   /* First read: check for non-gzip compressed formats.  If one is found the
    * raw bytes gzread returned are discarded and the library decoder re-reads
@@ -1128,6 +1190,7 @@ static int rb_read(gzFile fi, char *dst, unsigned int len) {
       Creader.gz_closed = 1;
       return -1;
     }
+    if (Creader.failed) return 0;
   }
   return n;
 }
@@ -1161,6 +1224,10 @@ MDXALIGN static void rb_reader(void *dummy) {
       atomic_fetch_add_explicit(&CurfileBytesRead, (unsigned long long)n,
                                 memory_order_relaxed);
     total = carry + (unsigned int)n;
+    /* After a decompression failure the bytes past the last newline are a
+     * line cut short by the failure, not the file's last line. */
+    if (Creader.failed)
+      while (total > 0 && buf[total - 1] != '\n') total--;
     /* The index cap applies at end of file too: a carried tail can hold more
      * lines than one index, so the buffer is the last only when all that
      * remains fits.  Otherwise the rest is carried and read again, at EOF, as
@@ -2801,10 +2868,7 @@ static const int gpu_ops[] = {
      * the need_gpu activation set so Metal init runs when -m e812 is in
      * Dohash. Mirrors B6.9/B6.10 SHA512 sibling admission. */
     JOB_SHA384SALTPASS,
-#if !(defined(__APPLE__) && defined(METAL_GPU))
-    /* CPU-only on Metal: 0.20x / 0.17x the M2 Max CPU (2026-11-13). */
     JOB_SHA512CRYPT, JOB_SHA256CRYPT,
-#endif
     JOB_SHA512CRYPTMD5,
     JOB_MD5RAW, JOB_SHA1RAW, JOB_SHA384RAW, JOB_SHA512RAW,
     JOB_SQL5, JOB_MYSQL3, JOB_DESCRYPT,
@@ -4358,8 +4422,8 @@ static unsigned long long linecount_file(const char *filename, int *complete) {
 #endif
 
     if (hdrlen >= 6 && memcmp(hdrbuf, SevenzMagic, 6) == 0) {
-        /* 7z.  The reader checks the size and CRC and is FATAL on any
-         * error; here an error or a short decode only leaves the count
+        /* 7z.  The reader checks the size and CRC and skips the file on a
+         * failure; here an error or a short decode only leaves the count
          * incomplete, so it is not cached. */
         struct sevenz_info zi;
         lzma_stream xz;
@@ -4368,7 +4432,10 @@ static unsigned long long linecount_file(const char *filename, int *complete) {
         fd = open(filename, O_RDONLY | O_BINARY);
         if (fd < 0) goto linecount_done;
         LC_FADVISE(fd);
-        sevenz_open(fd, filename, &zi);
+        {
+            const char *why = NULL;
+            if (sevenz_open(fd, filename, &zi, &why) != 0) { close(fd); goto linecount_done; }
+        }
         sevenz_decoder(&xz, &zi, filename);
         left = zi.pack_size;
         while (!ended) {
@@ -6028,16 +6095,17 @@ static void load_hash_file(gzFile gi, const char *filename, Pvoid_t *pDoload,
    * the first gzgets line carries them whole; the buffer is zeroed first so
    * a short first line cannot be completed by stale bytes. */
   memset(line, 0, 16);
+  int hf_skip = 0;
   if (gzgets(gi, line, MAXLINE)) {
     const char *how = NULL, *fmt = compressed_signature((unsigned char *)line, 16, &how);
     if (fmt) {
-      fprintf(stderr, "FATAL: %s:%d hash file %s is %s-compressed. Only gzip hash files "
-              "are decompressed; decompress it first: %s | mdxfind ...\n",
+      fprintf(stderr, "WARNING: %s:%d skipping hash file %s: it is %s-compressed. Only gzip "
+              "hash files are decompressed; decompress it first: %s | mdxfind ...\n",
               __FILE__, __LINE__, filename, fmt, how);
-      exit(1);
+      hf_skip = 1;
     }
   } else line[0] = 0;
-  for (int first = 1; first || gzgets(gi, line, MAXLINE); first = 0) {
+  for (int first = 1; !hf_skip && (first || gzgets(gi, line, MAXLINE)); first = 0) {
     if (first && !line[0] && gzeof(gi)) break;
     cur = strchr(line, 13);
     if (cur) *cur = 0;
@@ -13905,6 +13973,21 @@ Keys_deferred_next:
     exit(0);
   }
 
+  /* -z with no -j or -P: a selected type that takes a pepper gets the default
+   * "Pepper", as salted and user types get theirs, so it emits a line that
+   * names a pepper rather than one with an empty pepper field. */
+  if (Printall && !PepperArray && !PepperJ) {
+    Word_t pi = 0;
+    int prc;
+    J1F(prc, Dohash, pi);
+    while (prc) {
+      if (TYPEOPTS(pi) & TYPEOPT_NEEDPEPPER) {
+        JSLI(PV, PepperArray, (unsigned char *)"Pepper");
+        break;
+      }
+      J1N(prc, Dohash, pi);
+    }
+  }
   Numpeppers = 0;
   combo_pepper = pepper_encode(PepperArray, (int *)&Numpeppers);
   if (combo_pepper) {
@@ -19688,7 +19771,7 @@ usage:
 	    J1N(RC, Dohash, NextX); 
 	    continue; 
 	  }
-	  if (LINEHINTS(x).gpu && !NoMetal && !Rules) {
+	  if (LINEHINTS(x).gpu && !NoMetal) {
 	    /* Phase 2f experiment 2026-05-18: cap numline at 32K for GPU+salted
 	     * to preserve in-order jobg slot packing. Was ULLONG_MAX (one big
 	     * job per chunk → procjob #2 picks up the NEXT chunk concurrently,
@@ -19698,6 +19781,24 @@ usage:
 	     * (baseline ~2400s). */
 	    LINEHINTS(x).lineswanted = 32768;
 	    numline = 32768;
+#ifdef GPU_ENABLED
+	    /* A line over GPU_RULES_MAX_INPUT_LEN is hashed on the CPU by the
+	     * thread that runs the job, so a whole-batch job puts every such line
+	     * on ONE thread.  Close the job once it holds 64 of them, so they
+	     * spread across the threads again; lists without them still get
+	     * whole batches.  fpga, 10k words with 1 line in 5 of 2000 bytes,
+	     * e394: 0.47 s at 512-line jobs (v1.694), 3.10 s at whole-batch
+	     * (v1.695), 0.83 s closing at 512 long lines -- 4 jobs, so with 8
+	     * rules still 2x the 512-line jobs; hence 64. */
+	    {
+	      unsigned long long n, lim = numline, nlong = 0;
+	      if (curline + lim > Linecount) lim = Linecount - curline;
+	      for (n = 0; n < lim; n++)
+	        if (readindex[curline + n].len > GPU_RULES_MAX_INPUT_LEN &&
+	            ++nlong == 64) { n++; break; }
+	      if (n) numline = n;
+	    }
+#endif
 	  } else {
 	    LINEHINTS(x).lineswanted = LINEHINTS(x).rate;
 	    if (maxt > 1)
@@ -19890,24 +19991,23 @@ usage:
              * closes the 32-bit lane exposure for rules+mask and gives that
              * combination the thread fan-out back. */
             if (MaskLen || MaskPrependLen || MaskAppendLen) {
+              /* A dispatch holds at most GPU_RULES_MAX_WORDS_PER_BATCH words,
+               * not the job's numline: the pack site flushes at that count.
+               * Sizing by numline made 47,600 lines x 49,943 rules FATAL here
+               * although no dispatch could hold more than 16,384 of the lines.
+               * When even one mask index does not fit at that width, chunk at
+               * one index and let the pack site narrow the word axis -- it
+               * caps words x (rules + 1) x the job's masks at the ceiling. */
+              unsigned long long _wmax = (unsigned long long)numline;
+              if (_wmax > (unsigned long long)GPU_RULES_MAX_WORDS_PER_BATCH)
+                _wmax = (unsigned long long)GPU_RULES_MAX_WORDS_PER_BATCH;
               unsigned long long _lanes_per_mask =
-                  (unsigned long long)numline * ((unsigned long long)Numrules + 1ULL);
+                  _wmax * ((unsigned long long)Numrules + 1ULL);
               if (_lanes_per_mask < 1ULL)
                 _lanes_per_mask = 1ULL;
-              if (_lanes_per_mask >= MDX_NDRANGE_HARD) {
-                /* One mask index already exceeds the ceiling, so the mask axis
-                 * cannot be chunked small enough.  Silence here is what this
-                 * whole comment is about, so refuse rather than truncate. */
-                fprintf(stderr,
-                    "FATAL %s:%d: %llu lines x %d rules is %llu work-items per "
-                    "mask index, at or past the %llu NDRange ceiling; the mask "
-                    "axis cannot be chunked below one index.\n",
-                    __FILE__, __LINE__, (unsigned long long)numline, Numrules,
-                    _lanes_per_mask, MDX_NDRANGE_HARD);
-                exit(1);
-              }
               {
                 unsigned long long _masks_cap = MDX_NDRANGE_HARD / _lanes_per_mask;
+                if (_masks_cap < 1ULL) _masks_cap = 1ULL;
                 unsigned long long _need = mdx_ceil_div(_pt, _masks_cap);
                 if (_need > _chunks)
                   _chunks = _need;

@@ -199,10 +199,10 @@ int Neon;
 #define bswap_64(x) __builtin_bswap64(x)
 #endif
 
-char *Version = "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.695 2026/12/01 19:17:06 dlr Exp dlr $";
+char *Version = "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.698 2026/12/02 04:40:12 dlr Exp dlr $";
 
 /* Parse the RCS revision out of Version[] for use as the GPU kernel cache
- * version stamp. Layout: "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.695 2026/12/01 19:17:06 dlr Exp dlr $".
+ * version stamp. Layout: "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.698 2026/12/02 04:40:12 dlr Exp dlr $".
  * Returns a pointer to a static buffer; safe to call multiple times. */
 __attribute__((unused)) const char *mdxfind_rev_string(void) {
     static char rev[32] = {0};
@@ -220,6 +220,15 @@ __attribute__((unused)) const char *mdxfind_rev_string(void) {
 }
 /*
  * $Log: mdxfind.c,v $
+ * Revision 1.698  2026/12/02 04:40:12  dlr
+ * A ? in a character operand that is not followed by a class letter is a literal ?. rule_parse_class_operand (ruleproc.c) and read_class_operand (ruleproc32.c) refused it as an invalid class, so hashcat's @? (purge every ?) was a bad rule line: a hashcat rule file loses @? x25 o0) and every rule like it. Now ? followed by the end of the rule, a space or any character that names no class is a literal ? and the operand ends there; ?? is still the literal escape, ? followed by a class letter is still a class, and the hashcat ~? form still requires a class. This applies to every verb with a character operand, @ s e ! / ( ) = and %, in both rule engines alike. @?d still purges digits here where hashcat purges ? and then duplicates; that one reading cannot match both. The UTF-32 compiler also tested a codepoint after ? as a class letter by truncating it to a char, so U+0164 read as d; only an ASCII letter is tested now. Verified: nine rules covering every such verb on words containing ?, identical output in byte mode and under -8, and on a GTX 1080 the GPU emits exactly the CPU's 14 of 14 in both modes with 9 of 9 rules GPU-eligible.
+ *
+ * Revision 1.697  2026/12/02 04:17:04  dlr
+ * -n/-N with a large rule file no longer exits at the NDRange ceiling. The mask producer sized the OpenCL grid with the job's line count, but a dispatch holds at most GPU_RULES_MAX_WORDS_PER_BATCH words, because the pack site flushes at that count; so 47,600 lines x 49,943 rules with -n ?s -N ?s was FATAL although no dispatch could hold more than 16,384 of the lines. The producer now sizes mask chunks with min(lines, 16384) words and, when even one mask index does not fit, chunks at one index. The pack site caps the words of a -n/-N batch at MDX_NDRANGE_HARD / ((rules + 1) x the job's mask count), so the grid stays under the ceiling for any rule count; this covers a rule file past 131,071 rules, where 16,384 words at one mask index would not fit. OpenCL only: Metal's grid has no mask axis. Verified on a GTX 1080: 150,000 rules, 60,000 words, -n ?s -N ?s, where the previous binary was FATAL at 23,906 lines x 150,000 rules, runs and finds the same planted answers; 20 words x 3 rules x -n ?s -N ?s gives output identical to -G none.
+ *
+ * Revision 1.696  2026/12/02 03:13:00  dlr
+ * Salted GPU rules runs, overlong lines, -z defaults, and decompression failures that skip the file. Salted rules runs now take whole-batch jobs: the dispatch gate no longer tests !Rules, so a salted type in gpu_ops[] gets 32768-line jobs with or without rules, on both backends. On Metal SHA256CRYPT and SHA512CRYPT run on the GPU with rules too; the Metal-only exclusion at the four admission sites is removed. A survey of the 38 salted gpu_ops types with 8 rules (10k words and 5000 salts, crypt types 1.5k words and 26 salts), against the previous binary: identical solves for every type on both backends; M2 Max fast salted types 7 to 12x (SHA384-KPASS HMAC 46.2 to 4.2 s), HMAC-STREEBOG 2.6x, SHA256CRYPT 90 s and SHA512CRYPT 76 s where the CPU path did not finish in 120 s; GTX 1080 unchanged within noise. A line longer than GPU_RULES_MAX_INPUT_LEN is hashed on the CPU by the thread that runs the job, so a whole-batch job put every such line on one thread: 10k words with one line in five of 2000 bytes took e394 from 0.47 s at 512-line jobs to 3.10 s at whole-batch, no rules, and the same held with rules. The gate now closes a job once it holds 64 such lines, scanning Readindex lengths; the same list runs in 0.30 s, with rules 2.55 s against 2.99 s, and lists without such lines keep whole batches. -z with minimum flags emitted nothing, or a line with an empty key or pepper, for 116 types and the pepper types. The 13 f,s HMAC types had an empty default salt and now have Salt; the 9 KSALT HMAC types (f,u) had no default user and now have administrator; 78 more f,s types get Salt, 15 more f,u types get administrator, MD5DSALT gets abc since it pairs 3-byte salts, HMAC-SHA256-SHA1SALTPASS gets Salt:Pepper since its salt has two fields, WPA-PMK gets a type 01 setting as WPA-PMKID has, and a type that takes a pepper gets Pepper when no -j or -P pepper is given. Each type still reads its key only from the channel the type table names. Verified on fpga and dev3: the HMAC lines and 79 of the 95 other new lines, fed back through -F, crack on the GPU and with -G none, and the hashlib-computable HMAC lines match python hmac (24 of 24). The other 16, the pepper types, SHA1WRLUCTRUNCSALT, SHA1SHA256TRUNCMD5SALT, SHA1SALTSHA256TRUNC, SHA1SALTSHA256TRUNCMD5 and MD5DSALT, print a line identical to the previous binary given the same -s and -j, and that line does not load back through -F in either binary; not addressed here. By design and unchanged: MD5UC, SHA1UC, MD5RAWUC, SHA256UC and MD5UCMD5 emit from -i 2; MD5CAP emits from the first round that capitalizes; SHA1UTF7 only where UTF-7 differs from the bytes; MD5SPECAM takes its structure from the candidate; WPA-PMK needs a 64-hex PMK as the candidate; PARALLEL is a measurement type. Decompression failures skip the file instead of exiting: an unsupported or damaged 7z header or directory skips the whole file, a decode failure or input that ends inside a 7z, .lzma, deflate-in-zip or gzip stream skips the rest of it, and a non-gzip format on a pipe, on stdin or as a hash file is skipped; each prints WARNING with the reason and the run continues with the next file, exit 0. Lines decoded before the failure have been hashed and a partial last line is dropped. A 7z size or CRC mismatch is found after the data has been hashed and is a WARNING. A read error is still FATAL. A truncated gzip stream was read as a clean end of file with no message; gzerror now reports it and the rest is skipped with a WARNING. sevenz_open returns the reason instead of exiting, through a jmp_buf in the parse cursor, since the reader and the line counter parse on different threads. Verified on macOS and Linux with truncated 7z, gz, .lzma and zip files, a 7z with a flipped byte, an encoded-header 7z, an xz hash file and gzip on stdin: each warns and skips, the next file's word is found, exit 0, and intact archives are unchanged.
+ *
  * Revision 1.695  2026/12/01 19:17:06  dlr
  * Release revision for salted-type GPU throughput; the code changes are in mdxmain.c 1.30-1.31, gpu/gpu_opencl.c 1.245-1.246 and the MD5SALT GPU kernel (OpenCL 1.11, Metal 1.8). (1) The MD5SALT salts-per-page servo no longer saves its state between runs. The saved ema and convergence count came from whatever run wrote them, so the first dispatch of a later run read as a throughput cliff, halved salts per page and capped growth there; a stale file held e31 (hashcat 2611) at 96 salts per page, 13x slow on a GTX 1080. Every run now starts at N=64 spp=8192. (2) e367 MD5-MD5SALTMD5PASS (hashcat 2811) recomputed md5(pass) for every salt on the GPU, 3 compressions per pair instead of 2; md5(pass) is now hoisted per word on both backends, and e367 joins the servo with its own entry. (3) Every salted GPU type gets 32768-line jobs: the OpenCL test for this read fam AND FAM_MD5SALT, always 0, and Metal named JOB_MD5SALT only, so the rest ran 512-word batches; Metal was 9 to 11x slow on fast salted types.
  *
@@ -12468,14 +12477,14 @@ static const struct { int job; const char *salt; } default_salts[] = {
   { JOB_SHA256PASSSALT, "Salt" },
   { JOB_SHA256SALTPASS, "Salt" },
   { JOB_SHA256MD5SALTPASS, "Salt" },
-  { JOB_HMAC_MD5_KPASS, "" },
-  { JOB_HMAC_SHA1_KPASS, "" },
-  { JOB_HMAC_SHA224_KPASS, "" },
-  { JOB_HMAC_SHA256_KPASS, "" },
-  { JOB_HMAC_SHA384_KPASS, "" },
-  { JOB_HMAC_SHA512_KPASS, "" },
-  { JOB_HMAC_RMD160_KPASS, "" },
-  { JOB_HMAC_RMD320_KPASS, "" },
+  { JOB_HMAC_MD5_KPASS, "Salt" },
+  { JOB_HMAC_SHA1_KPASS, "Salt" },
+  { JOB_HMAC_SHA224_KPASS, "Salt" },
+  { JOB_HMAC_SHA256_KPASS, "Salt" },
+  { JOB_HMAC_SHA384_KPASS, "Salt" },
+  { JOB_HMAC_SHA512_KPASS, "Salt" },
+  { JOB_HMAC_RMD160_KPASS, "Salt" },
+  { JOB_HMAC_RMD320_KPASS, "Salt" },
   { JOB_SHA384PASSSALT, "Salt" },
   { JOB_SHA384SALTPASS, "Salt" },
   { JOB_MD5_SHA1SALTPASS, "Salt" },
@@ -12490,15 +12499,15 @@ static const struct { int job; const char *salt; } default_salts[] = {
   { JOB_SHA256_SALTSHA256RAW, "Salt" },
   { JOB_SHA256RAWSALTPASS, "Salt" },
   { JOB_WRLSALTPASSSALT, "Salt" },
-  { JOB_HMAC_BLAKE2S, "" },
+  { JOB_HMAC_BLAKE2S, "Salt" },
   { JOB_MURMUR64A, "0" },
   { JOB_SHA224PASSSALT, "Salt" },
   { JOB_SHA224SALTPASS, "Salt" },
   { JOB_SHA1PASSHEXSALT, "0123456789abcdef0123" },
-  { JOB_HMAC_STREEBOG256_KPASS, "" },
-  { JOB_HMAC_STREEBOG256_KSALT, "" },
-  { JOB_HMAC_STREEBOG512_KPASS, "" },
-  { JOB_HMAC_STREEBOG512_KSALT, "" },
+  { JOB_HMAC_STREEBOG256_KPASS, "Salt" },
+  { JOB_HMAC_STREEBOG256_KSALT, "Salt" },
+  { JOB_HMAC_STREEBOG512_KPASS, "Salt" },
+  { JOB_HMAC_STREEBOG512_KSALT, "Salt" },
   { JOB_BLAKE2B512PASSSALT, "Salt" },
   { JOB_BLAKE2B512SALTPASS, "Salt" },
   { JOB_BLAKE2B256PASSSALT, "Salt" },
@@ -12643,6 +12652,89 @@ static const struct { int job; const char *salt; } default_salts[] = {
   { JOB_CMIYC, "$cmiyc$2026$1$10$AAAAAAAAAAAAAAAAAAAAAA$" },
   /* site salt only -- the bcrypt salt and cost come from the stored MCF */
   { JOB_BCRYPTMD5PASSSALT, "rndSa1t" },
+  /* f,s types that had no default salt, so -z with no -s emitted nothing.
+   * Found by running -z with minimum flags over every type (2026-12-01). */
+  { JOB_SHA256SHA256SALT, "Salt" },
+  { JOB_SHA512SHA512SALT, "Salt" },
+  { JOB_SHA512SALTSHA512, "Salt" },
+  { JOB_WRLPASSSALT, "Salt" },
+  { JOB_WRLWRLSALT, "Salt" },
+  { JOB_WRLSALTPASS, "Salt" },
+  { JOB_WRLSALTWRL, "Salt" },
+  { JOB_MD5DSALT, "abc" },  /* pairs 3-byte salts */
+  { JOB_MD5SHA1u32SALT, "Salt" },
+  { JOB_SHA1_revMD5SALT, "Salt" },
+  { JOB_SHA1revMD5PASSSALT, "Salt" },
+  { JOB_SHA1SALTMD5PASS, "Salt" },
+  { JOB_SHA1SALTrevMD5PASS, "Salt" },
+  { JOB_SHA512SALTMD5, "Salt" },
+  { JOB_SHA1SALTSHA1PASS, "Salt" },
+  { JOB_SHA256SALTSHA256PASS, "Salt" },
+  { JOB_MD5revMD5SALT, "Salt" },
+  { JOB_MD5sub8_24SALT, "Salt" },
+  { JOB_MD5SHA1SALT, "Salt" },
+  { JOB_SHA1SHA1PASSSALT, "Salt" },
+  { JOB_SHA1MD5MD5SALT, "Salt" },
+  { JOB_SHA1_MD5_MD5SALTMD5PASS, "Salt" },
+  { JOB_SHA1MD5MD5DSALT, "Salt" },
+  { JOB_SHA1_MD5_MD5SALTMD5PASS_SALT, "Salt" },
+  { JOB_SHA1SHA1MD5PASSSALT, "Salt" },
+  { JOB_SHA1_MD5PEPPER_MD5SALT, "Salt" },
+  { JOB_SHA1SALTMD5PASSPEPPER, "Salt" },
+  { JOB_SHA1MD5SALTPASSPEPPER, "Salt" },
+  { JOB_SHA1_MD5PEPPER_MD5MD5SALT, "Salt" },
+  { JOB_SHA1SALTMD5UCPASSPEPPER, "Salt" },
+  { JOB_SHA1MD5UCSALT, "Salt" },
+  { JOB_SHA1_MD5CAPPEPPER_MD5SALT, "Salt" },
+  { JOB_SHA1_MD5CAPSALT, "Salt" },
+  { JOB_SHA1MD5CAPSALT, "Salt" },
+  { JOB_SHA1_MD5UCMD5UCPASSMD5UCSALT, "Salt" },
+  { JOB_SHA1SALTMD5UC, "Salt" },
+  { JOB_SHA1MD51CAPSALT, "Salt" },
+  { JOB_SHA1_MD5CAPMD5SALT, "Salt" },
+  { JOB_SHA1WRLUCTRUNCSALT, "Salt" },
+  { JOB_SHA1_MD5SHA256SALT, "Salt" },
+  { JOB_SHA1_MD5sub8_24SALT, "Salt" },
+  { JOB_SHA1_PEPPER_MD5SALT, "Salt" },
+  { JOB_SHA1SHA256TRUNCMD5SALT, "Salt" },
+  { JOB_SHA1SALTSHA1PASSPEPPER, "Salt" },
+  { JOB_SHA1SALTMD5MD5PASS, "Salt" },
+  { JOB_SHA1MD5UC_MD5UCSALT, "Salt" },
+  { JOB_MD5MD5SHA1SALT, "Salt" },
+  { JOB_MD5MD5SHA256SALT, "Salt" },
+  { JOB_SHA1SALTMD5MD5PASSPEPPER, "Salt" },
+  { JOB_SHA1SHA1UCPASSSALT, "Salt" },
+  { JOB_SHA1SALTSHA256TRUNC, "Salt" },
+  { JOB_SHA1SALTSHA256TRUNCMD5, "Salt" },
+  { JOB_SHA1SALTSHA1UCPASS, "Salt" },
+  { JOB_SHA1SALTMD5SHA1PASS, "Salt" },
+  { JOB_SHA1_MD5SALT_CR, "Salt" },
+  { JOB_SHA1_MD5MD5SALT_CR, "Salt" },
+  { JOB_SHA1SALTMD5SHA1PASSPEPPER, "Salt" },
+  { JOB_SHA1MD5CAPMD5SALT, "Salt" },
+  { JOB_SHA1SALTSHA1CAP, "Salt" },
+  { JOB_SHA1MD5CAPSHA1SALT, "Salt" },
+  { JOB_SHA1SALTSHA1MD5, "Salt" },
+  { JOB_SHA1SALTMD5UCMD5UC, "Salt" },
+  { JOB_SHA1MD5SALTPASS, "Salt" },
+  { JOB_MD4UTF16MD5MD5PASSMD5SALT, "Salt" },
+  { JOB_MD4UTF16MD5PASSMD5SHA1SALT, "Salt" },
+  { JOB_MD5UTF16LEPASSSALT, "Salt" },
+  { JOB_MD5UTF16LESALTPASS, "Salt" },
+  { JOB_SHA1UTF16LEPASSSALT, "Salt" },
+  { JOB_SHA1UTF16LESALTPASS, "Salt" },
+  { JOB_SHA256UTF16LEPASSSALT, "Salt" },
+  { JOB_SHA256UTF16LESALTPASS, "Salt" },
+  { JOB_SHA512UTF16LEPASSSALT, "Salt" },
+  { JOB_SHA512UTF16LESALTPASS, "Salt" },
+  { JOB_SHA384UTF16LEPASSSALT, "Salt" },
+  { JOB_SHA384UTF16LESALTPASS, "Salt" },
+  { JOB_SHA256MD5PASSSALT, "Salt" },
+  { JOB_WATTPAD, "Salt" },
+  { JOB_HMAC_SHA256_SHA1SALTPASS, "Salt:Pepper" },  /* two-field salt */
+  /* WPA-PMK: type 01 setting, as the WPA_PMKID entry; the password is the
+   * 64-hex PMK, so -z emits only for a 64-hex candidate. */
+  { JOB_WPA_PMK, "1:686173686361742d6573736964:fc690c158264:f4747f87f9f4" },
   { 0, NULL }
 };
 static const struct { int job; const char *user; } default_users[] = {
@@ -12678,6 +12770,35 @@ static const struct { int job; const char *user; } default_users[] = {
   { JOB_MANGOS, "administrator" },
   { JOB_SHA1_HMAC_MD5, "administrator" },
   { JOB_SKYPE, "administrator" },
+  /* The key = salt HMACs read their key from the user field (f,u in the type
+   * table) and had no default, so -z with no -u emitted nothing.  The f,s HMACs
+   * above had "" and emitted an empty key, which cannot be told from a missing
+   * one.  administrator here, Salt there, as the neighbouring entries. */
+  { JOB_HMAC_RMD160, "administrator" },
+  { JOB_HMAC_RMD256, "administrator" },
+  { JOB_HMAC_RMD320, "administrator" },
+  { JOB_HMAC_MD5, "administrator" },
+  { JOB_HMAC_SHA1, "administrator" },
+  { JOB_HMAC_SHA224, "administrator" },
+  { JOB_HMAC_SHA256, "administrator" },
+  { JOB_HMAC_SHA384, "administrator" },
+  { JOB_HMAC_SHA512, "administrator" },
+  /* f,u types that had no default user, found by the same -z sweep. */
+  { JOB_HMAC_MD2, "administrator" },
+  { JOB_HMAC_MD4, "administrator" },
+  { JOB_HMAC_RMD128, "administrator" },
+  { JOB_HMAC_HAV128, "administrator" },
+  { JOB_HMAC_HAV160, "administrator" },
+  { JOB_HMAC_HAV192, "administrator" },
+  { JOB_HMAC_HAV224, "administrator" },
+  { JOB_HMAC_HAV256, "administrator" },
+  { JOB_HMAC_TIGER128, "administrator" },
+  { JOB_HMAC_TIGER160, "administrator" },
+  { JOB_HMAC_TIGER192, "administrator" },
+  { JOB_HMAC_GOST, "administrator" },
+  { JOB_HMAC_WRL, "administrator" },
+  { JOB_HMAC_SNE128, "administrator" },
+  { JOB_MD5MD5MD5USER, "administrator" },
   { 0, NULL }
 };
 void init_default_salts(void) {
@@ -15093,9 +15214,10 @@ static int gpu_rules_cover(int op)
   case JOB_HMAC_RMD160_KPASS: case JOB_HMAC_RMD320_KPASS:
   case JOB_BCRYPT:
   case JOB_PHPBB3: case JOB_MD5CRYPT: case JOB_DESCRYPT: case JOB_SHA512CRYPTMD5:
+  case JOB_SHA256CRYPT: case JOB_SHA512CRYPT:
 #if !(defined(__APPLE__) && defined(METAL_GPU))
-  /* CPU-only on Metal (not admitted): 0.10x / 0.17x / 0.20x the CPU (2026-11-13). */
-  case JOB_SHA1DRU: case JOB_SHA256CRYPT: case JOB_SHA512CRYPT:
+  /* CPU-only on Metal (not admitted): 0.10x the CPU (2026-11-13). */
+  case JOB_SHA1DRU:
 #endif
   /* MAKE_MD5PASS family (2026-11-13): Metal kernel B iterates, applies the
    * mask and takes any candidate length.  e123 is not GPU-served at all. */
@@ -17136,10 +17258,7 @@ while (1) {
           * CPU reference: mdxfind.c JOB_SHA256CRYPT entry at line 12121
           * + shared crypt_round body at 12177-12290. Phase 2 of the
           * Unix-crypt ladder. */
-#if !(defined(__APPLE__) && defined(METAL_GPU))
-         /* CPU-only on Metal: 0.17x the M2 Max CPU at any list size (2026-11-13). */
          job->op == JOB_SHA256CRYPT ||
-#endif
          /* SHA512CRYPT carrier (2026-05-08): JOB_SHA512CRYPT (e513) joins
           * the unified template path via the SHACRYPT shared core
           * (gpu_shacrypt_core.cl at HASH_WORDS=16). 5-step glibc crypt-
@@ -17155,10 +17274,7 @@ while (1) {
           * it). CPU reference: mdxfind.c JOB_SHA512CRYPT entry at line
           * 12183 + shared crypt_round body at 12177-12290 (cryptlen=64
           * branch). Phase 3 of the Unix-crypt ladder. */
-#if !(defined(__APPLE__) && defined(METAL_GPU))
-         /* CPU-only on Metal: 0.20x the M2 Max CPU at any list size (2026-11-13). */
          job->op == JOB_SHA512CRYPT ||
-#endif
          /* SHA512CRYPTMD5 carrier (2026-05-08): JOB_SHA512CRYPTMD5 (e510)
           * joins the unified template path via the SHACRYPT shared core
           * (gpu_shacrypt_core.cl at HASH_WORDS=16). REUSES the SAME
@@ -17702,6 +17818,23 @@ while (1) {
           if (_cap >= 1ULL && _cap < (unsigned long long)max_words_lanes)
             max_words_lanes = (int)_cap;
         }
+        /* -n/-N: the dispatch grid is words x (rules + 1) x the job's mask
+         * count (gpu_opencl.c).  The producer chunks the mask axis against
+         * 16,384 words, and at one mask index it can go no further, so a rule
+         * file past 131,071 rules still needs the WORD axis narrowed here to
+         * keep the grid under MDX_NDRANGE_HARD.  OpenCL only: Metal's grid
+         * has no mask axis (its rules and masks are inner loops per word). */
+#if defined(OPENCL_GPU)
+        if (job->MaskCount > 0 && !(job->flags & JOBFLAG_BRUTEFORCE)) {
+          unsigned long long _lanes_per_word =
+              ((unsigned long long)gpu_rule_count + 1ULL) *
+              (unsigned long long)job->MaskCount;
+          unsigned long long _cap = (unsigned long long)MDX_NDRANGE_HARD / _lanes_per_word;
+          if (_cap < 1ULL) _cap = 1ULL;
+          if (_cap < (unsigned long long)max_words_lanes)
+            max_words_lanes = (int)_cap;
+        }
+#endif
         if (Email && my_jobg_rules->packed_count > 0 &&
             my_jobg_dot_w >= 0 && this_dot_w != my_jobg_dot_w) {
           Email_batch_splits++;
