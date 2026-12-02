@@ -199,6 +199,8 @@ MDXFIND_CACHE=/shared/mdxfind.db mdxfind ...   # multiple instances share the ca
 mdxfind -W none -m e1 -f hashes.txt words.txt  # disable for this run
 ```
 
+On Windows, see [Setting MDXFIND_CACHE](docs/WINDOWS.md#setting-mdxfind_cache) for the `set`, `setx` and PowerShell forms.
+
 **Output and control:**
 
 | Option | Description |

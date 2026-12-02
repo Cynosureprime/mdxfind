@@ -140,6 +140,50 @@ $exe = Get-ChildItem $mp -Recurse -Filter MpCmdRun.exe | Sort-Object LastWriteTi
 
 Then immediately add the exclusions above so it doesn't happen again.
 
+## Setting MDXFIND_CACHE
+
+`MDXFIND_CACHE` is the path of mdxfind's line-count cache, `mdxfind.db`. Setting it does three things:
+
+- turns on `-W auto`, the wordlist ETA, for every run;
+- tells mdxfind where to find `userdef.txt` (user-defined hash types);
+- tells mdxfind where to keep its compiled GPU kernel cache. Without it, every run compiles its GPU kernels again.
+
+Give a full path that includes a directory. A bare `mdxfind.db` still gives you the ETA, but the GPU kernel cache stays off. The mdxfind folder that already has the Defender exclusion is a good place for it.
+
+From `cmd`, for the current window only:
+
+```bat
+set MDXFIND_CACHE=C:\Tools\mdxfind\mdxfind.db
+```
+
+From `cmd`, permanently for your user. This applies to windows you open after the command, not to the current one:
+
+```bat
+setx MDXFIND_CACHE "C:\Tools\mdxfind\mdxfind.db"
+```
+
+From PowerShell, for the current session only:
+
+```powershell
+$env:MDXFIND_CACHE = 'C:\Tools\mdxfind\mdxfind.db'
+```
+
+From PowerShell, permanently for your user (new sessions only):
+
+```powershell
+[Environment]::SetEnvironmentVariable('MDXFIND_CACHE', 'C:\Tools\mdxfind\mdxfind.db', 'User')
+```
+
+You can also set it under *Settings → System → About → Advanced system settings → Environment Variables*. Either `\` or `/` works as the directory separator. mdxfind creates `mdxfind.db` on first use, but the directory must already exist.
+
+To check it, open a new window and run:
+
+```bat
+echo %MDXFIND_CACHE%
+```
+
+In PowerShell, run `$env:MDXFIND_CACHE` instead. An mdxfind run then prints `Wordlist ETA: automatic (MDXFIND_CACHE set)`.
+
 ## What not to do
 
 We've seen people try to "fix" the Windows defense layers in ways that brick the machine. Each of these has bitten somebody we know:
