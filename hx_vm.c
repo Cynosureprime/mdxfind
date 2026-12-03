@@ -4,6 +4,13 @@
  * Stack-based VM.  All string data allocated from a per-password
  * arena that resets between runs.  Integer values (loop counters)
  * are stored inline in hx_val.
+ *
+ * $Revision: 1.8 $
+ *
+ * $Log: hx_vm.c,v $
+ * Revision 1.8  2026/12/03 00:06:05  dlr
+ * Compact the arena at loop back-edges, and shrink it after a run. A loop that grows a value, such as d = d . f(x), leaves every earlier copy of d dead in the arena, and nothing was reclaimed until the password finished, so memory grew with the square of the iteration count. A user-defined type looping once per character of the candidate, as STATICCRYPT does, needed 198 MB for a 1,000-byte line and 782 MB for 2,000; a run over a length-sorted wordlist reached its longest lines on every thread at once and stopped with "hx: arena alloc failed (268435456 bytes)". On a taken backward jump, once the arena has overflowed in this run, hx_vm_compact copies the live values, the variables, the stack below sp and the captured emits, into one fresh block of four times their size and frees the rest. Values that point outside the arena are copied too, which is harmless. Loops that never overflow the first 256 KB block are untouched. hx_arena_reset now drops a block over HX_ARENA_KEEP, 16 MB, back to 256 KB, so one long line no longer pins a large block on its thread for the rest of the run. Measured on STATICCRYPT: the largest arena block is 2.2 MB at 2,000 bytes, 8.8 MB at 8,000 and 22 MB at 20,000. Results are unchanged: all 6,244 known STATICCRYPT pairs verify, byte-identical to the previous build; five loop expressions that compact hundreds of times each (aliases, nested loops, emit) give identical output; mdxfind finds the same 6,244 hashes with 1,500 to 20,000-byte lines in the wordlist, and -z output of an emit() loop type is byte-identical. Also adds the Revision and Log keywords.
+ *
  */
 
 #include <stdio.h>
@@ -76,6 +83,65 @@ void hx_arena_reset(hx_arena *a)
 {
 	hx_arena_free_old(a);
 	a->used = 0;
+	/* one long password must not pin a huge block for the rest of the run */
+	if (a->cap > HX_ARENA_KEEP) {
+		free(a->buf);
+		a->cap = HX_ARENA_SIZE;
+		a->buf = malloc(a->cap);
+		if (!a->buf) {
+			fprintf(stderr, "hx: arena alloc failed (%d bytes)\n", a->cap);
+			exit(1);
+		}
+	}
+}
+
+/*
+ * Called on a taken backward jump once the arena has overflowed in this run.
+ * A loop such as  d = d . f(x)  leaves every earlier d dead in the arena, so
+ * without this a run uses memory quadratic in the iteration count.  Live
+ * values are exactly the variables, the stack below sp and the captured
+ * emits; copy them into one fresh block and free the rest.  Values that point
+ * outside the arena (input, string table) are copied too, which is harmless.
+ */
+static void hx_vm_compact(hx_vm *vm, int sp)
+{
+	hx_arena *a = &vm->arena;
+	hx_emits *e = a->emits;
+	hx_val *v[3];
+	int nv[3], k, i;
+	long total = 0;
+	char *nb, *p;
+
+	v[0] = vm->vars;  nv[0] = vm->prog->nvars;
+	v[1] = vm->stack; nv[1] = sp;
+	v[2] = e ? e->v : NULL; nv[2] = e ? e->n : 0;
+	for (k = 0; k < 3; k++)
+		for (i = 0; i < nv[k]; i++)
+			if (!v[k][i].is_int && v[k][i].data)
+				total += (v[k][i].len + 8) & ~7;
+	total *= 4;
+	if (total < HX_ARENA_SIZE)
+		total = HX_ARENA_SIZE;
+	if (total > 0x7fffffffL || !(nb = malloc(total))) {
+		fprintf(stderr, "hx: arena alloc failed (%ld bytes)\n", total);
+		exit(1);
+	}
+	p = nb;
+	for (k = 0; k < 3; k++)
+		for (i = 0; i < nv[k]; i++) {
+			hx_val *x = &v[k][i];
+			if (x->is_int || !x->data)
+				continue;
+			memcpy(p, x->data, x->len);
+			p[x->len] = '\0';
+			x->data = p;
+			p += (x->len + 8) & ~7;
+		}
+	hx_arena_free_old(a);
+	free(a->buf);
+	a->buf  = nb;
+	a->cap  = (int)total;
+	a->used = (int)(p - nb);
 }
 
 void hx_arena_free(hx_arena *a)
@@ -177,6 +243,13 @@ static int val_compare(hx_val *a, hx_val *b)
 	if (a->len > b->len) return  1;
 	return 0;
 }
+
+/* every jump: a backward one closes a loop iteration, the point to compact */
+#define JUMPTO(t) do { \
+	pc = (t); \
+	if (pc < (int)(ip - code) && vm->arena.old) \
+		hx_vm_compact(vm, sp); \
+} while (0)
 
 hx_val hx_vm_run(hx_vm *vm, const char *pass, int passlen,
                   const char *salt, int saltlen,
@@ -299,7 +372,7 @@ hx_val hx_vm_run(hx_vm *vm, const char *pass, int passlen,
 			return result;
 
 		case OP_JUMP:
-			pc = ip->u.addr;
+			JUMPTO(ip->u.addr);
 			break;
 
 		case OP_INC:
@@ -312,7 +385,7 @@ hx_val hx_vm_run(hx_vm *vm, const char *pass, int passlen,
 			hx_val *a = &stack[sp - 2];
 			sp -= 2;
 			if (val_compare(a, b) <= 0)
-				pc = ip->u.addr;
+				JUMPTO(ip->u.addr);
 			break;
 		}
 
@@ -321,7 +394,7 @@ hx_val hx_vm_run(hx_vm *vm, const char *pass, int passlen,
 			hx_val *a = &stack[sp - 2];
 			sp -= 2;
 			if (val_compare(a, b) < 0)
-				pc = ip->u.addr;
+				JUMPTO(ip->u.addr);
 			break;
 		}
 
@@ -330,7 +403,7 @@ hx_val hx_vm_run(hx_vm *vm, const char *pass, int passlen,
 			hx_val *a = &stack[sp - 2];
 			sp -= 2;
 			if (val_compare(a, b) > 0)
-				pc = ip->u.addr;
+				JUMPTO(ip->u.addr);
 			break;
 		}
 
@@ -339,7 +412,7 @@ hx_val hx_vm_run(hx_vm *vm, const char *pass, int passlen,
 			hx_val *a = &stack[sp - 2];
 			sp -= 2;
 			if (val_compare(a, b) >= 0)
-				pc = ip->u.addr;
+				JUMPTO(ip->u.addr);
 			break;
 		}
 
@@ -348,7 +421,7 @@ hx_val hx_vm_run(hx_vm *vm, const char *pass, int passlen,
 			hx_val *a = &stack[sp - 2];
 			sp -= 2;
 			if (val_equal(a, b))
-				pc = ip->u.addr;
+				JUMPTO(ip->u.addr);
 			break;
 		}
 
@@ -357,7 +430,7 @@ hx_val hx_vm_run(hx_vm *vm, const char *pass, int passlen,
 			hx_val *a = &stack[sp - 2];
 			sp -= 2;
 			if (!val_equal(a, b))
-				pc = ip->u.addr;
+				JUMPTO(ip->u.addr);
 			break;
 		}
 

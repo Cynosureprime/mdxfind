@@ -199,10 +199,10 @@ int Neon;
 #define bswap_64(x) __builtin_bswap64(x)
 #endif
 
-char *Version = "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.699 2026/12/02 07:04:43 dlr Exp dlr $";
+char *Version = "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.700 2026/12/03 00:14:33 dlr Exp dlr $";
 
 /* Parse the RCS revision out of Version[] for use as the GPU kernel cache
- * version stamp. Layout: "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.699 2026/12/02 07:04:43 dlr Exp dlr $".
+ * version stamp. Layout: "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.700 2026/12/03 00:14:33 dlr Exp dlr $".
  * Returns a pointer to a static buffer; safe to call multiple times. */
 __attribute__((unused)) const char *mdxfind_rev_string(void) {
     static char rev[32] = {0};
@@ -220,6 +220,9 @@ __attribute__((unused)) const char *mdxfind_rev_string(void) {
 }
 /*
  * $Log: mdxfind.c,v $
+ * Revision 1.700  2026/12/03 00:14:33  dlr
+ * User-defined types with a growing loop no longer run out of memory on long candidates (hx_vm.c 1.8, hx_vm.h 1.18). The hx VM reclaimed nothing until a password finished, so a loop such as d = d . f(x), once per character of the candidate, needed memory quadratic in the line length: 198 MB at 1,000 bytes, 782 MB at 2,000. A length-sorted wordlist brought its longest lines to every thread at once and the run stopped with "hx: arena alloc failed (268435456 bytes)". The VM now compacts the live values into a fresh block at each loop back-edge once the arena has overflowed, and drops a block over 16 MB back to 256 KB after each password. The largest block for such a type is now 2.2 MB at 2,000 bytes and 22 MB at 20,000. Results are byte-identical to the previous build. CORRECTION to 1.699 and to its companions gpu/metal_template.metal 1.24 and gpu_metal.m 1.164: the third measurement, 300 words x 8 rules x 26 salts, 76.9 s to 38.6 s, was SHA256CRYPT (e512), not SHA512CRYPT.
+ *
  * Revision 1.699  2026/12/02 07:04:43  dlr
  * Metal word x rule lanes (gpu/metal_template.metal 1.24, gpu_metal.m 1.164). The template kernel walked every rule and the whole mask of a dispatch inside one lane per word, so a short batch with many rules ran on a handful of lanes. Each of L lanes per word now walks a contiguous block of the combined (rule, mask) axis; the host chooses L from the total rules times masks of the batch. M2 Max, GPU busy: salted MD5 with 200 words x 1000 rules x 500 salts 2.65 s to 0.12 s, HMAC-SHA256-KPASS 29.93 s to 1.50 s, SHA512CRYPT 300 words x 8 rules x 26 salts 76.9 s to 38.6 s; a full 10k-word batch is unchanged. Output identical to -G none across byte and -8 rules, rules with -n and -N, -i 3, salted MD5 and the crypt types. Correction to the 1.696 entry: the 15 -z lines it described as not loading back through -F (the pepper types, SHA1WRLUCTRUNCSALT, SHA1SHA256TRUNCMD5SALT, SHA1SALTSHA256TRUNC, SHA1SALTSHA256TRUNCMD5 and MD5DSALT) are correct. Each verifies in hashpipe as its own type, and each loads through -F when the line is split by its fields: the pepper is given with -j, the truncation parameter after the salt is not part of the stored salt, and MD5DSALT stores its 3-byte salt once. The round trip that reported them fed the whole remainder of the line back as the salt.
  *

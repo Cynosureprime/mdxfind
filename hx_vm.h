@@ -8,6 +8,13 @@
  * Values are byte strings (hash outputs, concatenations, literals)
  * or integers (loop counters).  All string data is bump-allocated
  * from a per-password arena that resets between runs.
+ *
+ * $Revision: 1.18 $
+ *
+ * $Log: hx_vm.h,v $
+ * Revision 1.18  2026/12/03 00:06:05  dlr
+ * Compact the arena at loop back-edges, and shrink it after a run. A loop that grows a value, such as d = d . f(x), leaves every earlier copy of d dead in the arena, and nothing was reclaimed until the password finished, so memory grew with the square of the iteration count. A user-defined type looping once per character of the candidate, as STATICCRYPT does, needed 198 MB for a 1,000-byte line and 782 MB for 2,000; a run over a length-sorted wordlist reached its longest lines on every thread at once and stopped with "hx: arena alloc failed (268435456 bytes)". On a taken backward jump, once the arena has overflowed in this run, hx_vm_compact copies the live values, the variables, the stack below sp and the captured emits, into one fresh block of four times their size and frees the rest. Values that point outside the arena are copied too, which is harmless. Loops that never overflow the first 256 KB block are untouched. hx_arena_reset now drops a block over HX_ARENA_KEEP, 16 MB, back to 256 KB, so one long line no longer pins a large block on its thread for the rest of the run. Measured on STATICCRYPT: the largest arena block is 2.2 MB at 2,000 bytes, 8.8 MB at 8,000 and 22 MB at 20,000. Results are unchanged: all 6,244 known STATICCRYPT pairs verify, byte-identical to the previous build; five loop expressions that compact hundreds of times each (aliases, nested loops, emit) give identical output; mdxfind finds the same 6,244 hashes with 1,500 to 20,000-byte lines in the wordlist, and -z output of an emit() loop type is byte-identical. Also adds the Revision and Log keywords.
+ *
  */
 
 #ifndef HX_VM_H
@@ -20,9 +27,13 @@
  * Every pointer it returns stays valid until the next reset: when the current
  * block is full a new, larger block is started and the full one is kept on
  * `old` (never realloc()ed, which moved every value already handed out).
- * Reset frees the old blocks and keeps the newest, largest one. */
+ * Reset frees the old blocks and keeps the newest, largest one, unless it is
+ * over HX_ARENA_KEEP, when it goes back to HX_ARENA_SIZE.  Inside a run the
+ * VM compacts live values into a fresh block at loop back-edges once the
+ * arena has overflowed (hx_vm.c), so a growing loop is not quadratic. */
 
 #define HX_ARENA_SIZE  (256 * 1024)   /* 256 KB default */
+#define HX_ARENA_KEEP  (16 * 1024 * 1024) /* reset shrinks a bigger block back */
 
 typedef struct hx_arena_blk hx_arena_blk;
 
