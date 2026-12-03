@@ -4,8 +4,11 @@
  * The hash engine, procjob and everything it calls, is in mdxfind.c; what
  * the two share is declared in mdxint.h.
  *
- * $Revision: 1.33 $
+ * $Revision: 1.34 $
  * $Log: mdxmain.c,v $
+ * Revision 1.34  2026/12/03 08:21:23  dlr
+ * DCC2 no longer shares the generated salt pool, and per-type salt counts are taken after the DCC2 -u/-U fold. gen_salts() gave every salted type without salts of its own the same generated Judy, DCC2 included; the DCC2 fold then inserted each userid as iter:user into that shared pool AFTER Typesaltcnt[] was counted. Each worker sizes its salt snapshot from that count, so every type on the pool snapshotted more salts than its buffer held and overran into saltpool: SIGSEGV, or memmove with a negative length. It needed a USER type (which generates userids) and DCC2 selected together, e.g. -m e1-e1028; minimal case -m e31,e918 -u users. Fix: gen_salts skips JOB_DCC2 (its salt must be iter:user, which no generated salt is), so the fold builds DCC2 its own Judy; and the count block in mdxmain.c moves after the fold, which also covers $DCC2$ hash lines combined with -u. The -z default 10240:6848 is unchanged. Verified: -m e31,e918 -u no longer crashes; DCC2 via -u cracks a generated vector; -z e918 output identical; -z e31 and e351 identical line sets to 1.700.
+ *
  * Revision 1.33  2026/12/02 04:16:59  dlr
  * -n/-N with a large rule file no longer exits at the NDRange ceiling. The mask producer sized the OpenCL grid with the job's line count, but a dispatch holds at most GPU_RULES_MAX_WORDS_PER_BATCH words, because the pack site flushes at that count; so 47,600 lines x 49,943 rules with -n ?s -N ?s was FATAL although no dispatch could hold more than 16,384 of the lines. The producer now sizes mask chunks with min(lines, 16384) words and, when even one mask index does not fit, chunks at one index. The pack site caps the words of a -n/-N batch at MDX_NDRANGE_HARD / ((rules + 1) x the job's mask count), so the grid stays under the ceiling for any rule count; this covers a rule file past 131,071 rules, where 16,384 words at one mask index would not fit. OpenCL only: Metal's grid has no mask axis. Verified on a GTX 1080: 150,000 rules, 60,000 words, -n ?s -N ?s, where the previous binary was FATAL at 23,906 lines x 150,000 rules, runs and finds the same planted answers; 20 words x 3 rules x -n ?s -N ?s gives output identical to -G none.
  *
@@ -18349,65 +18352,6 @@ usage:
         if (DashSSalt[di]) JSLFA(frc, DashSSalt[di]);
     }
   }
-  /* Count salts per type; precompute MD5(salt) for Typehashsalt types */
-  {
-    Word_t ti = 0;
-    J1F(RC, Dohash, ti);
-    while (RC) {
-      if (ti < JOB_DONE && TYPESALT(ti)) {
-        int cnt = 0;
-        long long bytes = 0;
-        int salt_progress = (Numsalts > 500000);
-        line[0] = 0;
-        JSLF(PV, TYPESALT(ti), (unsigned char *)line);
-        while (PV) {
-          if (salt_progress && (cnt % 100000) == 0 && cnt > 0)
-            fprintf(stderr, "Preparing salts for %s: %d of %u\r", TYPENAME(ti), cnt, Numsalts);
-          /* Precompute MD5(salt) for types that need it */
-          if (ti == JOB_MD5_MD5SALTMD5PASS || ti == JOB_SHA1_MD5_MD5SALTMD5PASS ||
-              ti == JOB_SHA1_MD5_MD5SALTMD5PASS_SALT || ti == JOB_SHA1_MD5PEPPER_MD5SALTMD5PASS) {
-            Word_t *HPV;
-            JSLG(HPV, Typehashsalt[ti], (unsigned char *)line);
-            if (!HPV) {
-              unsigned char shash[16]; char *shex; int lc;
-              struct saltentry *se;
-              se = malloc_lock(sizeof(struct saltentry), "salthash");
-              if (strncmp(line, "$HEX[", 5) == 0) {
-                lc = get32(line + 5, (unsigned char *)workline, MAXLINE);
-                mymd5((char *)workline, lc, shash);
-              } else {
-                mymd5((char *)line, mystrlen(line), shash);
-              }
-              shex = (char *)malloc_lock(33, "salthash");
-              prmd5_32(shash, shex);
-              shex[32] = 0;
-              { int _sl = mystrlen(line);
-                se->salt = (char *)malloc_lock(_sl + 1, "salthash");
-                memcpy(se->salt, line, _sl + 1);
-              }
-              se->PV = PV;
-              se->saltlen = mystrlen(line);
-              se->hashsalt = shex;
-              se->hashlen = 32;
-              JSLI(HPV, Typehashsalt[ti], (unsigned char *)line);
-              if (HPV) *HPV = (Word_t)se;
-            }
-            cnt++; bytes += 33;
-          } else {
-            cnt++;
-            bytes += mystrlen(line) + 1;
-          }
-          JSLN(PV, TYPESALT(ti), (unsigned char *)line);
-        }
-        if (salt_progress)
-          fprintf(stderr, "Preparing salts for %s: %d done                    \n", Types[ti], cnt);
-        Typesaltcnt[ti] = cnt;
-        Typesaltbytes[ti] = bytes;
-        LIVESALTS(ti) = cnt;
-      }
-      J1N(RC, Dohash, ti);
-    }
-  }
   if (UseridJudy) {
       Word_t ti = 0;
       J1F(RC, Dohash, ti);
@@ -18477,6 +18421,67 @@ usage:
       if (dcc_skip)
         fprintf(stderr, "DCC2: %d userid(s) skipped: a control byte is invalid "
                         "in $DCC2$iter#user#hash\n", dcc_skip);
+    }
+  }
+  /* Count salts per type; precompute MD5(salt) for Typehashsalt types.
+   * This runs AFTER the DCC2 -u/-U fold above: each worker sizes its salt
+   * snapshot from these counts, so a salt added after them overruns it. */
+  {
+    Word_t ti = 0;
+    J1F(RC, Dohash, ti);
+    while (RC) {
+      if (ti < JOB_DONE && TYPESALT(ti)) {
+        int cnt = 0;
+        long long bytes = 0;
+        int salt_progress = (Numsalts > 500000);
+        line[0] = 0;
+        JSLF(PV, TYPESALT(ti), (unsigned char *)line);
+        while (PV) {
+          if (salt_progress && (cnt % 100000) == 0 && cnt > 0)
+            fprintf(stderr, "Preparing salts for %s: %d of %u\r", TYPENAME(ti), cnt, Numsalts);
+          /* Precompute MD5(salt) for types that need it */
+          if (ti == JOB_MD5_MD5SALTMD5PASS || ti == JOB_SHA1_MD5_MD5SALTMD5PASS ||
+              ti == JOB_SHA1_MD5_MD5SALTMD5PASS_SALT || ti == JOB_SHA1_MD5PEPPER_MD5SALTMD5PASS) {
+            Word_t *HPV;
+            JSLG(HPV, Typehashsalt[ti], (unsigned char *)line);
+            if (!HPV) {
+              unsigned char shash[16]; char *shex; int lc;
+              struct saltentry *se;
+              se = malloc_lock(sizeof(struct saltentry), "salthash");
+              if (strncmp(line, "$HEX[", 5) == 0) {
+                lc = get32(line + 5, (unsigned char *)workline, MAXLINE);
+                mymd5((char *)workline, lc, shash);
+              } else {
+                mymd5((char *)line, mystrlen(line), shash);
+              }
+              shex = (char *)malloc_lock(33, "salthash");
+              prmd5_32(shash, shex);
+              shex[32] = 0;
+              { int _sl = mystrlen(line);
+                se->salt = (char *)malloc_lock(_sl + 1, "salthash");
+                memcpy(se->salt, line, _sl + 1);
+              }
+              se->PV = PV;
+              se->saltlen = mystrlen(line);
+              se->hashsalt = shex;
+              se->hashlen = 32;
+              JSLI(HPV, Typehashsalt[ti], (unsigned char *)line);
+              if (HPV) *HPV = (Word_t)se;
+            }
+            cnt++; bytes += 33;
+          } else {
+            cnt++;
+            bytes += mystrlen(line) + 1;
+          }
+          JSLN(PV, TYPESALT(ti), (unsigned char *)line);
+        }
+        if (salt_progress)
+          fprintf(stderr, "Preparing salts for %s: %d done                    \n", Types[ti], cnt);
+        Typesaltcnt[ti] = cnt;
+        Typesaltbytes[ti] = bytes;
+        LIVESALTS(ti) = cnt;
+      }
+      J1N(RC, Dohash, ti);
     }
   }
   if (combo_pepper) {

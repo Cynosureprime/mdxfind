@@ -199,10 +199,10 @@ int Neon;
 #define bswap_64(x) __builtin_bswap64(x)
 #endif
 
-char *Version = "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.700 2026/12/03 00:14:33 dlr Exp dlr $";
+char *Version = "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.701 2026/12/03 08:21:23 dlr Exp dlr $";
 
 /* Parse the RCS revision out of Version[] for use as the GPU kernel cache
- * version stamp. Layout: "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.700 2026/12/03 00:14:33 dlr Exp dlr $".
+ * version stamp. Layout: "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.701 2026/12/03 08:21:23 dlr Exp dlr $".
  * Returns a pointer to a static buffer; safe to call multiple times. */
 __attribute__((unused)) const char *mdxfind_rev_string(void) {
     static char rev[32] = {0};
@@ -220,6 +220,9 @@ __attribute__((unused)) const char *mdxfind_rev_string(void) {
 }
 /*
  * $Log: mdxfind.c,v $
+ * Revision 1.701  2026/12/03 08:21:23  dlr
+ * DCC2 no longer shares the generated salt pool, and per-type salt counts are taken after the DCC2 -u/-U fold. gen_salts() gave every salted type without salts of its own the same generated Judy, DCC2 included; the DCC2 fold then inserted each userid as iter:user into that shared pool AFTER Typesaltcnt[] was counted. Each worker sizes its salt snapshot from that count, so every type on the pool snapshotted more salts than its buffer held and overran into saltpool: SIGSEGV, or memmove with a negative length. It needed a USER type (which generates userids) and DCC2 selected together, e.g. -m e1-e1028; minimal case -m e31,e918 -u users. Fix: gen_salts skips JOB_DCC2 (its salt must be iter:user, which no generated salt is), so the fold builds DCC2 its own Judy; and the count block in mdxmain.c moves after the fold, which also covers $DCC2$ hash lines combined with -u. The -z default 10240:6848 is unchanged. Verified: -m e31,e918 -u no longer crashes; DCC2 via -u cracks a generated vector; -z e918 output identical; -z e31 and e351 identical line sets to 1.700.
+ *
  * Revision 1.700  2026/12/03 00:14:33  dlr
  * User-defined types with a growing loop no longer run out of memory on long candidates (hx_vm.c 1.8, hx_vm.h 1.18). The hx VM reclaimed nothing until a password finished, so a loop such as d = d . f(x), once per character of the candidate, needed memory quadratic in the line length: 198 MB at 1,000 bytes, 782 MB at 2,000. A length-sorted wordlist brought its longest lines to every thread at once and the run stopped with "hx: arena alloc failed (268435456 bytes)". The VM now compacts the live values into a fresh block at each loop back-edge once the arena has overflowed, and drops a block over 16 MB back to 256 KB after each password. The largest block for such a type is now 2.2 MB at 2,000 bytes and 22 MB at 20,000. Results are byte-identical to the previous build. CORRECTION to 1.699 and to its companions gpu/metal_template.metal 1.24 and gpu_metal.m 1.164: the third measurement, 300 words x 8 rules x 26 salts, 76.9 s to 38.6 s, was SHA256CRYPT (e512), not SHA512CRYPT.
  *
@@ -12354,7 +12357,10 @@ char any=0;
   J1F(RC, Dohash, ti);
   while (RC) {
     if (ti < JOB_DONE) {
-      if ((TYPEOPTS(ti) & TYPEOPT_NEEDSALT) && !(TYPEOPTS(ti) & TYPEOPT_NEEDSJ) && !TYPESALT(ti) && !SaltArray) {
+      /* DCC2 is excluded: its salt is iter:user, which no generated salt is,
+       * and its -u/-U fold writes into TYPESALT -- sharing this pool would
+       * put those keys into every other type's salts. */
+      if ((TYPEOPTS(ti) & TYPEOPT_NEEDSALT) && !(TYPEOPTS(ti) & TYPEOPT_NEEDSJ) && !TYPESALT(ti) && !SaltArray && ti != JOB_DCC2) {
 	Dosalt[Dosaltcnt++] = ti;
         any = 1;
       }
