@@ -4,8 +4,14 @@
  * statistics).  Definitions live in exactly one .c file; this header carries
  * only includes, macros, types, static inline helpers and extern declarations.
  *
- * $Revision: 1.13 $
+ * $Revision: 1.15 $
  * $Log: mdxint.h,v $
+ * Revision 1.15  2026/12/04 00:57:12  dlr
+ * GPU heartbeat: extern gpu_dispatch_seq for the progress line.
+ *
+ * Revision 1.14  2026/12/03 20:49:08  dlr
+ * bf_chunks_done and BF_CHUNKS_AHEAD, for the brute-force producer run-ahead bound in mdxmain.c.
+ *
  * Revision 1.13  2026/11/30 02:52:27  dlr
  * mdx_u128 for keyspace totals: unsigned __int128 where the compiler has it, otherwise (the 32-bit ARM builds) a pair of 64-bit halves under the same interface, its 64x64 product built from 32-bit pieces; add, subtract, multiply by a 64-bit value with overflow flags, compare, to double, decimal text. MDX_U128_STRUCT forces the fallback for testing. struct MaskExp gains total128, split and nparts; MaskPairSum is 128-bit; MASK_PART_MAX, the largest brute-force part, defaults to 2^64 - 1 and only a test build lowers it.
  *
@@ -1078,6 +1084,8 @@ extern _Atomic int bf_dev_first_dispatch_done[BF_MAX_GPU_SLOTS];
 extern int BfMaskGpuUsable;
 extern uint64_t bf_rate_ema;
 extern uint32_t bf_chunks_produced;
+extern _Atomic uint32_t bf_chunks_done;
+extern _Atomic unsigned long long gpu_dispatch_seq;
 extern _Atomic int bf_first_feedback_seen;
 extern unsigned long long EstimatedTotalLines;
 extern volatile unsigned long long AutoCountTotalLines;
@@ -1157,6 +1165,11 @@ int user_decode(const char *key, char *dst);
  * a still-warming-up value; higher (e.g. 20) miss short BF runs entirely
  * (10-digit MD5 BF on a 1080 = 6 chunks total). 5 is the practical floor. */
 #define BF_SIDECAR_MIN_CHUNKS    5u
+/* BF chunks the producer may have queued per device beyond those finished:
+ * one running, the next packed, slack for host latency.  The servo sizes
+ * each chunk from the last finished one, so every chunk queued ahead is a
+ * chunk sized from stale feedback (mdxmain.c producer loop). */
+#define BF_CHUNKS_AHEAD          4
 #endif
 #endif
 #ifdef GPU_ENABLED

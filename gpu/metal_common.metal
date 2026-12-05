@@ -816,33 +816,58 @@ static inline uint bswap32(uint x) {
  * measures priv_mem_size ~ same band as MD5's 64-byte M[16] + 4-word
  * state (M[] alone amortises smaller; W[] is a one-shot allocation
  * inside this fn so the lifetime is short). */
+/* SHA-1 compression, fully unrolled with a rolling 16-word schedule.  The
+ * earlier form built W[80] and walked it with loops; Apple's compiler kept
+ * that array in memory rather than registers, and every SHA-1 type paid for
+ * it.  Measured on a standalone brute-force kernel (same candidates, same
+ * known-answer hit): Apple M1 219 -> 995 MH/s, Radeon Pro 580X 870 -> 1514.
+ * The macros are local to this function and undefined after it. */
+#define MTL_S1_F1(b,c,d) ((((c) ^ (d)) & (b)) ^ (d))
+#define MTL_S1_F2(b,c,d) ((b) ^ (c) ^ (d))
+#define MTL_S1_F3(b,c,d) (((b) & (c)) | (((b) | (c)) & (d)))
+#define MTL_S1_W(i) (w[(i) & 15] = rotl32(w[((i) - 3) & 15] ^ w[((i) - 8) & 15] \
+                                        ^ w[((i) - 14) & 15] ^ w[(i) & 15], (uint)1))
+#define MTL_S1_M(i) (w[(i)])
+#define MTL_S1_ST(F, K, a, b, c, d, e, x) \
+    { e += rotl32(a, (uint)5) + F(b, c, d) + (K) + (x); b = rotl32(b, (uint)30); }
+#define MTL_S1_R5(F, K, i, X) \
+    MTL_S1_ST(F, K, a, b, c, d, e, X(i))     MTL_S1_ST(F, K, e, a, b, c, d, X(i + 1)) \
+    MTL_S1_ST(F, K, d, e, a, b, c, X(i + 2)) MTL_S1_ST(F, K, c, d, e, a, b, X(i + 3)) \
+    MTL_S1_ST(F, K, b, c, d, e, a, X(i + 4))
 static inline void sha1_block(thread uint *state, thread const uint *M)
 {
-    uint W[80];
-    for (int i = 0; i < 16; i++) W[i] = M[i];
-    for (int i = 16; i < 80; i++)
-        W[i] = rotl32(W[i-3] ^ W[i-8] ^ W[i-14] ^ W[i-16], (uint)1);
-
+    uint w[16];
+    for (int i = 0; i < 16; i++) w[i] = M[i];
     uint a = state[0], b = state[1], c = state[2], d = state[3], e = state[4];
-    uint t;
-    for (int i = 0; i < 20; i++) {
-        t = rotl32(a, (uint)5) + ((b & c) | (~b & d)) + e + 0x5A827999u + W[i];
-        e = d; d = c; c = rotl32(b, (uint)30); b = a; a = t;
-    }
-    for (int i = 20; i < 40; i++) {
-        t = rotl32(a, (uint)5) + (b ^ c ^ d) + e + 0x6ED9EBA1u + W[i];
-        e = d; d = c; c = rotl32(b, (uint)30); b = a; a = t;
-    }
-    for (int i = 40; i < 60; i++) {
-        t = rotl32(a, (uint)5) + ((b & c) | (b & d) | (c & d)) + e + 0x8F1BBCDCu + W[i];
-        e = d; d = c; c = rotl32(b, (uint)30); b = a; a = t;
-    }
-    for (int i = 60; i < 80; i++) {
-        t = rotl32(a, (uint)5) + (b ^ c ^ d) + e + 0xCA62C1D6u + W[i];
-        e = d; d = c; c = rotl32(b, (uint)30); b = a; a = t;
-    }
+    MTL_S1_R5(MTL_S1_F1, 0x5A827999u,  0, MTL_S1_M)
+    MTL_S1_R5(MTL_S1_F1, 0x5A827999u,  5, MTL_S1_M)
+    MTL_S1_R5(MTL_S1_F1, 0x5A827999u, 10, MTL_S1_M)
+    MTL_S1_ST(MTL_S1_F1, 0x5A827999u, a, b, c, d, e, MTL_S1_M(15))
+    MTL_S1_ST(MTL_S1_F1, 0x5A827999u, e, a, b, c, d, MTL_S1_W(16))
+    MTL_S1_ST(MTL_S1_F1, 0x5A827999u, d, e, a, b, c, MTL_S1_W(17))
+    MTL_S1_ST(MTL_S1_F1, 0x5A827999u, c, d, e, a, b, MTL_S1_W(18))
+    MTL_S1_ST(MTL_S1_F1, 0x5A827999u, b, c, d, e, a, MTL_S1_W(19))
+    MTL_S1_R5(MTL_S1_F2, 0x6ED9EBA1u, 20, MTL_S1_W)
+    MTL_S1_R5(MTL_S1_F2, 0x6ED9EBA1u, 25, MTL_S1_W)
+    MTL_S1_R5(MTL_S1_F2, 0x6ED9EBA1u, 30, MTL_S1_W)
+    MTL_S1_R5(MTL_S1_F2, 0x6ED9EBA1u, 35, MTL_S1_W)
+    MTL_S1_R5(MTL_S1_F3, 0x8F1BBCDCu, 40, MTL_S1_W)
+    MTL_S1_R5(MTL_S1_F3, 0x8F1BBCDCu, 45, MTL_S1_W)
+    MTL_S1_R5(MTL_S1_F3, 0x8F1BBCDCu, 50, MTL_S1_W)
+    MTL_S1_R5(MTL_S1_F3, 0x8F1BBCDCu, 55, MTL_S1_W)
+    MTL_S1_R5(MTL_S1_F2, 0xCA62C1D6u, 60, MTL_S1_W)
+    MTL_S1_R5(MTL_S1_F2, 0xCA62C1D6u, 65, MTL_S1_W)
+    MTL_S1_R5(MTL_S1_F2, 0xCA62C1D6u, 70, MTL_S1_W)
+    MTL_S1_R5(MTL_S1_F2, 0xCA62C1D6u, 75, MTL_S1_W)
     state[0] += a; state[1] += b; state[2] += c; state[3] += d; state[4] += e;
 }
+#undef MTL_S1_F1
+#undef MTL_S1_F2
+#undef MTL_S1_F3
+#undef MTL_S1_W
+#undef MTL_S1_M
+#undef MTL_S1_ST
+#undef MTL_S1_R5
 
 /* --- SHA-256 round constants + helper macros (mirrors gpu_common.cl
  * lines 890-907). Constants namespaced MTL_SHA256_K per Pattern 2 to

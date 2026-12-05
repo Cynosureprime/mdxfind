@@ -359,3 +359,22 @@ static inline int template_digest_compare(thread const template_state &st,
                    (hashes_shown), (matched_idx), (dedup_mask), \
                    (ovr_set), (ovr_gid), (lane_gid)); \
     } while (0)
+
+/* -------- Standalone fast brute-force opt-in (template_bf_fast) -----------
+ * SHA256 is big-endian like SHA1, so TEMPLATE_BF_FAST == 1 selects the BE
+ * message assembly and the length word at M[15]; the prefilter probe word is
+ * the third state word byte-swapped to LE (the hz template_digest_compare
+ * hands to probe_compact_idx). Single 64-byte block only (candidate <= 55
+ * bytes), which every brute-force mask satisfies. Mirrors metal_sha1_core. */
+#define TEMPLATE_BF_FAST 1
+#define TEMPLATE_BF_LENGTH(M, len) ((M)[15] = (uint)(len) * 8u)
+#define TEMPLATE_BF_PROBE_Z(st) bswap32((st).h[2])
+static inline void template_bf_block(thread template_state &st,
+                                     thread const uint *M)
+{
+    /* Measured 2026-12-04 on an M2 Max: a 16-word rolling message schedule
+     * (vs sha256_block's uint W[64]) was BYTE-EXACT but SLOWER (0.317 vs 0.370
+     * GH/s) -- Apple's compiler schedules the flat W[64] better than the
+     * circular &15 indexing + i<16 branch. So keep the shared sha256_block. */
+    sha256_block(&st.h[0], M);
+}

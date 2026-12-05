@@ -120,6 +120,11 @@ typedef struct {
     uint h[HASH_WORDS];
 } template_state;
 
+/* Standalone BF prefilter (gpu_bruteforce.cl): this core byteswaps st.h[0..3]
+ * to LE before probe_compact_idx, so the prefilter must key on the swapped
+ * words to match the host-built bitmap. */
+#define TEMPLATE_PF_BSWAP 1
+
 /* template_init: install SHA1 IV into state.
  * Standard SHA1 initial hash values (RFC 3174 §6.1). */
 static inline void template_init(template_state *st) {

@@ -4,8 +4,20 @@
  * The hash engine, procjob and everything it calls, is in mdxfind.c; what
  * the two share is declared in mdxint.h.
  *
- * $Revision: 1.34 $
+ * $Revision: 1.38 $
  * $Log: mdxmain.c,v $
+ * Revision 1.38  2026/12/05 06:59:19  dlr
+ * Loaders and -m selection for e1066-e1070; auto-iterate hashcat modes 40047 and 40076; route RACF KDFAES passphrase by its header flag.
+ *
+ * Revision 1.37  2026/12/04 00:57:12  dlr
+ * GPU heartbeat in the progress line. gpu_heartbeat() renders " gpu#N" from gpu_dispatch_seq (empty when no GPU dispatch has happened, so CPU runs are unchanged); ReportStats appends it to the three Brute variants and the GPU wordlist line. When N does not advance between two status lines while a GPU run is live, the device has stalled. Confirmed advancing on Metal (M1) and OpenCL (GTX 1080).
+ *
+ * Revision 1.36  2026/12/03 20:49:08  dlr
+ * Brute-force chunk producer. On Metal the rate EMA seeds at 2 MH/s instead of 1 GH/s. The producer now waits while it is BF_CHUNKS_AHEAD chunks per device ahead of the chunks finished. It had been gated only by the free-job pool of maxt*32 jobs, so it queued hundreds of chunks ahead of the GPU, each sized from feedback hundreds of dispatches old: on an Apple M1 the servo held a 4.5M chunk for 276 dispatches while the GPU ran at 60 MH/s, and on a Radeon Pro 580X it kept a chunk sized for a rate the GPU had dropped below. With the bound it settles in about 7 dispatches. The wait gives up after 180 s with no chunk finishing.
+ *
+ * Revision 1.35  2026/12/03 15:39:42  dlr
+ * Metal: create only the kernels of the selected types. gpu_metal_compile_families takes op_sel[op] from Dohash instead of compiling all 84 registered families at startup; it still runs on the main thread. A cold start on an Apple M1 compiled 235 libraries in 331 seconds before an MD5 run, now 3 in under a second. On AMD the same loop was the startup stall that got Intel Mac Metal disabled. On x86_64 Metal is used only when -G names a device.
+ *
  * Revision 1.34  2026/12/03 08:21:23  dlr
  * DCC2 no longer shares the generated salt pool, and per-type salt counts are taken after the DCC2 -u/-U fold. gen_salts() gave every salted type without salts of its own the same generated Judy, DCC2 included; the DCC2 fold then inserted each userid as iter:user into that shared pool AFTER Typesaltcnt[] was counted. Each worker sizes its salt snapshot from that count, so every type on the pool snapshotted more salts than its buffer held and overran into saltpool: SIGSEGV, or memmove with a negative length. It needed a USER type (which generates userids) and DCC2 selected together, e.g. -m e1-e1028; minimal case -m e31,e918 -u users. Fix: gen_salts skips JOB_DCC2 (its salt must be iter:user, which no generated salt is), so the fold builds DCC2 its own Judy; and the count block in mdxmain.c moves after the fold, which also covers $DCC2$ hash lines combined with -u. The -z default 10240:6848 is unchanged. Verified: -m e31,e918 -u no longer crashes; DCC2 via -u cracks a generated vector; -z e918 output identical; -z e31 and e351 identical line sets to 1.700.
  *
@@ -3444,6 +3456,14 @@ void build_compact_table(void) {
 #endif
     NoMetal = 1;
   }
+#if defined(__APPLE__) && defined(METAL_GPU) && defined(__x86_64__)
+  /* Intel Mac: Metal only when -G names a device. AMD and Intel GPUs
+   * there are not yet proven with these kernels. */
+  {
+    extern int gpu_device_filter_set;
+    if (!NoMetal && !gpu_device_filter_set) NoMetal = 1;
+  }
+#endif
   if (!NoMetal) {
     int gpu_ok = -1;
 #if defined(__APPLE__) && defined(METAL_GPU)
@@ -5035,6 +5055,18 @@ static void stats_wake(void) {
   pthread_mutex_unlock(&Stats_mx);
 }
 
+/* GPU heartbeat for the progress line: " gpu#N" where N is the running count
+ * of GPU jobg dispatches (gpu_dispatch_seq, mdxfind.c).  When N does not move
+ * between two status lines while a GPU run is live, the device has stalled.
+ * Empty when no GPU dispatch has happened, so CPU runs are unchanged. */
+static const char *gpu_heartbeat(void) {
+    static char b[40];
+    unsigned long long s = atomic_load_explicit(&gpu_dispatch_seq, memory_order_relaxed);
+    if (s == 0ULL) { b[0] = 0; return b; }
+    snprintf(b, sizeof b, " gpu#%llu", s);
+    return b;
+}
+
 MDXALIGN void ReportStats(void *dummy) {
   int x;
   double stime, wtime, lps, hps;
@@ -5306,19 +5338,19 @@ MDXALIGN void ReportStats(void *dummy) {
       format_rate(dtotal, &dtotal, &tmult);
       if (BfSeqMulti && BfSeqParts > 1)
         fprintf(stderr, "Brute %s, mask %d/%d part %llu/%llu (%.1f%%), %.1f%s/%.1f%s "
-                "(%.1f%%), Found=%llu, %.2f%sh/s, '%s', ETA %s\n",
+                "(%.1f%%), Found=%llu, %.2f%sh/s, '%s', ETA %s%s\n",
                 Curfile, BfSeqIndex + 1, BfSeqCount, BfSeqPart + 1, BfSeqParts,
                 BruteForceTotal ? 100.0 * cur / BruteForceTotal : 0.0,
-                dprog, pmult, dtotal, tmult, pct, Totfound, hps, mult1, sample, eta);
+                dprog, pmult, dtotal, tmult, pct, Totfound, hps, mult1, sample, eta, gpu_heartbeat());
       else if (BfSeqMulti)
         fprintf(stderr, "Brute %s, mask %d/%d (%.1f%%), %.1f%s/%.1f%s (%.1f%%), "
-                "Found=%llu, %.2f%sh/s, '%s', ETA %s\n",
+                "Found=%llu, %.2f%sh/s, '%s', ETA %s%s\n",
                 Curfile, BfSeqIndex + 1, BfSeqCount,
                 BruteForceTotal ? 100.0 * cur / BruteForceTotal : 0.0,
-                dprog, pmult, dtotal, tmult, pct, Totfound, hps, mult1, sample, eta);
+                dprog, pmult, dtotal, tmult, pct, Totfound, hps, mult1, sample, eta, gpu_heartbeat());
       else
-      fprintf(stderr, "Brute %s, %.1f%s/%.1f%s (%.1f%%), Found=%llu, %.2f%sh/s, '%s', ETA %s\n",
-              Curfile, dprog, pmult, dtotal, tmult, pct, Totfound, hps, mult1, sample, eta);
+      fprintf(stderr, "Brute %s, %.1f%s/%.1f%s (%.1f%%), Found=%llu, %.2f%sh/s, '%s', ETA %s%s\n",
+              Curfile, dprog, pmult, dtotal, tmult, pct, Totfound, hps, mult1, sample, eta, gpu_heartbeat());
     } else {
       { unsigned long long total_est = EstimatedTotalLines;
         /* Authoritative count first, projection only until it lands. The '~'
@@ -5422,11 +5454,11 @@ MDXALIGN void ReportStats(void *dummy) {
           }
 #ifdef GPU_ENABLED
           if (gpujob_available())
-            tsfprintf(stderr, "Working on %s, w=%ld, gq=%d/%d, line %llu, %.2f lines/s (%.1f%%), %.2f%sh/s, Found=%llu, ETA%c%s\n",
+            tsfprintf(stderr, "Working on %s, w=%ld, gq=%d/%d, line %llu, %.2f lines/s (%.1f%%), %.2f%sh/s, Found=%llu, ETA%c%s%s\n",
                   Curfile, wq, gpujob_queue_depth(), gpujob_free_count(),
                   (RetiredLines_rate > 0 ? RetiredLines_now_snap : TotLines) + LowSkip,
                   RetiredLines_rate > 0 ? RetiredLines_rate : lps,
-                  100.0*progress_frac, hps, mult1, Totfound, prefix, eta);
+                  100.0*progress_frac, hps, mult1, Totfound, prefix, eta, gpu_heartbeat());
           else
 #endif
             tsfprintf(stderr, "Working on %s, w=%ld, line %llu, %.2f lines/s (%.1f%%), %.2f%sh/s, Found=%llu, ETA%c%s\n",
@@ -6819,6 +6851,38 @@ static void load_hash_file(gzFile gi, const char *filename, Pvoid_t *pDoload,
           }
           Foundcnt[JOB_WINPHONE]++;
           continue;
+        }
+      }
+    }
+    /* RACF KDFAES Passphrase (37500): same $racf-kdfaes$* wrapper as 14200, but the
+     * header's 7th byte is 0x40 (passphrase) rather than 0x80 (password).  Claimed here
+     * first when selected; the compute uses sha256(EBCDIC(phrase)) in place of the DES key. */
+    if (lf[JOB_RACFKDFAESPHRASE] && strncmp(line, "$racf-kdfaes$*", 14) == 0) {
+      int sl = mystrlen(line);
+      while (sl > 0 && (line[sl-1] == '\r' || line[sl-1] == '\n'))
+        line[--sl] = 0;
+      char *f1 = line + 14;
+      char *s2 = strchr(f1, '*');
+      if (s2 && (s2 - f1) >= 1 && (s2 - f1) <= 8) {
+        char *s3 = strchr(s2 + 1, '*');
+        if (s3 && (s3 - s2 - 1) == 32) {
+          char *s4 = strchr(s3 + 1, '*');
+          if (s4 && (s4 - s3 - 1) == 32 && (int)strlen(s4 + 1) == 32) {
+            /* header byte 6 = hex chars 12,13 of the header field (s2+1) */
+            int hb6 = (trhex[(unsigned char)s2[13]] << 4) | trhex[(unsigned char)s2[14]];
+            int hexok = 1;
+            char *hp;
+            for (hp = s2 + 1; hp < s4 + 33; hp++) {
+              if (hp == s3 || hp == s4) continue;
+              if (trhex[(unsigned char)*hp] > 15) { hexok = 0; break; }
+            }
+            if (hexok && hb6 == 0x40) {
+              JSLI(PV, JUDYJ(JOB_RACFKDFAESPHRASE), (unsigned char *)line);
+              Saltloaded[JOB_RACFKDFAESPHRASE] += store_typesalt(JOB_RACFKDFAESPHRASE, f1, s4 - f1);
+              Foundcnt[JOB_RACFKDFAESPHRASE]++;
+              continue;
+            }
+          }
         }
       }
     }
@@ -8526,6 +8590,78 @@ static void load_hash_file(gzFile gi, const char *filename, Pvoid_t *pDoload,
           if (PV) { if ((*PV)++ == 0) {Saltloaded[JOB_SHA1_CUSTOMUSERSALT]++;} }
           Foundcnt[JOB_SHA1_CUSTOMUSERSALT]++;
           continue;
+        }
+      }
+    }
+    /* PBKDF2-HMAC-SHA512(utf16le($pass)) (36600): sha512utf16le:ITER:b64salt:b64hash.
+     * Own JudyJ keyed on the full line; Typesalt holds the prefix before the last ':'. */
+    if (lf[JOB_PBKDF2_SHA512_UTF16LE] && strncmp(line, "sha512utf16le:", 14) == 0) {
+      for (x = 14; x < 200; x++)
+        if ((signed char)line[x] <= ' ' || (signed char)line[x] > 'z') break;
+      if (x < 200 && x > 20) {
+        line[x] = 0;
+        JSLI(PV, JUDYJ(JOB_PBKDF2_SHA512_UTF16LE), (unsigned char *)line);
+        { char *lastsep = strrchr(line, ':');
+          if (lastsep && lastsep > line) {
+            char savec = *lastsep;
+            *lastsep = 0;
+            JSLI(PV, TYPESALT(JOB_PBKDF2_SHA512_UTF16LE), (unsigned char *)line);
+            if (PV) { if ((*PV)++ == 0) {Saltloaded[JOB_PBKDF2_SHA512_UTF16LE]++;} }
+            *lastsep = savec;
+          }
+        }
+        Foundcnt[JOB_PBKDF2_SHA512_UTF16LE]++;
+        continue;
+      }
+    }
+    /* MSSQL (2025) (36601): 0x0300 + 8hex salt(4B) + 128hex PBKDF2-SHA512(utf16le(pass),salt,100000).
+     * Own JudyJ keyed on the full lowercased line; Typesalt holds the 8hex salt. */
+    if (lf[JOB_MSSQL2025] && len == 142 && strncasecmp(line, "0x0300", 6) == 0) {
+      int ok = 1;
+      for (x = 6; x < 142; x++)
+        if (!isxdigit((unsigned char)line[x])) { ok = 0; break; }
+      if (ok) {
+        char saltbuf[16];
+        for (x = 0; x < 142; x++) line[x] = tolower((unsigned char)line[x]);
+        JSLI(PV, JUDYJ(JOB_MSSQL2025), (unsigned char *)line);
+        memcpy(saltbuf, line + 6, 8); saltbuf[8] = 0;
+        Saltloaded[JOB_MSSQL2025] += store_typesalt(JOB_MSSQL2025, saltbuf, 8);
+        Foundcnt[JOB_MSSQL2025]++;
+        continue;
+      }
+    }
+    /* Teamspeak 3 (28300): $teamspeak$3$<28b64 hash>$<152b64 salt>.
+     * sha1(base64(sha1($pass)).$salt); full line keyed in JudyJ, salt in Typesalt. */
+    if (lf[JOB_TEAMSPEAK3] && len == 194 && strncmp(line, "$teamspeak$3$", 13) == 0) {
+      char *lastsep = strrchr(line, '$');
+      if (lastsep && (int)mystrlen(lastsep + 1) == 152) {
+        JSLI(PV, JUDYJ(JOB_TEAMSPEAK3), (unsigned char *)line);
+        Saltloaded[JOB_TEAMSPEAK3] += store_typesalt(JOB_TEAMSPEAK3, lastsep + 1, 152);
+        Foundcnt[JOB_TEAMSPEAK3]++;
+        continue;
+      }
+    }
+    /* RACF DES Passphrase (37400): USER*hexhash (user 1-8, hash 18-200 even hex).
+     * Full line (uppercased hex) keyed in JudyJ; username in Typesalt. */
+    if (lf[JOB_RACFPHRASE]) {
+      char *star = strchr(line, '*');
+      if (star && star > line && (star - line) <= 8) {
+        char *hexp = star + 1;
+        int hl = mystrlen(hexp);
+        if (hl >= 18 && hl <= 200 && (hl & 1) == 0) {
+          int ok = 1;
+          for (x = 0; x < hl; x++)
+            if (!isxdigit((unsigned char)hexp[x])) { ok = 0; break; }
+          if (ok) {
+            int ulen = star - line;
+            char uname[16];
+            memcpy(uname, line, ulen); uname[ulen] = 0;
+            for (x = 0; hexp[x]; x++) hexp[x] = toupper((unsigned char)hexp[x]);
+            JSLI(PV, JUDYJ(JOB_RACFPHRASE), (unsigned char *)line);
+            Saltloaded[JOB_RACFPHRASE] += store_typesalt(JOB_RACFPHRASE, uname, ulen);
+            Foundcnt[JOB_RACFPHRASE]++;
+            continue;
+          }
         }
       }
     }
@@ -12556,7 +12692,7 @@ union HashU curin;
             fprintf(stderr, "Unknown or unsupported hashcat mode %d\n", y);
             exit(1);
           } else {
-            if ((y == 4500 || y == 2600 || y == 2630 || y == 34400 || y == 21000 || y == 21400) && Maxiter < 2)
+            if ((y == 4500 || y == 2600 || y == 2630 || y == 34400 || y == 21000 || y == 21400 || y == 40047 || y == 40076) && Maxiter < 2)
               Maxiter = 2;
             if (y == 3500 && Maxiter < 3)
               Maxiter = 3;
@@ -13485,7 +13621,7 @@ badrule:
               fprintf(stderr, "-M: Unknown or unsupported hashcat mode %d\n", y);
               exit(1);
             }
-            if ((y == 4500 || y == 2600 || y == 2630 || y == 34400 || y == 21000 || y == 21400) && Maxiter < 2)
+            if ((y == 4500 || y == 2600 || y == 2630 || y == 34400 || y == 21000 || y == 21400 || y == 40047 || y == 40076) && Maxiter < 2)
               Maxiter = 2;
             if (y == 3500 && Maxiter < 3)
               Maxiter = 3;
@@ -15892,6 +16028,22 @@ usage:
           JSLI(PV, JUDYJ(JOB_RACF_KDFAES), (unsigned char *)"$racf-kdfaes$*USER*E7D7E66D000180000008003200100010*00112233445566778899AABBCCDDEEFF*0000000000000000000000000000000000000000");
         } else {
           J1U(RC, Dohash, JOB_RACF_KDFAES);
+        }
+      }
+    }
+    /* RACF-KDFAES-PHRASE: count entries or disable */
+    { long cnt = 0;
+      line[0] = 0;
+      JSLF(PV, JUDYJ(JOB_RACFKDFAESPHRASE), (unsigned char *)line);
+      while (PV) { cnt++; JSLN(PV, JUDYJ(JOB_RACFKDFAESPHRASE), (unsigned char *)line); }
+      if (cnt) {
+        fprintf(stderr, "Searching through %ld unique RACF-KDFAES-PHRASE hashes\n", cnt);
+      } else {
+        J1T(RC, Dohash, JOB_RACFKDFAESPHRASE);
+        if (RC && Printall) {
+          JSLI(PV, JUDYJ(JOB_RACFKDFAESPHRASE), (unsigned char *)"$racf-kdfaes$*USER*E7D7E66D000140000008003200100010*00112233445566778899AABBCCDDEEFF*0000000000000000000000000000000000000000");
+        } else {
+          J1U(RC, Dohash, JOB_RACFKDFAESPHRASE);
         }
       }
     }
@@ -18791,10 +18943,23 @@ usage:
       }
 #endif
 #if defined(__APPLE__) && defined(METAL_GPU)
-      /* Phase 1 Metal: the metallib was loaded at gpu_metal_init(); no
-       * lazy family compile is needed. Call the stub for symmetry with
-       * the OpenCL path and to keep mdxfind.c's GPU init flow uniform. */
-      gpu_metal_compile_families((unsigned int)-1);
+      /* Create the kernels of the selected types only (Dohash). */
+      {
+        unsigned char *opsel = calloc(JOB_DONE, 1);
+        Word_t oi = 0;
+        int orc;
+        if (!opsel) {
+          fprintf(stderr, "%s:%d: calloc(%d) failed\n", __FILE__, __LINE__, JOB_DONE);
+          exit(1);
+        }
+        J1F(orc, Dohash, oi);
+        while (orc) {
+          if (oi < JOB_DONE) opsel[oi] = 1;
+          J1N(orc, Dohash, oi);
+        }
+        gpu_metal_compile_families(opsel, JOB_DONE);
+        free(opsel);
+      }
       /* Phase 2c Metal: parallel linehints loop mirroring the OpenCL switch
        * at lines 48225-48297. Without this, JOB_MD5SALT (e31) falls through
        * to the rate/Livesalts floor of 512 words per dispatch (lines
@@ -19203,8 +19368,16 @@ usage:
                  * different rates (post-Phase-2 salted families slower);
                  * stale rate from previous op would mis-size the first
                  * chunk of the next op. */
+#if defined(__APPLE__) && defined(METAL_GPU)
+                /* Metal: start low and ramp up -- a dispatch sized above the
+                 * GPU's real rate is killed by the watchdog (see
+                 * mdx_gpu_bf_watchdog_bound in mdxfind.c). */
+                bf_rate_ema = 2000000ull;        /* 2 MH/s seed */
+#else
                 bf_rate_ema = 1000000000ull;     /* 1 GH/s seed */
+#endif
                 bf_chunks_produced = 0;
+                atomic_store_explicit(&bf_chunks_done, 0, memory_order_relaxed);
                 /* Phase 1.4b: per-op clear of the bootstrap-wait flag so
                  * each new op blocks once for chunk-0 feedback before
                  * sizing chunk 1. */
@@ -19268,6 +19441,31 @@ usage:
                   uint32_t this_mspw   = 0;
                   uint32_t this_inner_iter = 1u;
 #if defined(GPU_BF_CHUNK_PRODUCER)
+                  /* Bound the run-ahead.  The only other gate is the free-job
+                   * pool, maxt*32 jobs, so the producer queued up to ~500
+                   * chunks ahead of the GPU, each sized from feedback that was
+                   * already hundreds of dispatches old: on Metal the servo
+                   * held a 4.5M chunk for 276 dispatches while the M1 ran at
+                   * 60 MH/s, and held 4.8M on a 580X after its rate fell 3x.
+                   * BF_CHUNKS_AHEAD per device keeps one chunk running and
+                   * the next ones packed.  The wait gives up after 180 s with
+                   * no chunk finishing (an op whose first dispatch is a long
+                   * kernel compile); producing past it only queues more. */
+                  {
+                      int64_t _lim = (int64_t)BF_CHUNKS_AHEAD *
+                                     (int64_t)(num_devs_v > 0 ? num_devs_v : 1);
+                      uint32_t _seen = atomic_load_explicit(&bf_chunks_done,
+                                                            memory_order_relaxed);
+                      int _idle_us = 0;
+                      while ((int64_t)bf_chunks_produced - (int64_t)_seen >= _lim
+                             && _idle_us < 180 * 1000 * 1000) {
+                          usleep(2000);
+                          uint32_t _now = atomic_load_explicit(&bf_chunks_done,
+                                                               memory_order_relaxed);
+                          if (_now != _seen) { _seen = _now; _idle_us = 0; }
+                          else _idle_us += 2000;
+                      }
+                  }
                   if (adaptive_bf_chunk_size(MaskTotal, chunk_cursor,
                                              num_devs_v, x,
                                              &this_chunk,

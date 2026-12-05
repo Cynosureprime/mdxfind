@@ -328,6 +328,18 @@ static inline void template_iterate(thread template_state &st)
  * Mirrors gpu_sha1_packed.cl line 88-92's `for j: h[j] = bswap32(state[j])`
  * pattern verbatim. The 5th state word (h[4]) is NOT used by the
  * compact-table probe — only by EMIT_HIT_5 below. */
+/* Brute-force fast path: template_bf_fast (metal_template.metal) builds the
+ * whole single-block message itself -- candidate bytes, 0x80, bit length --
+ * in big-endian words, and calls this for the one compression. */
+#define TEMPLATE_BF_FAST 1
+#define TEMPLATE_BF_LENGTH(M, len) ((M)[15] = (uint)(len) * 8u)
+#define TEMPLATE_BF_PROBE_Z(st) bswap32((st).h[2])   /* hz in template_digest_compare */
+static inline void template_bf_block(thread template_state &st,
+                                     thread const uint *M)
+{
+    sha1_block(&st.h[0], M);
+}
+
 static inline int template_digest_compare(thread const template_state &st,
                                 device const uint *compact_fp,
                                 device const uint *compact_idx,

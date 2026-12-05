@@ -31937,7 +31937,46 @@ static const hx_program _hx_program_925 = {
     .has_emit  = 0,
 };
 
-/* eidx=926 e929 RACF-KDFAES : OUTLIER (hx.8 line 1031) */
+/* eidx=926 e929 RACF-KDFAES : `racf_kdfaes(pass, user, fromhex(salt2), fromhex(salt))` (hx.8 line 1031) */
+static const char *_hx_callnames_926[] = {
+    [0] = NULL,
+    [1] = NULL,
+    [2] = NULL,
+    [3] = NULL,
+    [4] = NULL,
+    [5] = NULL,
+    [6] = "racf_kdfaes",
+    [7] = NULL,
+};
+static const hx_inst _hx_code_926[8] = {
+    [0] = { .op = 0, .u.slot = 0 },
+    [1] = { .op = 0, .u.slot = 4 },
+    [2] = { .op = 0, .u.slot = 2 },
+    [3] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
+    [4] = { .op = 0, .u.slot = 1 },
+    [5] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
+    [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 4, .role = 0 } /* fn="racf_kdfaes" */ },
+    [7] = { .op = 6 },
+};
+static const char *_hx_varnames_926[5] = {
+    [0] = "pass",
+    [1] = "salt",
+    [2] = "salt2",
+    [3] = "pepper",
+    [4] = "user",
+};
+static const hx_program _hx_program_926 = {
+    .code      = (hx_inst *)_hx_code_926,
+    .ncode     = 8,
+    .strings   = NULL,
+    .strlens   = NULL,
+    .nstrings  = 0,
+    .varnames  = (char **)_hx_varnames_926,
+    .nvars     = 5,
+    .max_stack = 12,
+    .has_emit  = 0,
+};
+
 /* eidx=927 e930 TACACS : OUTLIER (hx.8 line 1032) */
 /* eidx=928 e931 APPLE-SECURE-NOTES : `pbkdf2_sha256(pass, salt, 20000, 32)` (hx.8 line 1033) */
 static const char *_hx_callnames_928[] = {
@@ -35899,6 +35938,162 @@ static const hx_program _hx_program_1062 = {
     .has_emit  = 0,
 };
 
+/* eidx=1063 e1066 PBKDF2-SHA512-UTF16 : `pbkdf2_sha512(utf16le(pass), salt, N, 64)` (hx.8 line 1192) */
+static const char *_hx_callnames_1063[] = {
+    [0] = NULL,
+    [1] = NULL,
+    [2] = NULL,
+    [3] = NULL,
+    [4] = NULL,
+    [5] = "pbkdf2_sha512",
+    [6] = NULL,
+};
+static const hx_inst _hx_code_1063[7] = {
+    [0] = { .op = 0, .u.slot = 0 },
+    [1] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
+    [2] = { .op = 0, .u.slot = 1 },
+    [3] = { .op = 0, .u.slot = 5 },
+    [4] = { .op = 2, .u.ival = (int64_t)64 },
+    [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 4, .role = 0 } /* fn="pbkdf2_sha512" */ },
+    [6] = { .op = 6 },
+};
+static const char *_hx_varnames_1063[6] = {
+    [0] = "pass",
+    [1] = "salt",
+    [2] = "salt2",
+    [3] = "pepper",
+    [4] = "user",
+    [5] = "N",
+};
+static const hx_program _hx_program_1063 = {
+    .code      = (hx_inst *)_hx_code_1063,
+    .ncode     = 7,
+    .strings   = NULL,
+    .strlens   = NULL,
+    .nstrings  = 0,
+    .varnames  = (char **)_hx_varnames_1063,
+    .nvars     = 6,
+    .max_stack = 12,
+    .has_emit  = 0,
+};
+
+/* eidx=1064 e1067 MSSQL2025 : `pbkdf2_sha512(utf16le(pass), salt, 100000, 64)` (hx.8 line 1193) */
+static const char *_hx_callnames_1064[] = {
+    [0] = NULL,
+    [1] = NULL,
+    [2] = NULL,
+    [3] = NULL,
+    [4] = NULL,
+    [5] = "pbkdf2_sha512",
+    [6] = NULL,
+};
+static const hx_inst _hx_code_1064[7] = {
+    [0] = { .op = 0, .u.slot = 0 },
+    [1] = { .op = 17, .u.conv = { .from = 1, .to = 2, .premap = 0, .policy = 0x0001 } /* convert utf8->utf16le [null] premap=none */ },
+    [2] = { .op = 0, .u.slot = 1 },
+    [3] = { .op = 2, .u.ival = (int64_t)100000 },
+    [4] = { .op = 2, .u.ival = (int64_t)64 },
+    [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 4, .role = 0 } /* fn="pbkdf2_sha512" */ },
+    [6] = { .op = 6 },
+};
+static const char *_hx_varnames_1064[5] = {
+    [0] = "pass",
+    [1] = "salt",
+    [2] = "salt2",
+    [3] = "pepper",
+    [4] = "user",
+};
+static const hx_program _hx_program_1064 = {
+    .code      = (hx_inst *)_hx_code_1064,
+    .ncode     = 7,
+    .strings   = NULL,
+    .strlens   = NULL,
+    .nstrings  = 0,
+    .varnames  = (char **)_hx_varnames_1064,
+    .nvars     = 5,
+    .max_stack = 12,
+    .has_emit  = 0,
+};
+
+/* eidx=1065 e1068 TEAMSPEAK3 : `sha1(base64(sha1(pass)) . salt)` (hx.8 line 1194) */
+static const char *_hx_callnames_1065[] = {
+    [0] = NULL,
+    [1] = "sha1",
+    [2] = NULL,
+    [3] = NULL,
+    [4] = NULL,
+    [5] = "sha1",
+    [6] = NULL,
+};
+static const hx_inst _hx_code_1065[7] = {
+    [0] = { .op = 0, .u.slot = 0 },
+    [1] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
+    [2] = { .op = 17, .u.conv = { .from = 9, .to = 11, .premap = 0, .policy = 0x0000 } /* convert raw->base64 [] premap=none */ },
+    [3] = { .op = 0, .u.slot = 1 },
+    [4] = { .op = 5 },
+    [5] = { .op = 4, .u.call = { .entry = NULL, .nargs = 1, .role = 0 } /* fn="sha1" */ },
+    [6] = { .op = 6 },
+};
+static const char *_hx_varnames_1065[5] = {
+    [0] = "pass",
+    [1] = "salt",
+    [2] = "salt2",
+    [3] = "pepper",
+    [4] = "user",
+};
+static const hx_program _hx_program_1065 = {
+    .code      = (hx_inst *)_hx_code_1065,
+    .ncode     = 7,
+    .strings   = NULL,
+    .strlens   = NULL,
+    .nstrings  = 0,
+    .varnames  = (char **)_hx_varnames_1065,
+    .nvars     = 5,
+    .max_stack = 10,
+    .has_emit  = 0,
+};
+
+/* eidx=1066 e1069 RACFPHRASE : OUTLIER (hx.8 line 1195) */
+/* eidx=1067 e1070 RACF-KDFAES-PHRASE : `racf_kdfaes_phrase(pass, user, fromhex(salt2), fromhex(salt))` (hx.8 line 1198) */
+static const char *_hx_callnames_1067[] = {
+    [0] = NULL,
+    [1] = NULL,
+    [2] = NULL,
+    [3] = NULL,
+    [4] = NULL,
+    [5] = NULL,
+    [6] = "racf_kdfaes_phrase",
+    [7] = NULL,
+};
+static const hx_inst _hx_code_1067[8] = {
+    [0] = { .op = 0, .u.slot = 0 },
+    [1] = { .op = 0, .u.slot = 4 },
+    [2] = { .op = 0, .u.slot = 2 },
+    [3] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
+    [4] = { .op = 0, .u.slot = 1 },
+    [5] = { .op = 17, .u.conv = { .from = 10, .to = 9, .premap = 0, .policy = 0x0100 } /* convert hex->raw [lenient] premap=none */ },
+    [6] = { .op = 4, .u.call = { .entry = NULL, .nargs = 4, .role = 0 } /* fn="racf_kdfaes_phrase" */ },
+    [7] = { .op = 6 },
+};
+static const char *_hx_varnames_1067[5] = {
+    [0] = "pass",
+    [1] = "salt",
+    [2] = "salt2",
+    [3] = "pepper",
+    [4] = "user",
+};
+static const hx_program _hx_program_1067 = {
+    .code      = (hx_inst *)_hx_code_1067,
+    .ncode     = 8,
+    .strings   = NULL,
+    .strlens   = NULL,
+    .nstrings  = 0,
+    .varnames  = (char **)_hx_varnames_1067,
+    .nvars     = 5,
+    .max_stack = 12,
+    .has_emit  = 0,
+};
+
 const struct hx_spec_entry hx_specs_data[] = {
     { .job_enum = 1, .name = "MD5", .expression = "md5(pass)", .hx8_line = 11, .is_outlier = 0, .compile_failed = 0, .program = &_hx_program_0, .call_names = _hx_callnames_0, .emit_class = 0, .note_ref = 0, .drift_ok = 1 },
     { .job_enum = 2, .name = "MD5UC", .expression = "md5_uc(pass)", .hx8_line = 12, .is_outlier = 0, .compile_failed = 0, .program = &_hx_program_1, .call_names = _hx_callnames_1, .emit_class = 0, .note_ref = 0, .drift_ok = 2 },
@@ -36826,7 +37021,7 @@ const struct hx_spec_entry hx_specs_data[] = {
     { .job_enum = 926, .name = "AS400-DES", .expression = "upper(as400_des(pass, salt))", .hx8_line = 1028, .is_outlier = 0, .compile_failed = 0, .program = &_hx_program_923, .call_names = _hx_callnames_923, .emit_class = 0, .note_ref = 0, .drift_ok = 0 },
     { .job_enum = 927, .name = "PS-TOKEN", .expression = "sha1(fromhex(salt) . utf16le(pass))", .hx8_line = 1029, .is_outlier = 0, .compile_failed = 0, .program = &_hx_program_924, .call_names = _hx_callnames_924, .emit_class = 0, .note_ref = 0, .drift_ok = 3 },
     { .job_enum = 928, .name = "WINPHONE", .expression = "sha256(utf16le(pass) . fromhex(salt))", .hx8_line = 1030, .is_outlier = 0, .compile_failed = 0, .program = &_hx_program_925, .call_names = _hx_callnames_925, .emit_class = 0, .note_ref = 0, .drift_ok = 3 },
-    { .job_enum = 929, .name = "RACF-KDFAES", .expression = "", .hx8_line = 1031, .is_outlier = 1, .compile_failed = 0, .program = NULL, .call_names = NULL, .emit_class = 0, .note_ref = 0, .drift_ok = 0 },
+    { .job_enum = 929, .name = "RACF-KDFAES", .expression = "racf_kdfaes(pass, user, fromhex(salt2), fromhex(salt))", .hx8_line = 1031, .is_outlier = 0, .compile_failed = 0, .program = &_hx_program_926, .call_names = _hx_callnames_926, .emit_class = 0, .note_ref = 0, .drift_ok = 0 },
     { .job_enum = 930, .name = "TACACS", .expression = "", .hx8_line = 1032, .is_outlier = 1, .compile_failed = 0, .program = NULL, .call_names = NULL, .emit_class = 0, .note_ref = 0, .drift_ok = 0 },
     { .job_enum = 931, .name = "APPLE-SECURE-NOTES", .expression = "pbkdf2_sha256(pass, salt, 20000, 32)", .hx8_line = 1033, .is_outlier = 0, .compile_failed = 0, .program = &_hx_program_928, .call_names = _hx_callnames_928, .emit_class = 0, .note_ref = 0, .drift_ok = 0 },
     { .job_enum = 932, .name = "CRAMMD5-DOVECOT", .expression = "", .hx8_line = 1034, .is_outlier = 1, .compile_failed = 0, .program = NULL, .call_names = NULL, .emit_class = 0, .note_ref = 0, .drift_ok = 0 },
@@ -36963,8 +37158,13 @@ const struct hx_spec_entry hx_specs_data[] = {
     { .job_enum = 1063, .name = "SHA1PASSUSERPASSUSER", .expression = "sha1(pass . user . pass . user)", .hx8_line = 1189, .is_outlier = 0, .compile_failed = 0, .program = &_hx_program_1060, .call_names = _hx_callnames_1060, .emit_class = 0, .note_ref = 0, .drift_ok = 1 },
     { .job_enum = 1064, .name = "MD5LMCOLONNTLMUC", .expression = "md5(upper(lm(pass)) . \":\" . upper(md4(utf16le(pass))))", .hx8_line = 1190, .is_outlier = 0, .compile_failed = 0, .program = &_hx_program_1061, .call_names = _hx_callnames_1061, .emit_class = 0, .note_ref = 0, .drift_ok = 1 },
     { .job_enum = 1065, .name = "MD5-3xMD5UC", .expression = "h=upper(md5(pass)); md5(h . h . h)", .hx8_line = 1191, .is_outlier = 0, .compile_failed = 0, .program = &_hx_program_1062, .call_names = _hx_callnames_1062, .emit_class = 0, .note_ref = 0, .drift_ok = 0 },
+    { .job_enum = 1066, .name = "PBKDF2-SHA512-UTF16", .expression = "pbkdf2_sha512(utf16le(pass), salt, N, 64)", .hx8_line = 1192, .is_outlier = 0, .compile_failed = 0, .program = &_hx_program_1063, .call_names = _hx_callnames_1063, .emit_class = 0, .note_ref = 0, .drift_ok = 0 },
+    { .job_enum = 1067, .name = "MSSQL2025", .expression = "pbkdf2_sha512(utf16le(pass), salt, 100000, 64)", .hx8_line = 1193, .is_outlier = 0, .compile_failed = 0, .program = &_hx_program_1064, .call_names = _hx_callnames_1064, .emit_class = 0, .note_ref = 0, .drift_ok = 0 },
+    { .job_enum = 1068, .name = "TEAMSPEAK3", .expression = "sha1(base64(sha1(pass)) . salt)", .hx8_line = 1194, .is_outlier = 0, .compile_failed = 0, .program = &_hx_program_1065, .call_names = _hx_callnames_1065, .emit_class = 0, .note_ref = 0, .drift_ok = 0 },
+    { .job_enum = 1069, .name = "RACFPHRASE", .expression = "T{", .hx8_line = 1195, .is_outlier = 1, .compile_failed = 0, .program = NULL, .call_names = NULL, .emit_class = 0, .note_ref = 0, .drift_ok = 0 },
+    { .job_enum = 1070, .name = "RACF-KDFAES-PHRASE", .expression = "racf_kdfaes_phrase(pass, user, fromhex(salt2), fromhex(salt))", .hx8_line = 1198, .is_outlier = 0, .compile_failed = 0, .program = &_hx_program_1067, .call_names = _hx_callnames_1067, .emit_class = 0, .note_ref = 0, .drift_ok = 0 },
 };
-const int hx_specs_count = 1063;
+const int hx_specs_count = 1068;
 
 const struct hx_spec_entry *hx_specs_lookup(int job_enum) {
     for (int i = 0; i < hx_specs_count; i++)

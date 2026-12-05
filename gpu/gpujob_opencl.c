@@ -111,7 +111,9 @@ extern unsigned long long MaskTotal;
  * Atomic stores are memory_order_relaxed — sloppy is fine; producer just
  * wants any recent rate sample. */
 extern _Atomic uint64_t bf_dev_wall_us[];
+extern _Atomic unsigned long long gpu_dispatch_seq;  /* heartbeat */
 extern _Atomic uint64_t bf_dev_chunk_total[];
+extern _Atomic uint32_t bf_chunks_done;   /* producer run-ahead bound */
 /* Phase 1.7c (2026-05-09): per-slot first-dispatch flag — see mdxfind.c
  * for the rationale. The very first BF dispatch on a slot includes the
  * per-op template JIT (~12 s); skip the atomic_store on that first
@@ -1457,6 +1459,8 @@ st_resume:
                             _gpu_words[my_slot] += g->packed_count;
                             if (nhits > 0) _gpu_hits[my_slot] += nhits;
                         }
+                        atomic_fetch_add_explicit(&gpu_dispatch_seq, 1,
+                                                  memory_order_relaxed);
                         if (gpu_dispatch_trace_enabled == 1) {
                             uint32_t _xor_fp = gpu_packed_xor(g->packed_buf, g->packed_pos);
                             uint64_t _tuples =
@@ -1500,6 +1504,7 @@ st_resume:
                 }
                 if (!_proto_fired) {
                 if (my_slot < MAX_GPU_SLOTS) _gpu_batches[my_slot]++;
+                atomic_fetch_add_explicit(&gpu_dispatch_seq, 1, memory_order_relaxed);
                 gpu_dispatch_trace_init();
                 uint64_t _disp_t0 = gpu_now_us();
                 if (my_slot < MAX_GPU_SLOTS && _gpu_first_us[my_slot] == 0)
@@ -1545,6 +1550,9 @@ st_resume:
                  * the rate-EMA bootstrap. Mark the slot done on first call
                  * but skip the store; subsequent (clean) dispatches store
                  * normally. */
+                if (g->bf_chunk)
+                    atomic_fetch_add_explicit(&bf_chunks_done, 1,
+                                              memory_order_relaxed);
                 if (g->bf_chunk && my_slot < MAX_GPU_SLOTS) {
                     if (!atomic_load_explicit(
                             &bf_dev_first_dispatch_done[my_slot],

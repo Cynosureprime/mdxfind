@@ -8,6 +8,16 @@
  * When compiled standalone (HX_STANDALONE), includes basic hash functions
  * via OpenSSL.  When linked into hashpipe, hash functions are registered
  * dynamically from hashpipe's type registry.
+ *
+ * $Revision: 1.24 $
+ *
+ * $Log: hx_func.c,v $
+ * Revision 1.24  2026/12/05 06:59:20  dlr
+ * Add the racf_kdfaes_phrase builtin for the RACF KDFAES passphrase construction.
+ *
+ * Revision 1.23  2026/12/03 13:39:48  dlr
+ * bcrypt(): the raw-salt encoder no longer reads past the 16-byte salt buffer. The loop ran i = 0, 3, ... 15, so its last pass read sbuf[16] and sbuf[17]: undefined behaviour, flagged by gcc -O3 -Waggressive-loop-optimizations. It now encodes five 3-byte groups and then byte 15 alone as two characters, exactly as crypt_blowfish encodes a salt. Output is unchanged: the out-of-bounds bits only reached the low 4 bits of the 22nd character, which crypt_blowfish discards on decode and masks with 0x30 on output. Verified: four raw salts (three 16-byte, one 5-byte) give the same $2b$ string as their correctly pre-encoded form, identical to the released macOS and Linux builds. Also adds the Revision and Log keywords.
+ *
  */
 
 #include <stdio.h>
@@ -440,7 +450,9 @@ static void fn_bcrypt(hx_func_entry *self, hx_val *args, int nargs,
 		unsigned char sbuf[16];
 		memset(sbuf, 0, 16);
 		memcpy(sbuf, sb, slen);
-		for (i = 0; i < 16; i += 3) {
+		/* bcrypt uses exactly 22 chars of base64 for 16 bytes: five
+		 * 3-byte groups, then byte 15 alone as two characters. */
+		for (i = 0; i < 15; i += 3) {
 			unsigned int v = (sbuf[i] << 16) |
 			                 (sbuf[i+1] << 8) | sbuf[i+2];
 			b64salt[o++] = bc[(v >> 18) & 0x3f];
@@ -448,8 +460,9 @@ static void fn_bcrypt(hx_func_entry *self, hx_val *args, int nargs,
 			b64salt[o++] = bc[(v >> 6) & 0x3f];
 			b64salt[o++] = bc[v & 0x3f];
 		}
-		/* bcrypt uses exactly 22 chars of base64 for 16 bytes */
-		b64salt[22] = '\0';
+		b64salt[o++] = bc[sbuf[15] >> 2];
+		b64salt[o++] = bc[(sbuf[15] << 4) & 0x3f];
+		b64salt[o] = '\0';
 		snprintf(setting, sizeof(setting), "$2b$%02d$%s", cost, b64salt);
 	}
 
@@ -3349,6 +3362,142 @@ static void fn_racf_kdfaes(hx_func_entry *self, hx_val *args, int nargs,
 	emit_digest(aesout, 16, result, arena, role);
 }
 
+/* racf_kdfaes_phrase(pass, user, header, salt) -- IBM RACF KDFAES PASSPHRASE
+ * (hashcat 37500).  Identical memory-hard PBKDF2-HMAC-SHA256 + AES-256-ECB as
+ * racf_kdfaes, except Phase 1: no DES.  The PBKDF2 HMAC key is
+ *   sha256(EBCDIC(passphrase)) || 0x00000000 || (passlen*8 big-endian)  (40 bytes)
+ * used for the whole memory-filling phase; phases 4-6 use the 32-byte running key,
+ * exactly as racf_kdfaes.  The header's 7th byte is 0x40 (passphrase) vs 0x80. */
+static void fn_racf_kdfaes_phrase(hx_func_entry *self, hx_val *args, int nargs,
+                                  hx_val *result, hx_arena *arena, uint8_t role)
+{
+	const char *pdata = args[0].data;
+	const char *udata = args[1].data;
+	const char *hdata = args[2].data;
+	const char *sdata = args[3].data;
+	int plen = args[0].len, ulen = args[1].len;
+	unsigned char euser[16];
+	unsigned char header[16], salt16[16];
+	unsigned char key40[40], key[32], outbuf[32], U[32], prelast[32];
+	unsigned char ppe[128], pbsalt[64], stmp[128];
+	unsigned char *membuf;
+	unsigned char aeskey[32], aesout[16];
+	AES_KEY ak;
+	int mem_fac, rep_fac, pbkdf_iters, mem_fac_raw;
+	int i, j, k, slen;
+	unsigned int hmlen = 32;
+	(void)self; (void)nargs;
+
+	if (plen > 100) plen = 100;
+	if (args[2].len < 16 || args[3].len < 16) {
+		memset(aesout, 0, 16);
+		emit_digest(aesout, 16, result, arena, role);
+		return;
+	}
+	memcpy(header, hdata, 16);
+	memcpy(salt16, sdata, 16);
+
+	mem_fac_raw = ((int)header[8] << 8) | header[9];
+	rep_fac     = ((int)header[10] << 8) | header[11];
+	if (mem_fac_raw < 1 || mem_fac_raw > 15 || rep_fac < 1) {
+		memset(aesout, 0, 16);
+		emit_digest(aesout, 16, result, arena, role);
+		return;
+	}
+	mem_fac = (1 << mem_fac_raw) / 32;
+	if (mem_fac < 1) {
+		memset(aesout, 0, 16);
+		emit_digest(aesout, 16, result, arena, role);
+		return;
+	}
+	pbkdf_iters = rep_fac * 100;
+
+	/* Phase 1: key40 = sha256(EBCDIC(passphrase)) || 0 || (passlen*8 BE) */
+	for (i = 0; i < plen; i++) ppe[i] = hx_a2e[(unsigned char)pdata[i]];
+	SHA256(ppe, plen, key40);
+	memset(key40 + 32, 0, 8);
+	{ unsigned int vv = (unsigned int)plen * 8;
+	  key40[36] = (vv >> 24) & 0xff; key40[37] = (vv >> 16) & 0xff;
+	  key40[38] = (vv >> 8) & 0xff;  key40[39] = vv & 0xff; }
+
+	/* Username -> standard EBCDIC, pad to 8 with 0x40 */
+	for (i = 0; i < 8; i++) {
+		unsigned char c = (i < ulen) ? (unsigned char)udata[i] : ' ';
+		if (c >= 'a' && c <= 'z') c -= 32;
+		euser[i] = hx_a2e[c];
+	}
+
+	/* Phase 3: memory-filling PBKDF2-HMAC-SHA256 loop, HMAC key = key40 (40 bytes) */
+	membuf = (unsigned char *)hx_arena_alloc(arena, (size_t)mem_fac * 32);
+	memcpy(pbsalt, salt16, 16);
+	pbsalt[16] = (mem_fac >> 24) & 0xff;
+	pbsalt[17] = (mem_fac >> 16) & 0xff;
+	pbsalt[18] = (mem_fac >>  8) & 0xff;
+	pbsalt[19] = (mem_fac      ) & 0xff;
+	slen = 20;
+
+	for (i = 0; i < mem_fac; i++) {
+		memcpy(stmp, pbsalt, slen);
+		stmp[slen]   = 0; stmp[slen+1] = 0;
+		stmp[slen+2] = 0; stmp[slen+3] = 1;
+		HMAC(EVP_sha256(), key40, 40, stmp, slen + 4, U, &hmlen);
+		memcpy(outbuf, U, 32);
+		for (j = 1; j < pbkdf_iters; j++) {
+			if (j == pbkdf_iters - 1) memcpy(prelast, U, 32);
+			HMAC(EVP_sha256(), key40, 40, U, 32, U, &hmlen);
+			for (k = 0; k < 32; k++) outbuf[k] ^= U[k];
+		}
+		memcpy(membuf + (size_t)i * 32, outbuf, 32);
+		memcpy(pbsalt, prelast, 16);
+		memcpy(pbsalt + 16, outbuf, 32);
+		slen = 48;
+	}
+
+	/* Phase 4: transposition pass (key = 32-byte running output) */
+	memcpy(key, outbuf, 32);
+	for (i = 0; i < mem_fac; i++) {
+		uint32_t n_val = ((uint32_t)key[28] << 24)
+		               | ((uint32_t)key[29] << 16)
+		               | ((uint32_t)key[30] << 8)
+		               |  (uint32_t)key[31];
+		int n_key = n_val & (mem_fac - 1);
+		memcpy(stmp, membuf + (size_t)n_key * 32, 32);
+		stmp[32] = 0; stmp[33] = 0; stmp[34] = 0; stmp[35] = 1;
+		HMAC(EVP_sha256(), key, 32, stmp, 36, outbuf, &hmlen);
+		memcpy(membuf + (size_t)i * 32, outbuf, 32);
+		memcpy(key, outbuf, 32);
+	}
+
+	/* Phase 5: final PBKDF2 over (mem_fac-1)*32 bytes */
+	{
+		int final_slen = (mem_fac - 1) * 32;
+		unsigned char *fs;
+		memset(membuf + (size_t)(mem_fac - 1) * 32, 0, 32);
+		fs = (unsigned char *)hx_arena_alloc(arena, final_slen + 8);
+		memcpy(fs, membuf, final_slen);
+		fs[final_slen]   = 0; fs[final_slen+1] = 0;
+		fs[final_slen+2] = 0; fs[final_slen+3] = 1;
+		HMAC(EVP_sha256(), key, 32, fs, final_slen + 4, U, &hmlen);
+		memcpy(outbuf, U, 32);
+		for (j = 1; j < pbkdf_iters; j++) {
+			HMAC(EVP_sha256(), key, 32, U, 32, U, &hmlen);
+			for (k = 0; k < 32; k++) outbuf[k] ^= U[k];
+		}
+		memcpy(aeskey, outbuf, 32);
+	}
+
+	/* Phase 6: AES-256-ECB encrypt EBCDIC user (pad to 16 with 0x00) */
+	{
+		unsigned char pt[16];
+		memset(pt, 0, 16);
+		memcpy(pt, euser, 8);
+		AES_set_encrypt_key(aeskey, 256, &ak);
+		AES_encrypt(pt, aesout, &ak);
+	}
+
+	emit_digest(aesout, 16, result, arena, role);
+}
+
 /* ---- axcrypt(pass, salt, iter) — AxCrypt AES Key Wrap KDF ----
  * Algorithm per mdxfind.c:19274-19345 (forward path):
  *   KEK = (sha1(pass)[0..15]) XOR salt[0..15]
@@ -6136,6 +6285,7 @@ hx_func_entry hx_func_table[HX_MAX_FUNCS] = {
 	{ "sap_bcode",     fn_sap_bcode,      0, NULL, 0, ROLES_DIGEST, ROLE_HEX },
 	{ "as400_des",     fn_as400_des,      0, NULL, 0, ROLES_DIGEST, ROLE_HEX },
 	{ "racf_kdfaes",   fn_racf_kdfaes,    0, NULL, 0, ROLES_DIGEST, ROLE_HEX },
+	{ "racf_kdfaes_phrase", fn_racf_kdfaes_phrase, 0, NULL, 0, ROLES_DIGEST, ROLE_HEX },
 	{ "aes_unwrap",    fn_aes_unwrap,     0, NULL, 0, ROLES_NONE,   ROLE_DEFAULT },
 	{ "besder_encode", fn_besder_encode,  0, NULL, 0, ROLES_NONE,   ROLE_DEFAULT },
 	{ "dahua_encode",  fn_dahua_encode,   0, NULL, 0, ROLES_NONE,   ROLE_DEFAULT },

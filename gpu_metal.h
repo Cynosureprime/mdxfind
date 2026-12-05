@@ -141,13 +141,14 @@ int gpu_metal_set_overflow(int dev_idx,
 void gpu_metal_set_op(int dev_idx, int op);
 void gpu_metal_set_max_iter(int dev_idx, int max_iter);
 
-/* Compile the requested kernel families. Phase 1 stub:
- *   - If (fam_mask & (1u << FAM_MD5UNSALTED)) is set: no-op (library is
- *     already loaded at gpu_metal_init time; PSO is lazy at first
- *     dispatch).
- *   - Other family bits in fam_mask are silently ignored in Phase 1.
- * Mirrors gpu_opencl_compile_families. */
-void gpu_metal_compile_families(unsigned int fam_mask);
+/* Create the kernels (PSOs) of every registered family whose op is
+ * selected: op_sel[op] != 0, for 0 <= op < nops. NULL compiles them all.
+ * Runs on the main thread (Apple Silicon worker-thread PSO crash). */
+void gpu_metal_compile_families(const unsigned char *op_sel, int nops);
+/* GPU readings for the end-of-run summary (PerformanceStatistics); a
+ * diagnostic only.  sample() rate-limits itself to one read per ~2 s. */
+void gpu_metal_perf_sample(void);
+void gpu_metal_perf_report(FILE *f);
 
 /* Dispatch one packed batch of (word_offset, packed_words) through the
  * Metal MD5 template kernel. Phase 1 supports JOB_MD5 only; any other
@@ -168,6 +169,24 @@ uint32_t *gpu_metal_dispatch_md5_rules(int dev_idx,
     uint64_t mask_start, uint32_t mask_offset_per_word, uint32_t bf_num_masks,
     uint32_t inner_iter,
     int bf_fast_eligible);
+
+/* Asynchronous brute-force fast-path pipeline (holds the discrete-AMD macOS
+ * clock governor off its minimum by keeping >=2 command buffers queued).
+ * submit() commits one unsalted template_bf_fast chunk WITHOUT waiting and
+ * returns a ring-slot index (>=0), -1 if the shape is not bf_fast-eligible
+ * (caller uses the synchronous gpu_metal_dispatch_md5_rules instead), or -2
+ * if the ring is full (caller must collect an outstanding slot, then retry).
+ * collect() waits on a slot, drains its hits into the shared host buffer it
+ * returns (*nhits_out set), repopulates the slot-0 replay globals for the
+ * caller's immediate single-threaded hit replay, publishes the chunk's GPU
+ * time to the BF servo, bumps bf_chunks_done, and frees the slot.  Only the
+ * single-threaded GPU worker calls these.  See gpu_metal.m for the full
+ * contract. */
+int gpu_metal_bf_fast_submit(int dev_idx, int op,
+    uint32_t num_words, uint64_t mask_start, uint32_t mask_offset_per_word,
+    uint32_t bf_num_masks, uint32_t inner_iter);
+uint32_t *gpu_metal_bf_fast_collect(int slot, int *nhits_out);
+uint64_t gpu_metal_bf_fast_last_us(void);
 
 
 /* Phase 2b row 3: bind a mask charset table + per-position sizes to the
@@ -431,6 +450,10 @@ struct gpu_metal_family {
      *                  use the default policy (BCRYPT=8 today; eventually
      *                  the dispatch site stops hardcoding the op check and
      *                  reads this field instead).
+     * bf_fast:         1 when the family core defines TEMPLATE_BF_FAST, so
+     *                  its mask-only library carries template_bf_fast, the
+     *                  single-block brute-force kernel (metal_template.metal).
+     *                  The dispatch uses it for a pure brute-force chunk.
      * fam_idx:         populated by a post-registration walk in
      *                  gpu_metal_init -- index into the parallel
      *                  metal_family_libs[][] / metal_family_psos[][] arrays
@@ -440,6 +463,7 @@ struct gpu_metal_family {
     const char *core_str;
     void *base_macros;
     uint16_t dispatch_tg_size;
+    uint8_t bf_fast;
     int fam_idx;
 };
 

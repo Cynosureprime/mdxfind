@@ -1,6 +1,9 @@
 #!/bin/bash
-# $Revision: 1.6 $
+# $Revision: 1.7 $
 # $Log: build_metallib.sh,v $
+# Revision 1.7  2026/12/03 15:39:12  dlr
+# Build the embedded MD5 metallib at macos-metal2.4 instead of metal3.0. The kernels use no Metal 3 feature, and a metal3.0 library will not load on a Metal 2 GPU such as the Radeon Pro 580X: deployment target not supported on this device. Apple Silicon loads it unchanged.
+#
 # Revision 1.6  2026/05/12 16:47:16  dlr
 # Phase 2a plumbing: link gpujob_metal.o, remove Phase 1 stubs from gpu_metal.m, add metal_md5_rules.metal to build_metallib.sh family list. The new worker thread (gpu/gpujob_metal.m rev 1.1, 800 LOC mirror of gpujob_opencl.c subset) takes over the gpujob_init+gpujob_available+gpujob_shutdown symbol exports; Phase 1 stubs in gpu_metal.m at EOF deleted (would duplicate-symbol-link otherwise). Makefile adds gpu/gpujob_metal.o build rule and link prereq. build_metallib.sh per-family compile gets metal_md5_rules.metal added so the metallib link includes the rules walker. Validation on nutshack: Phase 1 regression clean (cell 1 still 500==500 byte-exact CPU/Metal); stderr now prints Metal GPU: 1 gpujob thread started [40 batch buffers]. Kernel-side rules-engine integration (GPU_TEMPLATE_HAS_RULES block in metal_template.metal + rules PSO in gpu_metal.m) is the next dispatch.
 #
@@ -51,7 +54,7 @@ FAMILIES=(
 
 # Build options: -DHASH_WORDS=4 -DHASH_BLOCK_BYTES=64 are MD5-specific.
 # Phase 2+ families pass family-specific defines.
-COMMON_OPTS="-std=metal3.0 -O3 -Wall"
+COMMON_OPTS="-std=macos-metal2.4 -O3 -Wall"
 
 TMPDIR="$(mktemp -d /tmp/mdxfind_metallib.XXXXXX)"
 trap 'rm -rf "$TMPDIR"' EXIT

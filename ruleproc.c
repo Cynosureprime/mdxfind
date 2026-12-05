@@ -41,9 +41,12 @@ int HasSSSE3;
 extern unsigned char trhex[];
 extern int b64_encode(char *clrstr, char *b64dst, int inlen);
 
-static char *Version __attribute__((unused)) = "$Header: /Users/dlr/src/mdfind/RCS/ruleproc.c,v 1.52 2026/12/02 04:40:04 dlr Exp dlr $";
+static char *Version __attribute__((unused)) = "$Header: /Users/dlr/src/mdfind/RCS/ruleproc.c,v 1.53 2026/12/05 06:59:20 dlr Exp dlr $";
 /*
  * $Log: ruleproc.c,v $
+ * Revision 1.53  2026/12/05 06:59:20  dlr
+ * Decode the hashcat hex escape (backslash x HH) on every character operand, not only on append and prepend.
+ *
  * Revision 1.52  2026/12/02 04:40:04  dlr
  * A ? in a character operand that is not followed by a class letter is a literal ?. rule_parse_class_operand (ruleproc.c) and read_class_operand (ruleproc32.c) refused it as an invalid class, so hashcat's @? (purge every ?) was a bad rule line: a hashcat rule file loses @? x25 o0) and every rule like it. Now ? followed by the end of the rule, a space or any character that names no class is a literal ? and the operand ends there; ?? is still the literal escape, ? followed by a class letter is still a class, and the hashcat ~? form still requires a class. This applies to every verb with a character operand, @ s e ! / ( ) = and %, in both rule engines alike. @?d still purges digits here where hashcat purges ? and then duplicates; that one reading cannot match both. The UTF-32 compiler also tested a codepoint after ? as a class letter by truncating it to a char, so U+0164 read as d; only an ASCII letter is tested now. Verified: nine rules covering every such verb on words containing ?, identical output in byte mode and under -8, and on a GTX 1080 the GPU emits exactly the CPU's 14 of 14 in both modes with 9 of 9 rules GPU-eligible.
  *
@@ -1163,6 +1166,28 @@ int packrules_len(char *line, int *packedlen) {
   char *t, *s, *d, c, lbuf[10240], n,c1;
   int x, y, rulefail = 0;
 
+  /* hashcat \xHH hex escape (lowercase x, exactly two hex digits) -> its byte,
+   * on EVERY operand, matching hashcat's rp_cpu.c.  An in-place pre-pass so the
+   * insert/overwrite/substitute/purge/reject verbs (i o s @ ! / ( ) = % B v ...)
+   * decode it, not only $ and ^ (which PARSEHEX still handles below).  procrule's
+   * octal and \X extensions stay $/^-only and are untouched here, as are the
+   * s9\ and s\1 shapes (a backslash NOT followed by x + two hex digits).  A rule
+   * with no such escape is copied byte-for-byte, so established rules are
+   * unchanged (2 of 9.1M local corpus lines carry the shape; both are hashcat
+   * hex inserts the old reader mis-parsed into the wrong keyspace). */
+  { char *rp = line, *wp = line;
+    while (*rp) {
+      if (rp[0] == '\\' && rp[1] == 'x' &&
+          trhex[(unsigned char)rp[2]] < 16 && trhex[(unsigned char)rp[3]] < 16) {
+        *wp++ = (char)((trhex[(unsigned char)rp[2]] << 4) |
+                        trhex[(unsigned char)rp[3]]);
+        rp += 4;
+      } else {
+        *wp++ = *rp++;
+      }
+    }
+    *wp = 0;
+  }
 
   s = d = line;
   while ((c = *s++)) {

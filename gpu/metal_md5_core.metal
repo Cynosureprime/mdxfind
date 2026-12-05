@@ -199,6 +199,23 @@ static inline void template_iterate(thread template_state &st, uint algo_mode)
     md5_block(st.h[0], st.h[1], st.h[2], st.h[3], M);
 }
 
+/* Brute-force fast path: template_bf_fast (metal_template.metal) builds the
+ * whole single-block message itself -- candidate bytes, 0x80, bit length --
+ * and calls this for the one compression on the template_init'd state.  MD5 is
+ * LITTLE-endian, so TEMPLATE_BF_FAST == 2 selects the little-endian byte shift
+ * in the template, the 64-bit bit length sits in the low word M[14] (word 15
+ * stays 0 for the single-block cap of 55 bytes), and the third probe word is
+ * st.h[2] verbatim -- template_digest_compare hands probe_compact_idx the state
+ * words unswapped (unlike SHA-1, whose big-endian state needs bswap32). */
+#define TEMPLATE_BF_FAST 2
+#define TEMPLATE_BF_LENGTH(M, len) ((M)[14] = (uint)(len) * 8u)
+#define TEMPLATE_BF_PROBE_Z(st) ((st).h[2])   /* hz in template_digest_compare */
+static inline void template_bf_block(thread template_state &st,
+                                     thread const uint *M)
+{
+    md5_block(st.h[0], st.h[1], st.h[2], st.h[3], M);
+}
+
 /* template_digest_compare: probe the compact table with state's first 4
  * digest words. Wrapper around probe_compact_idx.
  *

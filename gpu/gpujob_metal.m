@@ -232,8 +232,10 @@ extern unsigned long long MaskTotal;
  * Metal that one carries the per-family PSO JIT, which is the same
  * contamination the OpenCL side excludes for clBuildProgram. */
 extern _Atomic uint64_t bf_dev_wall_us[];
+extern _Atomic unsigned long long gpu_dispatch_seq;  /* heartbeat */
 extern _Atomic uint64_t bf_dev_chunk_total[];
 extern _Atomic int      bf_dev_first_dispatch_done[];
+extern _Atomic uint32_t bf_chunks_done;   /* producer run-ahead bound */
 /* Charset rows live in the MTLBuffer owned by gpu_metal.m; the host-side
  * descriptor for hit-replay reconstruction needs the actual character
  * tables, so gpujob_metal.m would need a pointer to them. Phase 2b
@@ -1270,6 +1272,181 @@ void gpujob_return_free(struct jobg *g) {
     }
 }
 
+/* Heartbeat + async BF entry points (gpu_metal.m). */
+extern int gpu_metal_bf_fast_submit(int dev_idx, int op, uint32_t num_words,
+    uint64_t mask_start, uint32_t mask_offset_per_word, uint32_t bf_num_masks,
+    uint32_t inner_iter);
+extern uint32_t *gpu_metal_bf_fast_collect(int slot, int *nhits_out);
+extern uint64_t gpu_metal_bf_fast_last_us(void);
+
+/* ---- Dedicated hit replay for the ASYNC brute-force fast path ----
+ *
+ * The async BF pipeline (gpu_metal.m) collects a chunk DIFFERENT from the one
+ * the worker-loop body just packed, so it cannot reuse the in-body canonical
+ * replay: that block reads packing-phase locals and is nested past local
+ * initializers a jump would skip.  This is a FAITHFUL SUBSET of that canonical
+ * replay for exactly the shape gpu_metal_bf_fast_submit admits -- UNSALTED, one
+ * synthetic no-rule pass (gpu_rule_count == 1, ridx == 0, empty word, no
+ * applyrule), no mask PREPEND, no `-a` dot axis -- so the candidate is the
+ * APPEND-mask string alone.  Every surviving line mirrors the canonical decode
+ * (combined_ridx divmod, mask_idx_abs = bf_mask_start + widx*offset + local,
+ * append-char decode via gpu_mask_charsets_host, checkhash at the op's hexlen,
+ * the same Tothash accounting).  Equivalence is VALIDATED by diffing async-on
+ * vs async-off (synchronous path) recovered sets on the same workload; a future
+ * parity-correct form would extract the canonical replay into one function both
+ * paths call.  Preconditions are GUARANTEED by submit's eligibility test and
+ * re-checked here: a violation is a wiring bug, fatal rather than a silent wrong
+ * answer. */
+static void metal_bf_replay(struct jobg *g, uint32_t *hits, int nhits,
+                            struct job *sjob, union HashU *curin,
+                            uint64_t *p_hashcnt, uint64_t *p_found)
+{
+    if (gpu_mask_n_prepend != 0 || gpu_dispatch_dot_base[0] != 0ull
+        || gpu_rule_count != 1 || gpu_mask_n_append < 1) {
+        char _hn[256];
+        if (gethostname(_hn, sizeof(_hn)) != 0) _hn[0] = 0;
+        _hn[sizeof(_hn) - 1] = 0;
+        fprintf(stderr,
+            "FATAL %s:%d metal_bf_replay: preconditions violated "
+            "(n_prepend=%d dot_base=%llu rule_count=%d n_append=%d op=%d) on %s "
+            "-- the async BF path was handed a shape it cannot replay\n",
+            __FILE__, __LINE__, gpu_mask_n_prepend,
+            (unsigned long long)gpu_dispatch_dot_base[0], gpu_rule_count,
+            gpu_mask_n_append, g->op, _hn[0] ? _hn : "(unknown)");
+        exit(1);
+    }
+
+    if (hits && nhits > 0) {
+        int stored = nhits > GPU_PACKED_MAX_HITS ? GPU_PACKED_MAX_HITS : nhits;
+        int hexlen = metal_gpu_hash_words(g->op) * 8;
+        uint64_t mask_size = (gpu_dispatch_mask_size[0] > 0)
+                           ? gpu_dispatch_mask_size[0] : 1ull;
+        int napp = gpu_mask_n_append;
+        if (napp > 32) napp = 32;
+        /* npre == 0, so mask_idx_abs decodes entirely into the append axis. */
+        uint64_t append_combos = 1ull;
+        for (int j = 0; j < napp; j++) {
+            int sz = MASK_WIRE_SZ(gpu_mask_sizes[j]);
+            if (sz <= 0) sz = 1;
+            append_combos *= (uint64_t)sz;
+        }
+        if (append_combos == 0ull) append_combos = 1ull;
+
+        for (int h = 0; h < stored; h++) {
+            uint32_t *entry        = hits + h * GPU_HIT_STRIDE;
+            uint32_t widx          = entry[0];
+            uint32_t combined_ridx = entry[1];
+            int      iter_num      = (int)entry[2];
+
+            uint32_t mask_idx = (uint32_t)((uint64_t)combined_ridx % mask_size);
+            uint32_t ridx     = (uint32_t)((uint64_t)combined_ridx / mask_size);
+            if (widx >= g->packed_count) continue;
+            if (ridx != 0u) continue;     /* BF: only the synthetic no-rule pass */
+
+            int hw = metal_gpu_hash_words(g->op);
+            if (hw > 16) hw = 16;
+            for (int w = 0; w < hw; w++) curin->i[w] = entry[3 + w];
+
+            uint64_t mask_idx_abs = (uint64_t)g->bf_mask_start
+                + (uint64_t)widx * (uint64_t)g->bf_offset_per_word
+                + (uint64_t)mask_idx;
+            uint64_t append_idx = mask_idx_abs % append_combos;
+
+            char append_chars[32];
+            {
+                uint64_t remaining = append_idx;
+                for (int k = 0; k < napp; k++) {
+                    int i   = napp - 1 - k;
+                    int sz  = MASK_WIRE_SZ(gpu_mask_sizes[i]);
+                    if (sz <= 0) sz = 1;
+                    int pidx = (int)(remaining % (uint64_t)sz);
+                    remaining /= (uint64_t)sz;
+                    append_chars[i] = (char)gpu_mask_charsets_host[i][pidx];
+                }
+            }
+            /* Empty word (BF synthetic pass): candidate is the append chars. */
+            for (int i = 0; i < napp; i++) sjob->line[i] = append_chars[i];
+            sjob->line[napp] = 0;
+            sjob->clen       = napp;
+            sjob->pass       = sjob->line;
+            sjob->Ruleindex  = 0;
+
+            checkhash(curin, hexlen, iter_num, sjob);
+        }
+
+        if (sjob->outlen > 0) {
+            fwrite(sjob->outbuf, sjob->outlen, 1, stdout);
+            fflush(stdout);
+            sjob->outlen = 0;
+        }
+    }
+
+    /* Hash accounting for this chunk's slice (mirror of the in-body tail:
+     * packed_count * rule_count * mask_size * iter(1) * Maxiter). */
+    uint64_t mask_acct = (gpu_dispatch_mask_size[0] > 0)
+        ? gpu_dispatch_mask_size[0]
+        : ((g->bf_num_masks > 0u) ? (uint64_t)g->bf_num_masks : 1ull);
+    uint64_t per = (uint64_t)g->packed_count *
+                   (uint64_t)(gpu_rule_count > 0 ? gpu_rule_count : 1) *
+                   mask_acct * 1ull * (uint64_t)Maxiter;
+    *p_hashcnt += per;
+    /* GPU[0] summary telemetry: the async path does not run through the
+     * synchronous dispatch that normally fills these, so update them here. */
+    _gpu_rules_hashes += per;
+    _gpu_busy_us      += gpu_metal_bf_fast_last_us();
+    if (_gpu_first_us == 0) _gpu_first_us = gpu_now_us();
+    _gpu_last_us = gpu_now_us();
+    if (*p_hashcnt > 10000000 || *p_found > 0) {
+        atomic_fetch_add(&Tothash, *p_hashcnt);
+        atomic_fetch_add(&Totfound, *p_found);
+        *p_hashcnt = 0;
+        *p_found = 0;
+    }
+}
+
+/* Reset a jobg's per-batch fields and return it to its origin free list.
+ * Identical to the body of the `return_jobg:` label (minus the self-test
+ * restore, which never applies to an async BF chunk), so the async BF path
+ * can return a chunk DIFFERENT from the one the loop body popped. */
+static void metal_bf_return_jobg(struct jobg *g)
+{
+    g->next = NULL;
+    g->count = 0;
+    g->passbuf_pos = 0;
+    g->word_stride = 0;
+    g->packed = 0;
+    g->packed_count = 0;
+    g->packed_pos = 0;
+    g->rules_engine = 0;
+    g->bf_chunk = 0;
+    g->bf_mask_start = 0;
+    g->bf_offset_per_word = 0;
+    g->bf_num_masks = 0;
+    g->bf_inner_iter = 0;
+    g->bf_fast_eligible = 0;
+    if (g->slot_kind == JOBG_KIND_RULES) {
+        possess(GPURulesFreeWaiting);
+        if (GPURulesFreeTail) {
+            *GPURulesFreeTail = g;
+            GPURulesFreeTail = &(g->next);
+        } else {
+            GPURulesFreeHead = g;
+            GPURulesFreeTail = &(g->next);
+        }
+        twist(GPURulesFreeWaiting, BY, +1);
+    } else {
+        possess(GPULegacyFreeWaiting);
+        if (GPULegacyFreeTail) {
+            *GPULegacyFreeTail = g;
+            GPULegacyFreeTail = &(g->next);
+        } else {
+            GPULegacyFreeHead = g;
+            GPULegacyFreeTail = &(g->next);
+        }
+        twist(GPULegacyFreeWaiting, BY, +1);
+    }
+}
+
 /* ---- Worker thread ----
  *
  * Single worker (Metal is single-device Phase 2a). The slot's
@@ -1335,8 +1512,42 @@ static void gpujob_metal_worker(void *arg) {
         exit(1);
     }
 
+    /* Async brute-force in-flight FIFO (see gpu_metal.m's async BF ring).  A
+     * BF-fast chunk is submitted without waiting and parked here with its
+     * jobg; the oldest is collected + replayed + returned once BF_INFLIGHT
+     * chunks are outstanding, so >=2 command buffers stay queued on the GPU
+     * and the discrete-AMD clock governor never sees it idle.  Capacity is
+     * one past the ring depth so a full ring always has a free FIFO cell. */
+#define BF_INFLIGHT 3            /* == METAL_BF_RING in gpu_metal.m */
+#define BF_FIFO_CAP (BF_INFLIGHT + 1)
+    int           bf_fifo_slot[BF_FIFO_CAP];
+    struct jobg  *bf_fifo_g[BF_FIFO_CAP];
+    int           bf_fifo_head = 0, bf_fifo_count = 0;
+
     while (1) {
         possess(GPUWorkWaiting);
+        /* If no new work is queued but BF chunks are still in flight, DRAIN the
+         * oldest (collect + replay + return) rather than block.  Without this a
+         * run that produced fewer than BF_INFLIGHT chunks -- the common 1-2
+         * chunk case -- would park those chunks in the ring forever (the
+         * steady-state collect only fires at count==BF_INFLIGHT), and the
+         * producer would wait on bf_chunks_done that never advances: a
+         * deadlock.  peek_lock needs the lock possessed, which it is. */
+        if (bf_fifo_count > 0 && peek_lock(GPUWorkWaiting) == 0) {
+            twist(GPUWorkWaiting, BY, 0);   /* release possession, count unchanged */
+            int          cslot = bf_fifo_slot[bf_fifo_head];
+            struct jobg *cg    = bf_fifo_g[bf_fifo_head];
+            bf_fifo_head = (bf_fifo_head + 1) % BF_FIFO_CAP;
+            bf_fifo_count--;
+            int cn = 0;
+            uint32_t *ch = gpu_metal_bf_fast_collect(cslot, &cn);
+            _gpu_words += cg->packed_count;
+            if (cn > 0) _gpu_hits += (uint64_t)cn;
+            _gpu_batches++;
+            metal_bf_replay(cg, ch, cn, &synthetic_job, &curin, &hashcnt, &found);
+            metal_bf_return_jobg(cg);
+            continue;
+        }
         wait_for(GPUWorkWaiting, NOT_TO_BE, 0);
         struct jobg *g = GPUWorkHead;
         GPUWorkHead = g->next;
@@ -1348,6 +1559,22 @@ static void gpujob_metal_worker(void *arg) {
 
         /* --- Sentinel handling --- */
         if (g->op == 2000) {
+            /* Drain every outstanding async BF chunk (collect + replay +
+             * return) before shutting the worker down. */
+            while (bf_fifo_count > 0) {
+                int          cslot = bf_fifo_slot[bf_fifo_head];
+                struct jobg *cg    = bf_fifo_g[bf_fifo_head];
+                bf_fifo_head = (bf_fifo_head + 1) % BF_FIFO_CAP;
+                bf_fifo_count--;
+                int cn = 0;
+                uint32_t *ch = gpu_metal_bf_fast_collect(cslot, &cn);
+                _gpu_words += cg->packed_count;
+                if (cn > 0) _gpu_hits += (uint64_t)cn;
+                _gpu_batches++;
+                metal_bf_replay(cg, ch, cn, &synthetic_job, &curin,
+                                &hashcnt, &found);
+                metal_bf_return_jobg(cg);
+            }
             g->next = NULL;
             if (g->slot_kind == JOBG_KIND_RULES) {
                 possess(GPURulesFreeWaiting);
@@ -1401,6 +1628,62 @@ st_resume:
         uint32_t *hits = NULL;
 
         if (g->count == 0 && !g->packed) goto return_jobg;
+
+        /* ---- Async brute-force fast-path routing ----
+         * Submit an eligible unsalted BF chunk WITHOUT waiting and park it in
+         * the in-flight FIFO; collect + replay + return the oldest once
+         * BF_INFLIGHT are outstanding, so >=2 command buffers stay queued and
+         * the discrete-AMD clock governor never parks the card.  A chunk the
+         * fast path cannot serve (-1) falls through to the synchronous body
+         * below unchanged.  Not during the self-test (it runs synchronously). */
+        if (!mtl_st_cur && g->bf_chunk) {
+            int bslot = gpu_metal_bf_fast_submit(0, g->op, g->packed_count,
+                            g->bf_mask_start, g->bf_offset_per_word,
+                            g->bf_num_masks, g->bf_inner_iter);
+            if (bslot == -2) {
+                /* Ring full (defensive -- the target-depth collect below
+                 * normally frees a slot first): drain the oldest, then retry. */
+                int          cslot = bf_fifo_slot[bf_fifo_head];
+                struct jobg *cg    = bf_fifo_g[bf_fifo_head];
+                bf_fifo_head = (bf_fifo_head + 1) % BF_FIFO_CAP;
+                bf_fifo_count--;
+                int cn = 0;
+                uint32_t *ch = gpu_metal_bf_fast_collect(cslot, &cn);
+                _gpu_words += cg->packed_count;
+                if (cn > 0) _gpu_hits += (uint64_t)cn;
+                _gpu_batches++;
+                metal_bf_replay(cg, ch, cn, &synthetic_job, &curin,
+                                &hashcnt, &found);
+                metal_bf_return_jobg(cg);
+                bslot = gpu_metal_bf_fast_submit(0, g->op, g->packed_count,
+                            g->bf_mask_start, g->bf_offset_per_word,
+                            g->bf_num_masks, g->bf_inner_iter);
+            }
+            if (bslot >= 0) {
+                int tail = (bf_fifo_head + bf_fifo_count) % BF_FIFO_CAP;
+                bf_fifo_slot[tail] = bslot;
+                bf_fifo_g[tail]    = g;
+                bf_fifo_count++;
+                if (bf_fifo_count < BF_INFLIGHT)
+                    continue;   /* keep filling the pipe before collecting */
+                /* At target depth: collect the oldest, replay it, return it. */
+                int          cslot = bf_fifo_slot[bf_fifo_head];
+                struct jobg *cg    = bf_fifo_g[bf_fifo_head];
+                bf_fifo_head = (bf_fifo_head + 1) % BF_FIFO_CAP;
+                bf_fifo_count--;
+                int cn = 0;
+                uint32_t *ch = gpu_metal_bf_fast_collect(cslot, &cn);
+                _gpu_words += cg->packed_count;
+                if (cn > 0) _gpu_hits += (uint64_t)cn;
+                _gpu_batches++;
+                metal_bf_replay(cg, ch, cn, &synthetic_job, &curin,
+                                &hashcnt, &found);
+                metal_bf_return_jobg(cg);
+                continue;
+            }
+            /* bslot == -1: not bf_fast-eligible; fall through to the
+             * synchronous dispatch body below. */
+        }
 
         synthetic_job.op = g->op;
         synthetic_job.flags = g->flags;
@@ -1734,6 +2017,8 @@ st_resume:
             }
 
             uint64_t _disp_t1 = gpu_now_us();
+            atomic_fetch_add_explicit(&gpu_dispatch_seq, 1, memory_order_relaxed);
+            gpu_metal_perf_sample();
             _gpu_words      += g->packed_count;
             if (nhits > 0) _gpu_hits += (uint64_t)nhits;
             _gpu_busy_us    += (_disp_t1 - _disp_t0);
@@ -1743,24 +2028,25 @@ st_resume:
              * gpu/gpujob_opencl.c:1437-1465 exactly, including the
              * first-dispatch suppression and the inner_iter factor.
              *
-             * INERT UNTIL THE PRODUCER IS WIDENED.  g->bf_chunk is 0 on
-             * every Metal job today: the BF chunk producer and the procjob
-             * short-circuit that set it are both still
-             * `#if defined(OPENCL_GPU)` in mdxfind.c (the producer at the
-             * `use_bf_chunks` arm, the short-circuit at the procjob entry).
-             * This block is the PREREQUISITE for lifting those gates, not
-             * the lift: without a writer here the servo's bootstrap wait
-             * (`bf_chunks_produced >= 2 * num_live`) can never be satisfied
-             * on Metal and every multi-chunk brute-force op would stall to
-             * the 180 s safety cap -- which is the exact failure the
-             * OpenCL side has already been through twice (mdxfind.c 1.598
-             * and the num_live/active-count fix after it).
+             * This is the SYNCHRONOUS BF arm, reached by BF chunks the async
+             * fast path declines (salted BF, or any shape bf_fast cannot
+             * serve).  The producer WAS widened off OPENCL_GPU (mdxfind.c log
+             * "Brute force on Metal: widen the chunk-as-job producer"), so
+             * g->bf_chunk is live on Metal -- unsalted bf_fast chunks are
+             * handled earlier by the async ring (which writes the same servo
+             * atomics from gpu_metal_bf_fast_collect), and whatever reaches
+             * here is a sync BF chunk whose wall this block feeds back.  The
+             * earlier "INERT UNTIL THE PRODUCER IS WIDENED / g->bf_chunk is 0
+             * on every Metal job" note was stale and is removed.
              *
              * Metal is single-device in this backend -- every dispatch
              * goes to dev_idx 0 and gpujob_metal runs ONE worker thread --
              * so slot 0 is the whole of it.  That is also why no
              * gpu_metal_active_device_count() is needed to read these back:
              * num_live is 1 by construction. */
+            if (g->bf_chunk)
+                atomic_fetch_add_explicit(&bf_chunks_done, 1,
+                                          memory_order_relaxed);
             if (g->bf_chunk) {
                 const int _bf_slot = 0;   /* single Metal device/worker */
                 if (!atomic_load_explicit(&bf_dev_first_dispatch_done[_bf_slot],
@@ -2382,19 +2668,14 @@ st_resume:
                  * widx * g->bf_offset_per_word unconditionally.  Both terms
                  * are 0 on an unchunked run, so that case is unchanged.
                  *
-                 * What is still missing on Metal is the PRODUCER, not the
-                 * decode: the `use_bf_chunks` arm and the procjob BF
-                 * short-circuit in mdxfind.c are both still
-                 * `#if defined(OPENCL_GPU)`, so g->bf_chunk is 0 on every
-                 * Metal job and pure brute force runs on the CPU.  Measured
-                 * on dev1 (M1) 2026-10-05: `-m e1 -f <hash> '?d?d?d?d'`
-                 * gives 10,000 candidates at 5.91 K H/s with NO
-                 * `Metal GPU[0]` summary line at all, while wordlist+mask
-                 * (`-n '?d?d'` with a wordlist) DOES dispatch -- 7 batches,
-                 * 20,001 words, 2,000,100 hashes, 1 hit -- and so does
-                 * rules+mask.  A warning here would therefore fire on the
-                 * first correct BF dispatch, so it is gone rather than
-                 * reworded. */
+                 * The PRODUCER is now present on Metal too (mdxfind.c log
+                 * "Brute force on Metal: widen the chunk-as-job producer"),
+                 * so g->bf_chunk is live here.  Unsalted bf_fast chunks are
+                 * served by the async ring and its dedicated metal_bf_replay
+                 * and never reach this loop; a SALTED or otherwise bf_fast-
+                 * ineligible BF chunk does, and decodes correctly here.  The
+                 * earlier note that the producer "is still missing on Metal
+                 * / g->bf_chunk is 0 on every Metal job" was stale. */
 
                 for (int h = 0; h < stored; h++) {
                     uint32_t *entry = hits + h * GPU_HIT_STRIDE;
@@ -3760,6 +4041,7 @@ void gpujob_shutdown(void) {
                 (unsigned long long)_gpu_hits,
                 wall_us / 1e6, busy_us / 1e6, idle_us / 1e6, idle_pct,
                 hash_ghps, word_mhps);
+        gpu_metal_perf_report(stderr);
     }
 }
 

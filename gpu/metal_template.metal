@@ -1138,3 +1138,146 @@ kernel void template_phase0(
         } /* mask_idx_local */
     } /* rule_idx */
 }
+
+/* ---- template_bf_fast: single-block brute force -----------------------------
+ *
+ * A pure brute-force chunk (no words, no rules, no salt, x01, no -a dot) whose
+ * candidate fits one hash block.  The general kernel above stages every
+ * candidate byte by byte in a scratch slot and hashes it as an arbitrary-length
+ * message; here the candidate lives in the message words themselves.  The
+ * candidate length arrives as a Metal function constant, so the host builds one
+ * pipeline per length and every M[] index below is a compile-time constant --
+ * which is what keeps M in registers.  Per candidate: one compression, the
+ * family's own digest compare, and an odometer step that rewrites one byte
+ * (more only on a carry).
+ *
+ * It is compiled into the mask-only and the rules+mask libraries: a brute-force
+ * chunk runs the latter with only the synthetic no-rule pass, and this kernel
+ * never reads the rule buffers.
+ *
+ * Contract with template_phase0, so the host and the hit replay need no change:
+ * same buffer bindings as the mask-only variant, same (word, lane, [c_lo, c_hi))
+ * split of the grid, same absolute index (mask_start + word_idx *
+ * mask_offset_per_word + m), the last mask position least significant, and the
+ * same hit record (word_idx, mask_idx_local = m, iter 1).
+ *
+ * The family core opts in by defining TEMPLATE_BF_FAST (1 = big-endian message
+ * words, 2 = little-endian), TEMPLATE_BF_LENGTH(M, len) to store the bit length,
+ * template_bf_block(st, M) to run one compression on an initialised state, and
+ * TEMPLATE_BF_PROBE_Z(st), the third word exactly as its digest compare hands
+ * it to probe_compact_idx (hz).  Buffer 20 is the prefilter bitmap. */
+#if defined(TEMPLATE_BF_FAST) && defined(GPU_TEMPLATE_HAS_MASK) \
+    && !defined(GPU_TEMPLATE_HAS_RULES32) \
+    && !defined(GPU_TEMPLATE_HAS_SALT) && !defined(GPU_TEMPLATE_HAS_ALT_DIGEST)
+
+#define TPL_BF_MAXLEN 55u
+constant uint tpl_bf_len [[function_constant(0)]];
+
+#if TEMPLATE_BF_FAST == 1
+#define TPL_BF_SH(p) (24u - 8u * ((p) & 3u))
+#else
+#define TPL_BF_SH(p) (8u * ((p) & 3u))
+#endif
+
+kernel void template_bf_fast(
+    device uchar          *payload          [[buffer(0)]],
+    device const uint     *compact_fp       [[buffer(1)]],
+    device const uint     *compact_idx      [[buffer(2)]],
+    device const uchar    *hash_data_buf    [[buffer(3)]],
+    device const ulong    *hash_data_off    [[buffer(4)]],
+    device uint           *hits             [[buffer(5)]],
+    device const ulong    *overflow_keys    [[buffer(6)]],
+    device const uchar    *overflow_hashes  [[buffer(7)]],
+    device const uint     *overflow_offsets [[buffer(8)]],
+    device atomic_uint    *hashes_shown     [[buffer(9)]],
+    device const uchar    *mask_charsets    [[buffer(12)]],
+    device const uint     *mask_sizes       [[buffer(13)]],
+    device const uint     *bf_bitmap        [[buffer(20)]],
+    uint                   gid              [[thread_position_in_grid]])
+{
+    MetalParams params = *(device const MetalParams *)payload;
+    const uint L = tpl_bf_len;
+    const uint bm_mask = bf_bitmap[0];
+
+    uint n_words = params.num_words;
+    uint mask_size = params.num_salts;
+    if (mask_size == 0u) mask_size = 1u;
+    uint mlanes = (uint)params.mask_base1;
+    if (mlanes == 0u) mlanes = 1u;
+    if ((ulong)gid >= (ulong)n_words * (ulong)mlanes) return;
+    uint word_idx = gid / mlanes;
+    uint mlane = gid - word_idx * mlanes;
+    ulong per = ((ulong)mask_size + (ulong)mlanes - 1ul) / (ulong)mlanes;
+    ulong c_lo = (ulong)mlane * per;
+    ulong c_hi = c_lo + per;
+    if (c_hi > (ulong)mask_size) c_hi = (ulong)mask_size;
+    if (c_lo >= c_hi) return;
+
+    device atomic_uint *hit_count = (device atomic_uint *)(payload + 128);
+    device atomic_uint *ovr_set   = (device atomic_uint *)(payload + 100);
+    device atomic_uint *ovr_gid   = (device atomic_uint *)(payload + 104);
+
+    /* Decode this lane's first candidate, last position least significant. */
+    uint sz[TPL_BF_MAXLEN];
+    uint dg[TPL_BF_MAXLEN];
+    ulong idx = params.mask_start
+              + (ulong)word_idx * (ulong)params.mask_offset_per_word + c_lo;
+    for (int p = (int)L - 1; p >= 0; p--) {
+        uint s = mask_sizes[p];
+        if (s == 0u) s = 1u;
+        sz[p] = s;
+        dg[p] = (uint)(idx % (ulong)s);
+        idx /= (ulong)s;
+    }
+
+    uint M[16];
+    for (uint j = 0u; j < 16u; j++) M[j] = 0u;
+    for (uint p = 0u; p < L; p++)
+        M[p >> 2] |= (uint)mask_charsets[p * 256u + dg[p]] << TPL_BF_SH(p);
+    M[L >> 2] |= 0x80u << TPL_BF_SH(L);
+    TEMPLATE_BF_LENGTH(M, L);
+
+    for (ulong m = c_lo; m < c_hi; m++) {
+        template_state st;
+        template_init(st);
+        template_bf_block(st, M);
+        /* Prefilter (gpu_metal.m, struct metal_bfbm): a clear bit for the
+         * digest's third word means no loaded digest can match. bm_mask == 0
+         * means the host disabled the filter (did not fit cache/memory, or
+         * build failed) -- probe every candidate, never drop a hit. */
+        uint zb = TEMPLATE_BF_PROBE_Z(st) & bm_mask;
+        uint pf_pass = (bm_mask == 0u)
+                     ? 1u : ((bf_bitmap[1u + (zb >> 5)] >> (zb & 31u)) & 1u);
+        uint matched_idx = 0u;
+        if (pf_pass != 0u &&
+            template_digest_compare(st,
+                                    compact_fp, compact_idx,
+                                    params.compact_mask, params.max_probe,
+                                    params.hash_data_count,
+                                    hash_data_buf, hash_data_off,
+                                    overflow_keys, overflow_hashes,
+                                    overflow_offsets, params.overflow_count,
+                                    &matched_idx)) {
+            uint combined_ridx = (uint)m;
+            uint iter = 1u;
+            uint dmask = 1u << (iter & 31u);
+            template_emit_hit_or_overflow(hits, hit_count, params.max_hits,
+                                          st, word_idx, combined_ridx, iter,
+                                          hashes_shown, matched_idx, dmask,
+                                          ovr_set, ovr_gid, gid);
+        }
+        /* Odometer: bump the last position; carry leftward only on a wrap. */
+        for (int p = (int)L - 1; p >= 0; p--) {
+            uint d = dg[p] + 1u;
+            bool wrap = (d >= sz[p]);
+            if (wrap) d = 0u;
+            dg[p] = d;
+            uint sh = TPL_BF_SH((uint)p);
+            M[(uint)p >> 2] = (M[(uint)p >> 2] & ~(0xFFu << sh))
+                            | ((uint)mask_charsets[(uint)p * 256u + d] << sh);
+            if (!wrap) break;
+        }
+    }
+}
+#undef TPL_BF_SH
+#endif /* TEMPLATE_BF_FAST */

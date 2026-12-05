@@ -1,6 +1,9 @@
-/* $Revision: 1.23 $
+/* $Revision: 1.24 $
  *
  * $Log: ruleproc32.c,v $
+ * Revision 1.24  2026/12/05 06:59:20  dlr
+ * Decode the hashcat hex escape on character operands in the UTF-32 engine, ASCII only; a byte of 0x80 or more is refused.
+ *
  * Revision 1.23  2026/12/02 04:40:08  dlr
  * A ? in a character operand that is not followed by a class letter is a literal ?. rule_parse_class_operand (ruleproc.c) and read_class_operand (ruleproc32.c) refused it as an invalid class, so hashcat's @? (purge every ?) was a bad rule line: a hashcat rule file loses @? x25 o0) and every rule like it. Now ? followed by the end of the rule, a space or any character that names no class is a literal ? and the operand ends there; ?? is still the literal escape, ? followed by a class letter is still a class, and the hashcat ~? form still requires a class. This applies to every verb with a character operand, @ s e ! / ( ) = and %, in both rule engines alike. @?d still purges digits here where hashcat purges ? and then duplicates; that one reading cannot match both. The UTF-32 compiler also tested a codepoint after ? as a class letter by truncating it to a char, so U+0164 read as d; only an ASCII letter is tested now. Verified: nine rules covering every such verb on words containing ?, identical output in byte mode and under -8, and on a GTX 1080 the GPU emits exactly the CPU's 14 of 14 in both modes with 9 of 9 rules GPU-eligible.
  *
@@ -746,6 +749,21 @@ static int read_operand(const uint32_t *line, int linelen, int i,
     int n = 0, j;
 
     if (i >= linelen) return -1;
+    /* hashcat \xHH escape (lowercase x, exactly two hex digits) on a character
+     * operand, matching the byte engine's pre-decode so i/o/s/@/!/( / ) /=/% and
+     * the rest honour it.  ASCII only: a byte >= 0x80 is not a codepoint, so it
+     * is refused here exactly as the $/^ case does rather than invented as
+     * U+00NN.  Octal and \X stay $/^-only (not handled here), and s9\ / s\1 are
+     * untouched because they are not backslash + x + two hex digits. */
+    if (line[i] == '\\' && i + 3 < linelen && line[i+1] == 'x') {
+        int d1 = hexval32(line[i+2]), d2 = hexval32(line[i+3]);
+        if (d1 >= 0 && d2 >= 0) {
+            uint32_t v = (uint32_t)((d1 << 4) | d2);
+            if (v > 0x7F) return -1;              /* byte != codepoint: refuse */
+            if (bufmax < 1) return -1;
+            buf[0] = v; *used = 4; return 1;
+        }
+    }
     if (line[i] != RULE32_QUOTE || Rule32LiteralQuotes) {
         if (bufmax < 1) return -1;
         buf[0] = line[i]; *used = 1; return 1;

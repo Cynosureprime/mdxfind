@@ -163,6 +163,17 @@ struct gpu_device {
     /* Compact table (read-only, uploaded once) */
     cl_mem b_compact_fp, b_compact_idx;
     cl_mem b_hash_data, b_hash_data_off, b_hash_data_len;
+    /* P1 BF prefilter (2026-12-04): cache-resident bitmap keyed on the first
+     * 128 digest bits; built in gpu_opencl_set_compact_table, read only by the
+     * standalone bruteforce_phase0 kernel. bf_pf_mask == 0 => filter disabled
+     * (probe every candidate); b_bf_prefilter is always a valid buffer so the
+     * arg is always bindable. */
+    cl_mem   b_bf_prefilter;
+    cl_uint  bf_pf_mask;
+    /* Save slots for the self-test table swap (mirror st_fp/st_idx/...): the
+     * prefilter bitmap must track whichever compact table is bound. */
+    cl_mem   st_bf_prefilter;
+    cl_uint  st_bf_pf_mask;
 
     /* On-GPU dedup buffer for the rules-engine path. Allocated alongside
      * the compact table (size = hash_data_count + overflow_count uint slots),
@@ -310,6 +321,14 @@ struct gpu_device {
      * a verbatim copy of gpu_md5_core.cl rev 1.2; A2-A4 optimize. */
     cl_program prog_template_md5_bf;
     cl_kernel  kern_template_phase0_md5_bf;
+    /* Standalone lean BF driver (A1/A1b, 2026-12-04): a separate program whose
+     * kernel is "bruteforce_phase0" (NOT template_phase0), composed from a core
+     * + gpu_bruteforce.cl without the rules walker / UTF-32 arm. Selected for
+     * unsalted BF chunks (bf_num_masks > 0) of the eligible op set, built lazily
+     * on first eligible dispatch. Indexed by BF-algo id: 0=MD5 (and MD5UC via
+     * algo_mode), 1=SHA1, 2=SHA256. */
+    cl_program prog_bruteforce[3];
+    cl_kernel  kern_bruteforce[3];
     /* Memo B Phase B4 (2026-05-04): SHA1 template instantiation. Parallel
      * to prog_template / kern_template_phase0 (MD5) — resolved for
      * op == JOB_SHA1. Built lazily on first dispatch via
@@ -1601,6 +1620,10 @@ void gpu_opencl_device_bdf(int dev_idx, char *out, size_t out_sz) {
  * unless MDXFIND_GPU_FAST_DISABLE=1 forces the slow path. See
  * project_bf_phase19_kernel_parity.md. */
 #include "gpu_md5_bf_str.h"
+/* Standalone lean brute-force driver (A1, 2026-12-04): composed with a core
+ * INSTEAD of gpu_template_str, dropping the rules walker + UTF-32 arm that make
+ * template_phase0 a ~25k-instruction / ~3k-spill kernel. See gpu_bruteforce.cl. */
+#include "gpu_bruteforce_str.h"
 /* Memo B Phase B4 (2026-05-04): SHA1 algorithm core for the generic
  * dispatch template. Parallel to gpu_md5_core_str — selected at template
  * compile time via defines_str = "HASH_WORDS=5,HASH_BLOCK_BYTES=64".
@@ -2081,31 +2104,15 @@ static cl_mem create_min_buf(cl_context ctx, cl_command_queue q,
         return NULL;
     }
     /* Zero-pad the entire allocation first (covers tail if min-size was
-     * applied, AND covers the data region for the no-host-data case). */
-    if (p_clEnqueueFillBuffer) {
-        uint32_t zero32 = 0;
-        cl_int fe = clEnqueueFillBuffer(q, buf, &zero32, sizeof(zero32),
-                                         0, alloc, 0, NULL, NULL);
-        if (fe != CL_SUCCESS) {
-            /* clEnqueueFillBuffer can fail on some 1.1-era drivers even
-             * when the symbol is loaded; fall through to host stage. */
-            uint8_t *z = (uint8_t *)calloc(1, alloc);
-            if (!z) GPU_FATAL("create_min_buf host-zero calloc(%zu) fallback failed", alloc);
-            {
-                cl_int _e = clEnqueueWriteBuffer(q, buf, CL_TRUE, 0, alloc, z, 0, NULL, NULL);
-                if (_e != CL_SUCCESS) GPU_FATAL("create_min_buf host-stage zero write (fill-failed path) alloc=%zu err=%d", alloc, _e);
-            }
-            free(z);
-        }
-    } else {
-        /* OpenCL 1.1 fallback: stage zero buffer */
-        uint8_t *z = (uint8_t *)calloc(1, alloc);
-        if (!z) GPU_FATAL("create_min_buf 1.1-fallback host-zero calloc(%zu) failed", alloc);
-        {
-            cl_int _e = clEnqueueWriteBuffer(q, buf, CL_TRUE, 0, alloc, z, 0, NULL, NULL);
-            if (_e != CL_SUCCESS) GPU_FATAL("create_min_buf host-stage zero write (1.1 path) alloc=%zu err=%d", alloc, _e);
-        }
-        free(z);
+     * applied, AND covers the data region for the no-host-data case).
+     * gpu_zero_buffer fills with a 1-byte pattern: alloc is any byte count,
+     * and a 4-byte pattern over a length that is not a multiple of 4 is
+     * CL_INVALID_VALUE -- which Apple's OpenCL reports through the context
+     * callback, fatally, before a fallback here could run. */
+    {
+        cl_int _e = gpu_zero_buffer(q, buf, alloc);
+        if (_e != CL_SUCCESS)
+            GPU_FATAL("create_min_buf zero fill alloc=%zu err=%d", alloc, _e);
     }
     /* Write actual data into the prefix. Blocking write so the buffer is
      * in its final state by the time we return — matches the prior
@@ -2265,6 +2272,10 @@ static const char *family_source[FAM_COUNT] = {
 static void CL_CALLBACK ocl_error_callback(const char *errinfo,
     const void *private_info, size_t cb, void *user_data) {
     (void)private_info; (void)cb; (void)user_data;
+    /* Apple's OpenCL also delivers compiler WARNINGS here, as
+     * "OpenCL Build Warning : Compiler build log: ...". They are not
+     * errors; the build itself reports failure through clBuildProgram. */
+    if (strncmp(errinfo, "OpenCL Build Warning", 20) == 0) return;
     GPU_FATAL("OpenCL async error: %s", errinfo);
 }
 
@@ -3762,6 +3773,90 @@ int gpu_opencl_max_batch(int dev_idx) {
  * stored once bf_partition_setup was retired, and its threads were never
  * joined.  RCS holds them (gpu_opencl.c 1.237). */
 
+/* P1 BF prefilter bitmap builder (2026-12-04). Builds d->b_bf_prefilter +
+ * d->bf_pf_mask from a target-hash set (hbuf/hoff/count/hlen), keyed on the
+ * first 128 digest bits -- the SAME four LE uint32 words the probe compares and
+ * the standalone bruteforce_phase0 kernel tests. Sized to stay ~L2-resident
+ * (128 KB .. 1 MB). MUST be called at EVERY compact-table swap, or the bitmap
+ * goes out of sync with the bound table and wrongly skips candidates -- the GPU
+ * self-test catches exactly that (private 7-digest table vs a main-list bitmap:
+ * ~1 of 7 passes by coincidence). Releases any prior bitmap; always leaves
+ * b_bf_prefilter a valid buffer; bf_pf_mask == 0 disables the filter. */
+static void gpu_opencl_build_bf_prefilter(struct gpu_device *d,
+    const unsigned char *hbuf, const size_t *hoff, size_t count,
+    const unsigned short *hlen, size_t mem_budget)
+{
+    cl_int pferr = CL_SUCCESS;
+    if (d->b_bf_prefilter) { clReleaseMemObject(d->b_bf_prefilter); d->b_bf_prefilter = NULL; }
+    d->bf_pf_mask = 0u;
+
+    /* Size caps (the bloom is a pure optimization -- it never disables the
+     * device or forces CPU; only the compact table does, above).
+     *  - SPEED: a bloom bigger than the GPU L2 is just a random global read, no
+     *    faster than the probe it skips. 1 MB is the value validated on the GTX
+     *    1080 and fits the L2 of typical discrete GPUs. NVIDIA UNDER-REPORTS
+     *    CL_DEVICE_GLOBAL_MEM_CACHE_SIZE (often 0 / L1), so the query is used
+     *    ONLY to RAISE the cap on a genuinely big-cache GPU, never to shrink it
+     *    below the known-good 1 MB -- shrinking it there collapsed the win.
+     *  - AVAILABILITY: it must fit in whatever memory the compact table left,
+     *    which binds last. */
+    size_t cap = (size_t)(1024 * 1024);
+    cl_ulong l2 = 0;
+    clGetDeviceInfo(d->dev, CL_DEVICE_GLOBAL_MEM_CACHE_SIZE, sizeof(l2), &l2, NULL);
+    if (l2 > 0 && (size_t)(l2 / 2) > cap) cap = (size_t)(l2 / 2);
+    if (cap > (size_t)(8 * 1024 * 1024)) cap = (size_t)(8 * 1024 * 1024);
+    if (mem_budget && cap > mem_budget) cap = mem_budget;
+    uint64_t max_bits = (uint64_t)cap * 8ull;
+
+    /* Target ~8x the digest count in bits (~12%% false positive), grown by
+     * powers of two but never past the cache/memory cap. On a large list the
+     * cap binds (higher FP but still cache-resident); on a small one the count
+     * binds (tiny bloom, near-zero FP). */
+    uint64_t B = (uint64_t)1 << 12;
+    while ((B << 1) <= max_bits && B < (uint64_t)count * 8ull) B <<= 1;
+
+    /* UTILITY FLOOR: if the capped bloom can't keep occupancy below ~50%
+     * (B < 2x the digest count -> false positive > 50%% -> it mostly rejects
+     * nothing and only adds a read), or the cap is tiny, skip it: filter
+     * disabled, the GPU runs the direct probe. */
+    if (count == 0 || B < (uint64_t)count * 2ull || cap < (size_t)(16 * 1024)) {
+        uint32_t z = 0u;
+        d->b_bf_prefilter = create_min_buf(d->ctx, d->queue, CL_MEM_READ_ONLY,
+                                           sizeof(z), &z, &pferr);
+        d->bf_pf_mask = 0u;
+        return;
+    }
+
+    uint32_t pf_mask = (uint32_t)(B - 1);
+    size_t   words   = (size_t)(B >> 5);
+    uint32_t *pf = (uint32_t *)calloc(words, sizeof(uint32_t));
+    if (pf) {
+        for (size_t i = 0; i < count; i++) {
+            const unsigned char *hp = hbuf + hoff[i];
+            unsigned n  = hlen ? hlen[i] : 16u;
+            unsigned nb = n < 16u ? n : 16u;
+            uint32_t w[4] = {0u, 0u, 0u, 0u};
+            for (unsigned b = 0; b < nb; b++)
+                w[b >> 2] |= (uint32_t)hp[b] << ((b & 3u) * 8u);
+            uint32_t idx = (w[0] ^ w[1] ^ w[2] ^ w[3]) & pf_mask;
+            pf[idx >> 5] |= 1u << (idx & 31u);
+        }
+        d->b_bf_prefilter = create_min_buf(d->ctx, d->queue, CL_MEM_READ_ONLY,
+                                           words * sizeof(uint32_t), pf, &pferr);
+        if (pferr == CL_SUCCESS) d->bf_pf_mask = pf_mask;
+        free(pf);
+    }
+    if (!d->b_bf_prefilter || pferr != CL_SUCCESS) {
+        /* Host calloc or device alloc failed: keep the arg bindable, filter off,
+         * GPU stays up (never FATAL, never CPU fallback over the bloom). */
+        if (d->b_bf_prefilter) { clReleaseMemObject(d->b_bf_prefilter); d->b_bf_prefilter = NULL; }
+        uint32_t z = 0u;
+        d->b_bf_prefilter = create_min_buf(d->ctx, d->queue, CL_MEM_READ_ONLY,
+                                           sizeof(z), &z, &pferr);
+        d->bf_pf_mask = 0u;
+    }
+}
+
 int gpu_opencl_set_compact_table(int dev_idx,
     uint32_t *compact_fp, uint32_t *compact_idx,
     uint64_t compact_size, uint64_t compact_mask,
@@ -3837,6 +3932,19 @@ int gpu_opencl_set_compact_table(int dev_idx,
     if (err != CL_SUCCESS) { free(off64); goto alloc_fail; }
 
     free(off64);
+
+    /* BF prefilter bitmap: rebuilt here for the main table (read only by the
+     * standalone bruteforce_phase0 kernel). The self-test swap rebuilds it too
+     * (gpu_opencl_selftest_begin/_end), so it always matches the bound table.
+     * Budget = memory the compact table left under the 0.8 ceiling; the bloom
+     * is droppable, so a tight budget disables it, never the device. */
+    {
+        size_t budget = ((double)needed < gpu_mem * 0.8)
+                      ? (size_t)(gpu_mem * 0.8) - needed : 0;
+        gpu_opencl_build_bf_prefilter(d, hash_data_buf, hash_data_off,
+                                      hash_data_count, hash_data_len, budget);
+    }
+
     clock_gettime(CLOCK_MONOTONIC, &_cu_t1);
     {
         double _cu_ms = (_cu_t1.tv_sec - _cu_t0.tv_sec) * 1e3
@@ -3932,6 +4040,17 @@ void gpu_opencl_selftest_begin(int dev_idx,
     d->compact_mask = cmask;
     d->hash_data_count = (uint32_t)count;
     d->overflow_count = 0;
+    /* Swap the BF prefilter too: save the real bitmap and build one for the
+     * private table, so the standalone kernel's bit-test matches what it probes.
+     * (NULL out b_bf_prefilter first so the builder's release doesn't free the
+     * saved real buffer.) Without this the self-test probes 7 digests against
+     * the main-list bitmap and ~6 of 7 are wrongly skipped. */
+    d->st_bf_prefilter = d->b_bf_prefilter;
+    d->st_bf_pf_mask   = d->bf_pf_mask;
+    d->b_bf_prefilter  = NULL;
+    /* The private self-test table is tiny (<= 256 entries), so its bloom always
+     * fits; pass a generous budget and let the cache cap size it. */
+    gpu_opencl_build_bf_prefilter(d, hbuf, hoff, count, hlen, (size_t)-1);
 }
 
 void gpu_opencl_selftest_end(int dev_idx)
@@ -3954,6 +4073,11 @@ void gpu_opencl_selftest_end(int dev_idx)
     d->hashes_shown_count = d->st_shown_count;
     d->compact_mask = d->st_mask;    d->hash_data_count = d->st_count;
     d->overflow_count = d->st_overflow;
+    /* Restore the real BF prefilter bitmap; release the private one. */
+    if (d->b_bf_prefilter) clReleaseMemObject(d->b_bf_prefilter);
+    d->b_bf_prefilter = d->st_bf_prefilter;
+    d->bf_pf_mask     = d->st_bf_pf_mask;
+    d->st_bf_prefilter = NULL;
     d->st_on = 0;
 }
 
@@ -4781,6 +4905,75 @@ static int gpu_opencl_template_md5_bf_kernel_lazy(struct gpu_device *d, int dev_
         GPU_FATAL("clCreateKernel(template_phase0) failed for the md5_bf template (err=%d) "
                   "on device %d", err, dev_idx);
     tpl_kernel_report(d->kern_template_phase0_md5_bf, d->dev, dev_idx, "md5_bf");
+    return 0;
+}
+
+/* ----------------------------------------------------------------------
+ * Standalone lean brute-force driver (A1, 2026-12-04).
+ *
+ * Composes [gpu_common_lean, gpu_common, <core>, gpu_bruteforce] -- it drops
+ * gpu_md5_rules (the 76-opcode apply_rule) and the UTF-32 walker that make
+ * template_phase0 a ~25k-instruction / ~3k-spill kernel (PTX measured on fpga).
+ * The kernel is "bruteforce_phase0", arg-compatible with the unsalted
+ * template_phase0, so the dispatch swap is kernel-handle-only. ---------- */
+static cl_uint gpu_bruteforce_sources(const char **sources, const char *core_str)
+{
+    cl_uint n = 0;
+    sources[n++] = gpu_common_lean_str;
+    sources[n++] = gpu_common_str;
+    sources[n++] = core_str;
+    sources[n++] = gpu_bruteforce_str;
+    return n;
+}
+
+/* Map an op to a BF-algo id (0=MD5, 1=SHA1, 2=SHA256), or -1 if the op has no
+ * standalone BF driver. MD5UC shares the MD5 program (algo_mode handles the
+ * inter-iteration uppercase; at x01 it is identical to MD5). */
+static int gpu_bruteforce_algo_for_op(int op) {
+    switch (op) {
+        case JOB_MD5:    return 0;
+        case JOB_MD5UC:  return 0;
+        case JOB_SHA1:   return 1;
+        case JOB_SHA256: return 2;
+        default:         return -1;
+    }
+}
+
+static int gpu_opencl_bruteforce_compile(struct gpu_device *d, int dev_idx, int algo) {
+    (void)dev_idx;
+    if (algo < 0 || algo > 2) return -1;
+    if (d->prog_bruteforce[algo]) return 0;      /* already built */
+    cl_int err = CL_SUCCESS;
+    const char *core; const char *defines;
+    switch (algo) {
+        case 1: core = gpu_sha1_core_str;
+                defines = "HASH_WORDS=5,HASH_BLOCK_BYTES=64,BF_STANDALONE=1"; break;
+        case 2: core = gpu_sha256_core_str;
+                defines = "HASH_WORDS=8,HASH_BLOCK_BYTES=64,BF_STANDALONE=1"; break;
+        default: core = gpu_md5_bf_str;
+                defines = "HASH_WORDS=4,HASH_BLOCK_BYTES=64,BF_STANDALONE=1"; break;
+    }
+    const char *sources[4];
+    cl_uint nsrc = gpu_bruteforce_sources(sources, core);
+    d->prog_bruteforce[algo] = gpu_kernel_cache_build_program_ex(
+        d->ctx, d->dev, nsrc, sources,
+        "-cl-std=CL1.2 -DBF_STANDALONE=1",
+        defines, &err);
+    return 0;
+}
+
+static int gpu_opencl_bruteforce_kernel_lazy(struct gpu_device *d, int dev_idx, int algo) {
+    if (algo < 0 || algo > 2) return -1;
+    if (d->kern_bruteforce[algo]) return 0;
+    if (!d->prog_bruteforce[algo]) return -1;
+    cl_int err;
+    static const char * const nm[3] = { "bf_md5", "bf_sha1", "bf_sha256" };
+    d->kern_bruteforce[algo] = clCreateKernel(d->prog_bruteforce[algo],
+                                              "bruteforce_phase0", &err);
+    if (err != CL_SUCCESS || !d->kern_bruteforce[algo])
+        GPU_FATAL("clCreateKernel(bruteforce_phase0) failed for the standalone BF "
+                  "%s driver (err=%d) on device %d", nm[algo], err, dev_idx);
+    tpl_kernel_report(d->kern_bruteforce[algo], d->dev, dev_idx, nm[algo]);
     return 0;
 }
 
@@ -8831,19 +9024,11 @@ static uint32_t *gpu_opencl_kernelb_dispatch_proto_chunked(
             }
             d->hashes_shown_count = _hs_need;
         }
-        uint32_t _hs_zero = 0;
         size_t _hs_active = _hs_need * sizeof(uint32_t);
-        cl_int _fe = clEnqueueFillBuffer(d->queue, d->b_hashes_shown,
-                                         &_hs_zero, sizeof(_hs_zero),
-                                         0, _hs_active, 0, NULL, NULL);
-        if (_fe != CL_SUCCESS) {
-            void *_z = calloc(1, _hs_active);
-            if (_z) {
-                clEnqueueWriteBuffer(d->queue, d->b_hashes_shown, CL_TRUE,
-                                    0, _hs_active, _z, 0, NULL, NULL);
-                free(_z);
-            }
-        }
+        cl_int _fe = gpu_zero_buffer(d->queue, d->b_hashes_shown, _hs_active);
+        if (_fe != CL_SUCCESS)
+            GPU_FATAL("GPU[%d] b_hashes_shown zero fill %zu bytes err=%d",
+                      dev_idx, _hs_active, _fe);
     }
     if (!d->b_hits || !d->h_hits) {
         fprintf(stderr,
@@ -10017,34 +10202,17 @@ uint32_t *gpu_opencl_kernelb_dispatch_proto(int dev_idx,
             }
             d->hashes_shown_count = _hs_need;
             /* Zero-init: must start cleared so dedup bitfield is clean. */
-            uint32_t _hs_zero = 0;
-            cl_int _fe = clEnqueueFillBuffer(d->queue, d->b_hashes_shown,
-                                             &_hs_zero, sizeof(_hs_zero),
-                                             0, _hs_bytes, 0, NULL, NULL);
-            if (_fe != CL_SUCCESS) {
-                /* Fill not always supported; fall back to write. */
-                void *_z = calloc(1, _hs_bytes);
-                if (_z) {
-                    clEnqueueWriteBuffer(d->queue, d->b_hashes_shown, CL_TRUE,
-                                        0, _hs_bytes, _z, 0, NULL, NULL);
-                    free(_z);
-                }
-            }
+            cl_int _fe = gpu_zero_buffer(d->queue, d->b_hashes_shown, _hs_bytes);
+            if (_fe != CL_SUCCESS)
+                GPU_FATAL("GPU[%d] b_hashes_shown zero fill %zu bytes err=%d",
+                          dev_idx, _hs_bytes, _fe);
         } else {
             /* Buffer exists and is big enough: re-zero just the active slots. */
-            uint32_t _hs_zero = 0;
             size_t _hs_active = _hs_need * sizeof(uint32_t);
-            cl_int _fe = clEnqueueFillBuffer(d->queue, d->b_hashes_shown,
-                                             &_hs_zero, sizeof(_hs_zero),
-                                             0, _hs_active, 0, NULL, NULL);
-            if (_fe != CL_SUCCESS) {
-                void *_z = calloc(1, _hs_active);
-                if (_z) {
-                    clEnqueueWriteBuffer(d->queue, d->b_hashes_shown, CL_TRUE,
-                                        0, _hs_active, _z, 0, NULL, NULL);
-                    free(_z);
-                }
-            }
+            cl_int _fe = gpu_zero_buffer(d->queue, d->b_hashes_shown, _hs_active);
+            if (_fe != CL_SUCCESS)
+                GPU_FATAL("GPU[%d] b_hashes_shown zero fill %zu bytes err=%d",
+                          dev_idx, _hs_active, _fe);
         }
     }
     /* Also zero b_hit_count on device. */
@@ -12248,6 +12416,36 @@ uint32_t *gpu_opencl_dispatch_md5_rules(int dev_idx,
      * Op==JOB_MD5UC reuses kern_template_phase0 (algo_mode=1) and is
      * NOT eligible for the BF-fast path in A1 — the producer-side
      * gate restricts to JOB_MD5 only. */
+    /* Standalone lean BF driver swap (A1, 2026-12-04). A pure unsalted
+     * brute-force chunk (bf_num_masks > 0) for the eligible op set runs on the
+     * lean "bruteforce_phase0" kernel instead of the 25k-instruction
+     * template_phase0 (PTX-measured 3k spills/candidate on fpga; the cause of
+     * the 0.614 GH/s MD5 BF ceiling). Arg-compatible, so the 16-arg unsalted
+     * binding below is unchanged. Gated on kern == the base unsalted template
+     * kernel so a salted/other arm is never displaced; it precedes the
+     * in-template bf_fast swap below and (once kern is swapped) makes it inert
+     * for these chunks. A1 wires MD5 only; A1b adds SHA1/SHA256; A3 retires the
+     * in-template bf_fast path if the standalone wins. */
+    int bf_standalone = 0;
+    {
+        int bfalgo = gpu_bruteforce_algo_for_op(op);
+        /* Base template kernel this op resolved to; only displace that, never a
+         * salted/other arm. 0=MD5(+MD5UC), 1=SHA1, 2=SHA256. */
+        cl_kernel base = (bfalgo == 1) ? d->kern_template_phase0_sha1
+                       : (bfalgo == 2) ? d->kern_template_phase0_sha256
+                       : d->kern_template_phase0;
+        if (!is_salted_pack && !gpu_u32_active() && bf_num_masks > 0u &&
+            bfalgo >= 0 && kern == base)
+        {
+            if (gpu_opencl_bruteforce_compile(d, dev_idx, bfalgo) != 0 ||
+                gpu_opencl_bruteforce_kernel_lazy(d, dev_idx, bfalgo) != 0 ||
+                d->kern_bruteforce[bfalgo] == NULL)
+                GPU_FATAL("standalone BF kernel (algo %d) unavailable on device %d",
+                          bfalgo, dev_idx);
+            kern = d->kern_bruteforce[bfalgo];
+            bf_standalone = 1;
+        }
+    }
     if (bf_fast_eligible && op == JOB_MD5 &&
         kern == d->kern_template_phase0)
     {
@@ -12616,6 +12814,13 @@ uint32_t *gpu_opencl_dispatch_md5_rules(int dev_idx,
         SETARG(kern, a++, sizeof(cl_mem), &d->b_hashes_shown);     /* on-GPU dedup */
         SETARG(kern, a++, sizeof(cl_mem), &d->b_template_mask_charsets); /* B7.1 */
         SETARG(kern, a++, sizeof(cl_mem), &d->b_template_mask_sizes);    /* B7.2 */
+        if (bf_standalone) {
+            /* Standalone BF driver: two extra args (16,17) -- the prefilter
+             * bitmap + its mask. Never salted and never UTF-32 (the swap gates
+             * on !gpu_u32_active()), so those arg blocks below do not apply. */
+            SETARG(kern, a++, sizeof(cl_mem),  &d->b_bf_prefilter);
+            SETARG(kern, a++, sizeof(cl_uint), &d->bf_pf_mask);
+        }
         if (kern_is_salted_template) {
             /* B6 salt-axis (2026-05-06; §11 row 18): three appended args
              * for the salted template variants. The buffers are uploaded
