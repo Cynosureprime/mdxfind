@@ -4,8 +4,11 @@
  * statistics).  Definitions live in exactly one .c file; this header carries
  * only includes, macros, types, static inline helpers and extern declarations.
  *
- * $Revision: 1.15 $
+ * $Revision: 1.16 $
  * $Log: mdxint.h,v $
+ * Revision 1.16  2026/12/08 14:52:21  dlr
+ * extern Maxsaltkeylen.
+ *
  * Revision 1.15  2026/12/04 00:57:12  dlr
  * GPU heartbeat: extern gpu_dispatch_seq for the progress line.
  *
@@ -503,6 +506,7 @@ static inline Pvoid_t *typesalt_ref(unsigned op) {
 extern Pvoid_t *Typehashsalt;
 extern int *Typesaltcnt;
 extern long long *Typesaltbytes;
+extern int Maxsaltkeylen;
 struct saltentry {
     char *salt;      /* points into thread-local saltpool (copy of Judy key) */
     Word_t *PV;      /* cached PV pointer — stable for Judy lifetime */

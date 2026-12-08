@@ -1,6 +1,9 @@
-/* $Revision: 1.24 $
+/* $Revision: 1.25 $
  *
  * $Log: ruleproc32.c,v $
+ * Revision 1.25  2026/12/08 05:15:48  dlr
+ * A malformed \x or \X escape in a $ or ^ operand is a literal backslash followed by the next verb, as in the byte engine and hashcat 8.1, instead of RULE32_ERR_INVALID. The refusal had sent such a rule to the byte engine, which read it as a wrong byte; the two engines now both refuse $\x4 and agree on $\xZ5. Escapes at 0x80 and above are still refused here and run on the byte engine.
+ *
  * Revision 1.24  2026/12/05 06:59:20  dlr
  * Decode the hashcat hex escape on character operands in the UTF-32 engine, ASCII only; a byte of 0x80 or more is refused.
  *
@@ -1033,14 +1036,14 @@ static int packrule32_pass(const uint32_t *line, int linelen,
                     int adv = 2;                     /* verb + backslash */
                     if (i + 2 < linelen) {
                         uint32_t c2 = line[i+2];
-                        if (c2 == 'x' || c2 == 'X') {
-                            int d1 = -1, d2 = -1;
-                            if (i + 4 < linelen) {
-                                d1 = hexval32(line[i+3]);
-                                d2 = hexval32(line[i+4]);
-                            }
-                            if (d1 < 0 || d2 < 0) return RULE32_ERR_INVALID;
-                            v = (uint32_t)((d1 << 4) | d2);
+                        /* Exactly two hex digits, or it is not an escape
+                         * and falls to "anything else" below, as hashcat
+                         * and the byte engine read it. */
+                        if ((c2 == 'x' || c2 == 'X') && i + 4 < linelen
+                            && hexval32(line[i+3]) >= 0
+                            && hexval32(line[i+4]) >= 0) {
+                            v = (uint32_t)((hexval32(line[i+3]) << 4)
+                                           | hexval32(line[i+4]));
                             if (v > 0x7F) return RULE32_ERR_INVALID;
                             adv = 5;
                         } else if (c2 >= '0' && c2 <= '3'

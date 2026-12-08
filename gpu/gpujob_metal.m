@@ -675,6 +675,10 @@ static int _max_salt_count = 0;
 static int _max_salt_bytes = 0;
 extern int *Typesaltcnt;
 extern long long *Typesaltbytes;
+extern int Maxsaltkeylen;
+/* Longest key the snapshot walk writes into tsalt: Typesalt keys from
+ * Maxsaltkeylen, user keys from gpu_user_snapshot_bounds. */
+static int _max_key_len = 0;
 
 /* Dohash is the Judy1 set of hash ops selected for this run (mdxfind.c:3905);
  * gpu_rules_engine_active is the single global the chokepoint at
@@ -834,7 +838,9 @@ static void gpu_user_snapshot_bounds(int *cnt, int *bytes)
             JSLF(pv, (Pvoid_t)j, (unsigned char *)k);
             while (pv) {
                 n++;
-                b += (int)strlen(k) + 1;    /* a decoded key is never longer */
+                int kl = (int)strlen(k);
+                b += kl + 1;    /* a decoded key is never longer */
+                if (kl > _max_key_len) _max_key_len = kl;
                 JSLN(pv, (Pvoid_t)j, (unsigned char *)k);
             }
             if (n > *cnt) *cnt = n;
@@ -1316,6 +1322,15 @@ static void metal_bf_replay(struct jobg *g, uint32_t *hits, int nhits,
         exit(1);
     }
 
+    /* The synchronous body sets these per batch; the async path never runs
+     * it, so without this checkhash labels the hit with whatever op the last
+     * synchronous batch (e.g. another type's self-test) left behind. */
+    sjob->op        = g->op;
+    sjob->flags     = g->flags;
+    sjob->filename  = g->filename;
+    sjob->doneprint = g->doneprint;
+    sjob->found     = (unsigned int *)p_found;
+
     if (hits && nhits > 0) {
         int stored = nhits > GPU_PACKED_MAX_HITS ? GPU_PACKED_MAX_HITS : nhits;
         int hexlen = metal_gpu_hash_words(g->op) * 8;
@@ -1499,7 +1514,11 @@ static void gpujob_metal_worker(void *arg) {
      * along with batch_count. Per-worker scope (single-thread Metal). */
     int _salts_at_last_refresh    = 0;
     int _salts_retired_since_refresh = 0;
-    char tsalt[8192];
+    /* JSLF/JSLN write each whole key into tsalt, so it is sized from the
+     * longest key measured, never a fixed stack array: a longer salt
+     * overran the old one and corrupted the worker. */
+    size_t tsalt_sz = (size_t)(_max_key_len > 4096 ? _max_key_len : 4096) + 16;
+    char *tsalt = (char *)malloc_lock(tsalt_sz, "tsalt");
     tsalt[0] = 0;
     /* GPU self-test: st_slot stands in for the real batch st_real. */
     struct jobg *st_slot = (struct jobg *)calloc(1, sizeof(struct jobg));
@@ -3900,6 +3919,7 @@ int gpujob_init(int num_jobg) {
      * to these constants. */
     _max_salt_count = 0;
     _max_salt_bytes = 0;
+    _max_key_len = Maxsaltkeylen;
     for (int sti = 0; sti < 2000; sti++) {
         if (Typesaltcnt && Typesaltcnt[sti] > _max_salt_count)
             _max_salt_count = Typesaltcnt[sti];

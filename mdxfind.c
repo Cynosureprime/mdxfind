@@ -64,6 +64,11 @@ static void arc4random_buf(void *buf, size_t nbytes) {
 #endif
 
 #define OUTBUFSIZE (MAXLINE+MAXLINE)
+/* Slack past OUTBUFSIZE in a worker's output buffer. Every output site
+ * flushes unless outlen + clen*2 fits in OUTBUFSIZE, so this must hold the
+ * rest of ONE found line: a salt, key or user field written as $HEX[] (at
+ * most 2*MAXLINE+7), the hash (at most 512), the type name and separators. */
+#define OUTBUF_LINE_RESERVE (3*MAXLINE)
 
 #if (defined(__APPLE__) && defined(METAL_GPU)) || defined(CUDA_GPU) || defined(OPENCL_GPU)
 #endif
@@ -223,10 +228,10 @@ int Neon;
 #define bswap_64(x) __builtin_bswap64(x)
 #endif
 
-char *Version = "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.705 2026/12/05 06:59:17 dlr Exp dlr $";
+char *Version = "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.708 2026/12/08 15:30:15 dlr Exp dlr $";
 
 /* Parse the RCS revision out of Version[] for use as the GPU kernel cache
- * version stamp. Layout: "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.705 2026/12/05 06:59:17 dlr Exp dlr $".
+ * version stamp. Layout: "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.708 2026/12/08 15:30:15 dlr Exp dlr $".
  * Returns a pointer to a static buffer; safe to call multiple times. */
 __attribute__((unused)) const char *mdxfind_rev_string(void) {
     static char rev[32] = {0};
@@ -244,6 +249,15 @@ __attribute__((unused)) const char *mdxfind_rev_string(void) {
 }
 /*
  * $Log: mdxfind.c,v $
+ * Revision 1.708  2026/12/08 15:30:15  dlr
+ * Release revision. gpu_metal.m: a multi-burst Metal brute-force run no longer reports a false emission-audit mismatch, and the audit message names the direction of a mismatch.
+ *
+ * Revision 1.707  2026/12/08 14:52:21  dlr
+ * A found line has room for its whole salt. The output-buffer flush tests outlen plus clen*2 against OUTBUFSIZE, which reserves the password but not the salt, key or user field, while the buffer carried only 1024 bytes of slack: a line with a multi-kilobyte salt ran past the buffer and overwrote the worker salt snapshot, and procjob then crashed on a garbage PV (fpga, e385, ten salts up to 40000 bytes; 1.705 as well). Outbuf now carries OUTBUF_LINE_RESERVE (3*MAXLINE) past OUTBUFSIZE, which holds the rest of any one line; the 19 flush tests are unchanged. The key and salt formatters in checkhashkeylen_f and checkhashsalt_f no longer put an 80 KB keybuf or saltbuf on the worker stack: each uses a per-thread heap scratch (fmt_scratch), a thread-local pointer, not a thread-local array. New global Maxsaltkeylen, the longest Typesalt key, for the GPU workers.
+ *
+ * Revision 1.706  2026/12/08 13:41:12  dlr
+ * Release revision. ruleproc.c 1.54 and ruleproc32.c 1.25: a rule escape is \xHH (lowercase x, two hex digits), any other backslash is a literal, and \x00 places a NUL on every command. gpujob_metal.m 1.81: a brute-force hit found on Metal carries the label of the hash type that found it.
+ *
  * Revision 1.705  2026/12/05 06:59:17  dlr
  * Add e1066 PBKDF2-SHA512-UTF16, e1067 MSSQL2025, e1068 TEAMSPEAK3, e1069 RACFPHRASE, e1070 RACF-KDFAES-PHRASE; Maphashcat table now included from shared maphashcat_data.h; map hashcat modes 40047 and 40076 at iteration 2 plus 135 further modes.
  *
@@ -5030,6 +5044,7 @@ Pvoid_t *DashSSalt;
 Pvoid_t *Typehashsalt; /* parallel Judy: same key as Typesalt, value = ptr to precomputed hash of salt */
 int *Typesaltcnt;      /* max entries per TYPESALT(type) */
 long long *Typesaltbytes;    /* total salt string bytes per type */
+int Maxsaltkeylen;           /* longest Typesalt key of any type, from the salt prep pass */
 char **Typesalt2;
 void **Typeuser;
 void **UserTypeuser;
@@ -12823,11 +12838,21 @@ int checkhashkey(union HashU *curin, int len, char *key, struct job *job) {
 #define USERFIELD_OP(op) ((TYPEOPTS(op) & TYPEOPT_NEEDUSER) && \
                           !(TYPEOPTS(op) & TYPEOPT_NEEDSALT))
 
+/* Scratch for formatting a key or salt field into a found line: up to
+ * 2*MAXLINE+7 bytes as $HEX[]. Heap, one per thread and per formatter, so it
+ * is never on a worker's stack and the two formatters never share one. */
+static char *fmt_scratch(int which)
+{
+  static __thread char *buf[2];
+  if (!buf[which]) buf[which] = malloc_lock(MAXLINE * 2 + 16, "fmt_scratch");
+  return buf[which];
+}
+
 static int checkhashkeylen_f(union HashU *curin, int len, char *key, int keylen, struct job *job, int uf) {
   unsigned char *t;
   int i, j, offset, rotval, dohex;
   char newbuf[513], rotbuf[513];
-  char keybuf[MAXLINE * 2];
+  char *keybuf = fmt_scratch(0);
   union HashU *Origin, test;
 struct Hashchain found;
   int hitcount = 0;
@@ -13458,7 +13483,7 @@ static int checkhashsalt_f(union HashU *curin, int len, char *salt, int saltlen,
   unsigned char *t;
   int i, j, offset, rotval, dohex;
   char newbuf[513], rotbuf[513];
-  char saltbuf[MAXLINE * 2];
+  char *saltbuf = fmt_scratch(1);
   union HashU *Origin, test;
 struct Hashchain found;
   int hitcount = 0;
@@ -15730,7 +15755,7 @@ wline1= malloc_lock((MAXLINE + 16) * sizeof(wchar_t),memreason);
 u32buf = malloc_lock((MAXLINE + 16) * sizeof(uint32_t),memreason);
 mdbuf = malloc_lock(MAXLINE+16,memreason);
 newbuf = malloc_lock(MAXLINE+16,memreason);
-Outbuf = malloc_lock(OUTBUFSIZE+1024,memreason);
+Outbuf = malloc_lock(OUTBUFSIZE+OUTBUF_LINE_RESERVE,memreason);
 saltsnap = NULL;
 saltpool = NULL;
 
@@ -20002,8 +20027,8 @@ do {
 	  if (Printall) {
 	    int cp_gl, cp_el;
 	    /* The generated record, the key and the plaintext all go through
-	     * prfound into job->outbuf, which is OUTBUFSIZE+1024 =
-	     * 2*MAXLINE+1024. A MAXLINE-long candidate would emit ~80 KB of hex
+	     * prfound into job->outbuf, which flushes at OUTBUFSIZE =
+	     * 2*MAXLINE. A MAXLINE-long candidate would emit ~80 KB of hex
 	     * plus the key plus the plaintext and overrun it, so -z generation
 	     * caps the plaintext at CPPENC_MAXPASS: 4096 gives 8272 characters
 	     * of record hex, at most 8198 of key, and 4096 of plaintext, which

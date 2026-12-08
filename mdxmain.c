@@ -4,8 +4,11 @@
  * The hash engine, procjob and everything it calls, is in mdxfind.c; what
  * the two share is declared in mdxint.h.
  *
- * $Revision: 1.38 $
+ * $Revision: 1.39 $
  * $Log: mdxmain.c,v $
+ * Revision 1.39  2026/12/08 14:52:21  dlr
+ * The salt prep pass records the longest Typesalt key in Maxsaltkeylen, measured as stored (a $HEX[] salt at its encoded length, which is what the Judy walk writes); the GPU workers size their snapshot key buffer from it. gpu_heartbeat no longer shows gpu#N on the progress line: it was a debugging aid from the Mac GPU lockup work; gpu_dispatch_seq still counts, and the #if restores the display.
+ *
  * Revision 1.38  2026/12/05 06:59:19  dlr
  * Loaders and -m selection for e1066-e1070; auto-iterate hashcat modes 40047 and 40076; route RACF KDFAES passphrase by its header flag.
  *
@@ -5061,10 +5064,18 @@ static void stats_wake(void) {
  * Empty when no GPU dispatch has happened, so CPU runs are unchanged. */
 static const char *gpu_heartbeat(void) {
     static char b[40];
+    /* Display suppressed: the " gpu#N" heartbeat was a debugging aid and is no
+     * longer shown on the progress line. gpu_dispatch_seq still advances on
+     * every GPU dispatch (cheap relaxed add, kept for future debugging) -- flip
+     * the #if below to 1 to put the heartbeat back on the progress line. */
+#if 0
     unsigned long long s = atomic_load_explicit(&gpu_dispatch_seq, memory_order_relaxed);
     if (s == 0ULL) { b[0] = 0; return b; }
     snprintf(b, sizeof b, " gpu#%llu", s);
     return b;
+#else
+    b[0] = 0; return b;
+#endif
 }
 
 MDXALIGN void ReportStats(void *dummy) {
@@ -18625,6 +18636,8 @@ usage:
             cnt++;
             bytes += mystrlen(line) + 1;
           }
+          /* the GPU workers size their snapshot key buffer from this */
+          { int _kl = mystrlen(line); if (_kl > Maxsaltkeylen) Maxsaltkeylen = _kl; }
           JSLN(PV, TYPESALT(ti), (unsigned char *)line);
         }
         if (salt_progress)

@@ -41,9 +41,12 @@ int HasSSSE3;
 extern unsigned char trhex[];
 extern int b64_encode(char *clrstr, char *b64dst, int inlen);
 
-static char *Version __attribute__((unused)) = "$Header: /Users/dlr/src/mdfind/RCS/ruleproc.c,v 1.53 2026/12/05 06:59:20 dlr Exp dlr $";
+static char *Version __attribute__((unused)) = "$Header: /Users/dlr/src/mdfind/RCS/ruleproc.c,v 1.54 2026/12/08 05:15:48 dlr Exp dlr $";
 /*
  * $Log: ruleproc.c,v $
+ * Revision 1.54  2026/12/08 05:15:48  dlr
+ * Backslash escapes: a malformed escape is not an escape, and a NUL operand works on every verb. PARSEHEX read the two characters after \x or \X as hex digits whatever they were, so $\x4g appended 0x50, $\x4 0x51 and $\x 0x21, the last after reading the rule terminator and the byte beyond it. \0x and \1x to \3X fell into the same code without skipping the x, so $\0x4 appended 0x04 and $\0x41 was refused only because its final 1 was left over as a verb. Each now reads as hashcat 8.1 reads it: the backslash is the operand and the next character is the next verb, which is what PARSEHEX already did for an unknown escape such as $\q. So $\x, $\x0, $\x4, $\0x41 and $\1x4 are refused, and $\xZ5 is append-backslash then extract. A trailing backslash no longer leaves the scan pointer past the terminator. NUL operands, per the 1.39 ruling that an operand may be any byte: the \xHH pre-pass decoded \x00 into the C string and cut the rule short, so $\x00 was refused and i0\x00 produced nothing with no diagnostic, and applyrule treated a 0 operand of $ ^ i o @ s as the end of the rule, so $\0 was refused here while -8 appended the NUL. packrules_len now bounds the rule by where the pre-pass ended, not by its first NUL: the main loop, NEED_BYTES, the $ and ^ run collapse, both s forms and rule_parse_class_operand, which takes the end pointer and is given NULL by parserules. The twelve operand guards are removed from both apply paths, since the packer guarantees every operand is present; the Out of rules message went with them, and it had printed the packed opcode 0xE5 where the rule text belonged. \x00 now works on every character operand in both engines, as in hashcat, and is refused as a position or a verb. Verified: 2,070,362 rules by 5 words give byte-identical output and an identical refusal set to 1.53, in byte and -8 modes; fast and slow apply paths checked on NUL operands; ASan and UBSan clean in this file.
+ *
  * Revision 1.53  2026/12/05 06:59:20  dlr
  * Decode the hashcat hex escape (backslash x HH) on every character operand, not only on append and prepend.
  *
@@ -852,42 +855,37 @@ void getcpuinfo() {
 #define PARSEHEX \
 	c1 = *t++;\
 	if (c1 && c1 == '\\') {\
+	    int ph_lit = 0;\
 	    c1 = *t++;\
-	    switch (c1) {\
-		case '3':\
-		case '2':\
-		case '1':\
-		case '0':\
-		    if (*t != 'x' && *t != 'X') {\
-			c1 -= '0';\
-			while (*t >= '0' && *t <= '7') {\
-			    c1 = c1 << 3;\
-			    c1 |= (*t - '0');\
-			    t++;\
-			}\
-			lbuf[x++] = c1;\
-			break;\
+	    if (c1 >= '0' && c1 <= '3') {\
+		/* \0x41 is not an escape: literal backslash, as hashcat. */\
+		if (*t == 'x' || *t == 'X') ph_lit = 1;\
+		else {\
+		    c1 -= '0';\
+		    while (*t >= '0' && *t <= '7') {\
+			c1 = c1 << 3;\
+			c1 |= (*t - '0');\
+			t++;\
 		    }\
-		    /* fall through */\
-\
-		case 'x':\
-		case 'X':\
-		    c1 = (char)trhex[*(unsigned char *)t++];\
-		    c1 = (c1 << 4) + (char)trhex[*(unsigned char *)t++];\
 		    lbuf[x++] = c1;\
-		    break;\
-		case '\\':\
+		}\
+	    } else if (c1 == 'x' || c1 == 'X') {\
+		/* Exactly two hex digits, or it is not an escape.  trhex[0] \
+		 * is not a digit, so the test stops at the end of the rule. */\
+		if (trhex[(unsigned char)t[0]] >= 16 ||\
+		    trhex[(unsigned char)t[1]] >= 16) ph_lit = 1;\
+		else {\
+		    c1 = (char)((trhex[(unsigned char)t[0]] << 4) |\
+				trhex[(unsigned char)t[1]]);\
+		    t += 2;\
 		    lbuf[x++] = c1;\
-		    break;\
-\
-		case '\000':\
-		    lbuf[x++] = '\\';\
-		    break;\
-		default:\
-		    t--;\
-		    lbuf[x++] = '\\';\
-		    break;\
-	    }\
+		}\
+	    } else if (c1 == '\\') {\
+		lbuf[x++] = c1;\
+	    } else ph_lit = 1;	/* anything else, incl. a trailing backslash */\
+	    /* Not an escape: the backslash is the operand and t steps back \
+	     * onto the next token -- or the terminator, never past it. */\
+	    if (ph_lit) { t--; lbuf[x++] = '\\'; }\
 	} else { lbuf[x++]=c1;}
 
 /* Truncation guards. Each multi-byte op needs N more bytes after `c`
@@ -907,7 +905,7 @@ void getcpuinfo() {
  * runaway processing. */
 #define NEED_BYTES(n_) do { \
     for (int _i = 0; _i < (n_); _i++) { \
-        if (s[_i] == 0) { \
+        if (s + _i >= e) { \
             char _msg[64]; \
             snprintf(_msg, sizeof(_msg), \
                 "Truncated rule: op '%c' needs %d more byte%s", \
@@ -1112,28 +1110,34 @@ static char format_op_for_error(unsigned char b) {
  * both.  Under table 1 (~-prefixed) a class is mandatory: hashcat defines no
  * literal form there.
  */
-static int rule_parse_class_operand(char **sp, int table, char *litp) {
+static int rule_parse_class_operand(char **sp, const char *e, int table,
+                                    char *litp) {
   char *s = *sp;
   unsigned char cb;
+  /* e is the end of the operand text, or NULL when the text is a C string.
+   * packrules_len passes e because a decoded \x00 is an operand there, not
+   * the end of the rule. */
+#define CO_END(p) (e ? (const char *)(p) >= e : !*(p))
 
   if (table) {
     /* hashcat requires the `?`; `??` is its literal-`?` escape, verified
      * against its own engine (rp_cpu.c RULE_OP_CLASS_BASED, the `case '?'`
      * arm under each of ~s / ~@ / ~e). */
-    if (s[0] != '?' || !s[1]) return (-1);
+    if (CO_END(s) || s[0] != '?' || CO_END(s + 1)) return (-1);
     if (s[1] == '?') { *litp = '?'; *sp = s + 2; return 0; }
     if (!(cb = rule_class_byte(s[1], 1))) return (-1);
     *sp = s + 2;
     return (int)cb;
   }
-  if (!s[0]) return (-1);
+  if (CO_END(s)) return (-1);
   if (s[0] != '?') { *litp = s[0]; *sp = s + 1; return 0; }
-  if (s[1] == '?') { *litp = '?'; *sp = s + 2; return 0; }
-  if (!s[1] || !(cb = rule_class_byte(s[1], 0))) {
+  if (!CO_END(s + 1) && s[1] == '?') { *litp = '?'; *sp = s + 2; return 0; }
+  if (CO_END(s + 1) || !(cb = rule_class_byte(s[1], 0))) {
     *litp = '?'; *sp = s + 1; return 0;     /* no class letter: literal `?` */
   }
   *sp = s + 2;
   return (int)cb;
+#undef CO_END
 }
 
 
@@ -1163,7 +1167,7 @@ static int rule_parse_class_operand(char **sp, int table, char *litp) {
  * packrules() is retained as a wrapper so the existing callers in procrule.c,
  * gpu_rules_test.c, rule-bench.c and pr.c are untouched. */
 int packrules_len(char *line, int *packedlen) {
-  char *t, *s, *d, c, lbuf[10240], n,c1;
+  char *t, *s, *d, *e, c, lbuf[10240], n,c1;
   int x, y, rulefail = 0;
 
   /* hashcat \xHH hex escape (lowercase x, exactly two hex digits) -> its byte,
@@ -1187,10 +1191,15 @@ int packrules_len(char *line, int *packedlen) {
       }
     }
     *wp = 0;
+    /* The rule ends HERE, not at the first NUL: `\x00` decodes to a 0x00
+     * operand, which every reader below must take as a byte.  Each test for
+     * the end of the rule is a test against e, and *e is always 0. */
+    e = wp;
   }
 
   s = d = line;
-  while ((c = *s++)) {
+  while (s < e) {
+    c = *s++;
     if (c == '#' || c == '\r' || c == '\n')
       break;
     if (c <= 0 || c > 126) {rulefail=1; break;}
@@ -1220,8 +1229,8 @@ int packrules_len(char *line, int *packedlen) {
         t = s;
         x = 0;
 	PARSEHEX;
-        while (*t) {
-          if (*t == c && t[1] && x < 254) {
+        while (t < e) {
+          if (*t == c && t + 1 < e && x < 254) {
 	    t++;
 	    PARSEHEX;
             continue;
@@ -1283,7 +1292,7 @@ int packrules_len(char *line, int *packedlen) {
           char _lit = 0;
           int _cb;
           rule_verb_opcodes(c, &_plain, &_cls);
-          _cb = rule_parse_class_operand(&s, 0, &_lit);
+          _cb = rule_parse_class_operand(&s, e, 0, &_lit);
           if (_cb < 0) {
             char _msg[72]; snprintf(_msg, sizeof(_msg),
               "Invalid character class for command '%c'", c);
@@ -1362,8 +1371,8 @@ int packrules_len(char *line, int *packedlen) {
         NEED_BYTES(2);
         {
           char _lit = 0;
-          int _cb = rule_parse_class_operand(&s, 0, &_lit);
-          if (_cb < 0 || !*s) {
+          int _cb = rule_parse_class_operand(&s, e, 0, &_lit);
+          if (_cb < 0 || s >= e) {
             rule_error("'s' needs two operands: sXY or s?CY", line, s);
             rulefail++;
             goto pack_op_done;
@@ -1396,7 +1405,7 @@ int packrules_len(char *line, int *packedlen) {
          * here rather than above. */
         {
           char _lit = 0;
-          int _cb = rule_parse_class_operand(&s, 0, &_lit);
+          int _cb = rule_parse_class_operand(&s, e, 0, &_lit);
           if (_cb < 0) {
             char _msg[72]; snprintf(_msg, sizeof(_msg),
               "Invalid character class for command '%c'", c);
@@ -1564,7 +1573,7 @@ int packrules_len(char *line, int *packedlen) {
               goto pack_op_done;
             }
           }
-          _cb = rule_parse_class_operand(&s, 1, &_lit);
+          _cb = rule_parse_class_operand(&s, e, 1, &_lit);
           if (_cb < 0) {
             char _msg[80]; snprintf(_msg, sizeof(_msg),
               "'~%c' needs a hashcat class: ?l ?u ?d ?s ?h ?H", _v);
@@ -1580,7 +1589,7 @@ int packrules_len(char *line, int *packedlen) {
             *d++ = positiontranslate(n);
           *d++ = _cb ? (char)(unsigned char)_cb : _lit;
           if (_v == 's') {
-            if (!*s) {
+            if (s >= e) {
               rule_error("'~s?CY' needs the replacement character Y", line, s);
               rulefail++;
               goto pack_op_done;
@@ -1938,7 +1947,7 @@ char * parserules(char *line) {
       case ')':
         {
           char _lit = 0;
-          if (rule_parse_class_operand(&s, 0, &_lit) < 0) {
+          if (rule_parse_class_operand(&s, NULL, 0, &_lit) < 0) {
             char _msg[72]; snprintf(_msg, sizeof(_msg),
               "Invalid character class for command '%c'", c);
             rule_error(_msg, line, s);
@@ -1993,7 +2002,7 @@ char * parserules(char *line) {
          * its own operands. */
         {
           char _lit = 0;
-          int _cb = rule_parse_class_operand(&s, 0, &_lit);
+          int _cb = rule_parse_class_operand(&s, NULL, 0, &_lit);
           if (_cb < 0 || !*s) {
             rule_error("'s' needs two operands: sXY or s?CY", line, s);
             rulefail++;
@@ -2015,7 +2024,7 @@ char * parserules(char *line) {
         }
         {
           char _lit = 0;
-          if (rule_parse_class_operand(&s, 0, &_lit) < 0) {
+          if (rule_parse_class_operand(&s, NULL, 0, &_lit) < 0) {
             char _msg[72]; snprintf(_msg, sizeof(_msg),
               "Invalid character class for command '%c'", c);
             rule_error(_msg, line, s);
@@ -2140,7 +2149,7 @@ char * parserules(char *line) {
               break;
             }
           }
-          if (rule_parse_class_operand(&s, 1, &_lit) < 0) {
+          if (rule_parse_class_operand(&s, NULL, 1, &_lit) < 0) {
             char _msg[80]; snprintf(_msg, sizeof(_msg),
               "'~%c' needs a hashcat class: ?l ?u ?d ?s ?h ?H", _v);
             rule_error(_msg, line, s);
@@ -3070,10 +3079,6 @@ if (len < FASTLEN) {
       case RULE_OP_APPEND:
       case '$':
         c = *rule++;
-        if (!c) {
-          fprintf(stderr, "Out of rules in append at %s\n", orule);
-          { _retval = (-3); goto _validate_exit; }
-        }
 	if ((clen+1) < FASTLEN) 
 	  cpass[clen++] = c;
 	else
@@ -3083,10 +3088,6 @@ if (len < FASTLEN) {
       case RULE_OP_PREPEND:
       case '^':
         c = *rule++;
-        if (!c) {
-          fprintf(stderr, "Out of rules in insert at %s\n", orule);
-          { _retval = (-3); goto _validate_exit; }
-        }
 	if ((clen+1) > FASTLEN)
 	  goto slowrule;
 	cpass--;
@@ -3172,10 +3173,6 @@ if (len < FASTLEN) {
       case 'i':
         y = *rule++ - 1;
         c = *rule++;
-        if (!c) {
-          fprintf(stderr, "Invalid insert character in rule %s\n", orule);
-          { _retval = (-3); goto _validate_exit; }
-        }
         /* `>=`, not `>`: inserting at position == length is an APPEND, and
          * both references do it -- `i1a` on "a" gives "aa" in john and in
          * hashcat 6.2.5, where this gave "a" unchanged.  The shift loop
@@ -3195,10 +3192,6 @@ if (len < FASTLEN) {
       case 'o':
         y = *rule++ - 1;
         c = *rule++;
-	if (c == 0) {
-	    fprintf(stderr,"Invalid character in o rule: %x\n",c);
-	    { _retval = (-3); goto _validate_exit; }
-	}
         if (y < clen)
           cpass[y] = c;
 	if (y == 0 && clen == 0) {
@@ -3240,11 +3233,6 @@ if (len < FASTLEN) {
       case 's':
 	c = *rule++;
         r = *rule++;
-        if (!c || !r) {
-          rule_error("'s' (substitute) requires two characters: sXY",
-                     orule, rule - (c ? 2 : 1));
-          { _retval = (-3); goto _validate_exit; }
-        }
 #ifdef NOTINTEL
         for (x = 0; x < clen; x++) {
           if (cpass[x] == c)
@@ -3269,10 +3257,6 @@ if (len < FASTLEN) {
       case '@':
         c = *rule++;
 
-        if (!c) {
-          fprintf(stderr, "Invalid purge in rule %s\n", orule);
-          { _retval = (-3); goto _validate_exit; }
-        }
         d = cpass;
         s = cpass;
         for (x = 0; x < clen; x++) {
@@ -4181,10 +4165,6 @@ slowrule:
       case RULE_OP_APPEND:
       case '$':
         c = *rule++;
-        if (!c) {
-          fprintf(stderr, "Out of rules in append at %s\n", orule);
-          { _retval = (-3); goto _validate_exit; }
-        }
 	if ((clen+1) < MAXLINE) 
 	  pass[clen++] = c;
         break;
@@ -4192,10 +4172,6 @@ slowrule:
       case RULE_OP_PREPEND:
       case '^':
         c = *rule++;
-        if (!c) {
-          fprintf(stderr, "Out of rules in insert at %s\n", orule);
-          { _retval = (-3); goto _validate_exit; }
-        }
 	if ((clen+1) < MAXLINE) {
 	  memmove(pass+1,pass,clen);
 	  pass[0] = c;
@@ -4281,10 +4257,6 @@ slowrule:
       case 'i':
         y = *rule++ - 1;
         c = *rule++;
-        if (!c) {
-          fprintf(stderr, "Invalid insert character in rule %s\n", orule);
-          { _retval = (-3); goto _validate_exit; }
-        }
         /* `>=`, not `>`: see the note in the FASTLEN path above -- inserting
          * at position == length is an append, and both references do it. */
         if (clen >= y) {
@@ -4300,10 +4272,6 @@ slowrule:
       case 'o':
         y = *rule++ - 1;
         c = *rule++;
-	if (c == 0) {
-	    fprintf(stderr,"Invalid character in o rule: %x\n",c);
-	    { _retval = (-3); goto _validate_exit; }
-	}
         if (y < clen)
           pass[y] = c;
 	if (y == 0 && clen == 0) {
@@ -4343,11 +4311,6 @@ slowrule:
       case 's':
         c = *rule++;
         r = *rule++;
-        if (!c || !r) {
-          rule_error("'s' (substitute) requires two characters: sXY",
-                     orule, rule - (c ? 2 : 1));
-          { _retval = (-3); goto _validate_exit; }
-        }
 #ifdef NOTINTEL
         for (x = 0; x < clen; x++) {
           if (pass[x] == c)
@@ -4372,10 +4335,6 @@ slowrule:
       case '@':
         c = *rule++;
 
-        if (!c) {
-          fprintf(stderr, "Invalid purge in rule %s\n", orule);
-          { _retval = (-3); goto _validate_exit; }
-        }
         d = pass;
         s = pass;
         for (x = 0; x < clen; x++) {

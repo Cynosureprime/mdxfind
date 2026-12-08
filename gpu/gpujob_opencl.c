@@ -133,6 +133,10 @@ extern int build_salt_snapshot(void *snap, char *pool,
                 void *judy, char *keybuf, int printall);
 extern int *Typesaltcnt;
 extern long long *Typesaltbytes;
+extern int Maxsaltkeylen;
+/* Longest key the snapshot walk writes into tsalt: Typesalt keys from
+ * Maxsaltkeylen, user keys from gpu_user_snapshot_bounds. */
+static int _max_key_len = 0;
 /* word-retirement ETA: per-algorithm retirement counter updated on GPU job completion */
 extern struct Linehints *linehints;
 extern int linehints_count;
@@ -356,7 +360,9 @@ static void gpu_user_snapshot_bounds(int *cnt, int *bytes)
             JSLF(pv, (Pvoid_t)j, (unsigned char *)k);
             while (pv) {
                 n++;
-                b += (int)strlen(k) + 1;    /* a decoded key is never longer */
+                int kl = (int)strlen(k);
+                b += kl + 1;    /* a decoded key is never longer */
+                if (kl > _max_key_len) _max_key_len = kl;
                 JSLN(pv, (Pvoid_t)j, (unsigned char *)k);
             }
             if (n > *cnt) *cnt = n;
@@ -991,7 +997,11 @@ void gpujob(void *arg) {
     struct job synthetic_job;
     char *outbuf = (char *)malloc_lock(OUTBUFSIZE+1024,"gpujob");
     uint64_t hashcnt = 0, found = 0;
-    char tsalt[4096];
+    /* JSLF/JSLN write each whole key into tsalt, so it is sized from the
+     * longest key measured, never a fixed stack array: a longer salt
+     * overran the old one and corrupted the worker. */
+    size_t tsalt_sz = (size_t)(_max_key_len > 4096 ? _max_key_len : 4096) + 16;
+    char *tsalt = (char *)malloc_lock(tsalt_sz, "tsalt");
 
     memset(&synthetic_job, 0, sizeof(synthetic_job));
     synthetic_job.outbuf = outbuf;
@@ -4044,6 +4054,7 @@ int gpujob_init(int num_jobg) {
 
     _max_salt_count = 0;
     _max_salt_bytes = 0;
+    _max_key_len = Maxsaltkeylen;
     for (int sti = 0; sti < 2000; sti++) {
         if (Typesaltcnt[sti] > _max_salt_count)
             _max_salt_count = Typesaltcnt[sti];

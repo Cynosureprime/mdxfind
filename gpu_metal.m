@@ -608,14 +608,20 @@ static void mtl_audit_settle(const char *where)
             char hn[256];
             if (gethostname(hn, sizeof(hn)) != 0) hn[0] = 0;
             hn[sizeof(hn) - 1] = 0;
+            /* claims > delivered: a claimed (hash, iter) never reached the
+             * host, so that crack is lost.  claims < delivered: records were
+             * delivered whose claim bits were erased unsettled -- an audit
+             * bookkeeping defect, no crack lost.  Say which. */
             fprintf(stderr,
                 "mdxfind: %s:%d Metal emission audit (%s) on %s: "
-                "dedup claims=%llu delivered records=%llu"
-                "  *** MISMATCH: claimed hits were NOT delivered;"
-                " cracks were silently lost ***\n",
+                "dedup claims=%llu delivered records=%llu  *** MISMATCH: %s ***\n",
                 __FILE__, __LINE__, where, hn[0] ? hn : "(unknown)",
                 (unsigned long long)bits,
-                (unsigned long long)mtl_audit_hits_delivered);
+                (unsigned long long)mtl_audit_hits_delivered,
+                bits > mtl_audit_hits_delivered
+                    ? "claimed hits were NOT delivered; cracks were silently lost"
+                    : "more records delivered than claims held; dedup bits were "
+                      "cleared without settling the audit (no crack lost)");
         }
     }
     mtl_audit_hits_delivered = 0ull;
@@ -7824,6 +7830,12 @@ static void bf_fast_encode_commit(int slot, struct gpu_metal_family *fam,
      * hit-record optimisation (the host replay dedups regardless), so losing
      * it across bursts is harmless. */
     if (bf_ring_inflight == 0) {
+        /* Every chunk is collected, so every claim in the buffer has been
+         * counted as delivered: settle the audit epoch before the zero, as
+         * every other zeroing site does.  Zeroing unsettled erased the claims
+         * of each earlier burst while the delivered count ran on, and the
+         * shutdown audit reported claims < delivered as lost cracks. */
+        mtl_audit_settle("bf_fast, before re-zero");
         size_t hs_need = (size_t)cache_hash_data_count + (size_t)cache_overflow_count;
         if (hs_need == 0) hs_need = 1;
         size_t hs_bytes = hs_need * sizeof(uint32_t);
