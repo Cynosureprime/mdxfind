@@ -1,5 +1,8 @@
 /*
  * $Log: mdxfind.h,v $
+ * Revision 1.35  2026/12/09 18:47:56  dlr
+ * Declare rule_join_len (ruleproc.c).
+ *
  * Revision 1.34  2026/11/30 00:56:22  dlr
  * JOBFLAG_CPUONLY 512: a word-list job never packed to the GPU, the -N/-n pair with both sides empty run on the CPU beside the GPU masked pairs.
  *
@@ -479,6 +482,10 @@ extern int packrules(char *line);
  * NUL).  Required by any caller that copies or keys on the bytecode: a
  * packed rule may contain a 0x00 OPERAND, so strlen() truncates it. */
 extern int packrules_len(char *line, int *packedlen);
+/* How much of rule text src[0..len) to keep when another rule is joined after
+ * it with a space, as -R products are: an inline '#' comment is cut, so it
+ * cannot swallow the joined rule.  Defined in ruleproc.c. */
+extern int rule_join_len(const char *src, int len);
 
 /* Rule store -- length-carrying, input-order, hash-deduplicated.  Replaces the
  * JudySL rule arrays, which keyed on a NUL-terminated string and so could not

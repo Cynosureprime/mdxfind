@@ -4,8 +4,11 @@
  * The hash engine, procjob and everything it calls, is in mdxfind.c; what
  * the two share is declared in mdxint.h.
  *
- * $Revision: 1.39 $
+ * $Revision: 1.40 $
  * $Log: mdxmain.c,v $
+ * Revision 1.40  2026/12/09 05:26:03  dlr
+ * op_can_reach_gpu now also requires a GPU in use for this run: it returns 0 when gpu_metal_available, gpu_opencl_available or cuda_md5salt_available says no device is active. The lineswanted gate keyed the 512-line floor on gpu_ops membership alone, a compile-time answer, so a slow GPU-capable type run on the CPU (-G none, -z, an Intel Mac without -G, a host with no device left) kept the floor meant to fill GPU batches and put each 512 words on one core. bcrypt e450 cost 5, 30 hashes, 1000 words: fpga -G none 26.9 to 4.8 s (1.9 to 11.2 busy threads), dev3 -G none 28.0 to 5.7 s, iMac x86_64 without -G 21.0 to 3.0 s (14.7 busy); 100 words with 8 rules on dev3 42.1 to 4.4 s. With a GPU active nothing changes: fpga bcrypt -G 0 8.66 and 8.59 s, PHPBB3 5000 hashes by 20000 words 100 of 100 found in 2.56 and 2.50 s, dev3 Metal bcrypt 2 batches for 1000 words in both. The -a numline and the GPU self-test stop list share the predicate; the self-test only runs with a GPU available, so it is unchanged.
+ *
  * Revision 1.39  2026/12/08 14:52:21  dlr
  * The salt prep pass records the longest Typesalt key in Maxsaltkeylen, measured as stored (a $HEX[] salt at its encoded length, which is what the Judy walk writes); the GPU workers size their snapshot key buffer from it. gpu_heartbeat no longer shows gpu#N on the progress line: it was a debugging aid from the Mac GPU lockup work; gpu_dispatch_seq still counts, and the #if restores the display.
  *
@@ -2900,7 +2903,16 @@ static const int gpu_ops[] = {
 };
 #endif
 
-/* op_can_reach_gpu: can this op reach a GPU kernel at all?
+/* op_can_reach_gpu: can this op reach a GPU kernel in THIS run?
+ *
+ * Two conditions: a GPU is in use for the run, and the op has a kernel.  The
+ * first is a runtime answer -- -G none, -z, an Intel Mac run without -G, or
+ * a host where no device survived setup all leave the build GPU-capable but
+ * the run CPU-only, and then the 512-line floor below only collapses a short
+ * wordlist onto one core per 512 lines (bcrypt e450, 1000 words: 2 busy
+ * threads whatever -t said).  The availability calls are the ones main()
+ * tests before gpujob_init; on OpenCL the answer is final once the devices
+ * are set up, which is before any buffer reaches the gate.
  *
  * Defined in BOTH build configurations on purpose. gpu_ops[] lives inside
  * #ifdef GPU_ENABLED, so a plain CPU build (e.g. the macOS x86_64 target)
@@ -2909,10 +2921,18 @@ static const int gpu_ops[] = {
  * kernel, so the honest answer is 0 and every expensive type takes the
  * CPU-only fan-out path.
  *
- * Sole consumer is the FRAGILE lineswanted gate; see the header there. */
+ * Consumers: the FRAGILE lineswanted gate (see the header there), the -a
+ * numline beside it, and the GPU self-test stop list. */
 #ifdef GPU_ENABLED
 static int op_can_reach_gpu(int op) {
     int i;
+#if defined(__APPLE__) && defined(METAL_GPU)
+    if (!gpu_metal_available()) return 0;
+#elif defined(CUDA_GPU)
+    if (!cuda_md5salt_available()) return 0;
+#elif defined(OPENCL_GPU)
+    if (!gpu_opencl_available()) return 0;
+#endif
     for (i = 0; gpu_ops[i] >= 0; i++)
         if (gpu_ops[i] == op) return 1;
     return gpu_hx_generic(op);
@@ -20072,7 +20092,9 @@ usage:
 	     *     starves it. KEEP THE FLOOR. (RCS 1.263/1.264 built the PHPBB3
 	     *     hybrid around exactly this: "GPU assists while CPU processes
 	     *     concurrently".)
-	     *   - op absent from gpu_ops[] -> pure CPU. With many salts a single
+	     *   - op absent from gpu_ops[], OR no GPU in use this run (-G none,
+	     *     -z, Intel Mac without -G, no device left) -> pure CPU.
+	     *     op_can_reach_gpu answers both.  With many salts a single
 	     *     word is already a full dispatch, and the floor collapses a
 	     *     short wordlist onto one core. FAN OUT.
 	     *

@@ -228,10 +228,10 @@ int Neon;
 #define bswap_64(x) __builtin_bswap64(x)
 #endif
 
-char *Version = "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.708 2026/12/08 15:30:15 dlr Exp dlr $";
+char *Version = "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.709 2026/12/09 18:58:09 dlr Exp dlr $";
 
 /* Parse the RCS revision out of Version[] for use as the GPU kernel cache
- * version stamp. Layout: "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.708 2026/12/08 15:30:15 dlr Exp dlr $".
+ * version stamp. Layout: "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.709 2026/12/09 18:58:09 dlr Exp dlr $".
  * Returns a pointer to a static buffer; safe to call multiple times. */
 __attribute__((unused)) const char *mdxfind_rev_string(void) {
     static char rev[32] = {0};
@@ -249,6 +249,9 @@ __attribute__((unused)) const char *mdxfind_rev_string(void) {
 }
 /*
  * $Log: mdxfind.c,v $
+ * Revision 1.709  2026/12/09 18:58:09  dlr
+ * Release revision. mdxmain.c 1.40: a slow GPU-capable hash type run with no GPU in use spreads a short wordlist over every CPU thread. ruleproc.c 1.55: under -8, an inline # comment in an -R base rule no longer comments out the multiplier rule.
+ *
  * Revision 1.708  2026/12/08 15:30:15  dlr
  * Release revision. gpu_metal.m: a multi-burst Metal brute-force run no longer reports a false emission-audit mismatch, and the audit message names the direction of a mismatch.
  *

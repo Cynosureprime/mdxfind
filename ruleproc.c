@@ -37,13 +37,17 @@ int HasSSSE3;
 
 
 #include "mdxfind.h"
+#include "ruleproc32.h"
 
 extern unsigned char trhex[];
 extern int b64_encode(char *clrstr, char *b64dst, int inlen);
 
-static char *Version __attribute__((unused)) = "$Header: /Users/dlr/src/mdfind/RCS/ruleproc.c,v 1.54 2026/12/08 05:15:48 dlr Exp dlr $";
+static char *Version __attribute__((unused)) = "$Header: /Users/dlr/src/mdfind/RCS/ruleproc.c,v 1.55 2026/12/09 18:47:56 dlr Exp dlr $";
 /*
  * $Log: ruleproc.c,v $
+ * Revision 1.55  2026/12/09 18:47:56  dlr
+ * rule_join_len: the length of a rule text to keep before another rule is joined after it with a space, as -R products are. An inline # comment in the left rule commented out the right one once joined: c#note times $1 ran as c. mdxfind byte mode never saw it, because rs_product joins the compiled bytecode, but its UTF-32 engine runs from the joined text, so under -8 the word äbc gave Äbc where Äbc1 was due, and a UTF-32-only base such as $"x"#q lost the multiplier for every word. The cut point is found by the compilers, not a second parser: a # is cut when the text before it compiles, under every engine that accepts the whole rule, to exactly the code of the whole rule. A # that is an operand changes the code and is never cut. rs_product now joins the cut text.
+ *
  * Revision 1.54  2026/12/08 05:15:48  dlr
  * Backslash escapes: a malformed escape is not an escape, and a NUL operand works on every verb. PARSEHEX read the two characters after \x or \X as hex digits whatever they were, so $\x4g appended 0x50, $\x4 0x51 and $\x 0x21, the last after reading the rule terminator and the byte beyond it. \0x and \1x to \3X fell into the same code without skipping the x, so $\0x4 appended 0x04 and $\0x41 was refused only because its final 1 was left over as a verb. Each now reads as hashcat 8.1 reads it: the backslash is the operand and the next character is the next verb, which is what PARSEHEX already did for an unknown escape such as $\q. So $\x, $\x0, $\x4, $\0x41 and $\1x4 are refused, and $\xZ5 is append-backslash then extract. A trailing backslash no longer leaves the scan pointer past the terminator. NUL operands, per the 1.39 ruling that an operand may be any byte: the \xHH pre-pass decoded \x00 into the C string and cut the rule short, so $\x00 was refused and i0\x00 produced nothing with no diagnostic, and applyrule treated a 0 operand of $ ^ i o @ s as the end of the rule, so $\0 was refused here while -8 appended the NUL. packrules_len now bounds the rule by where the pre-pass ended, not by its first NUL: the main loop, NEED_BYTES, the $ and ^ run collapse, both s forms and rule_parse_class_operand, which takes the end pointer and is given NULL by parserules. The twelve operand guards are removed from both apply paths, since the packer guarantees every operand is present; the Out of rules message went with them, and it had printed the packed opcode 0xE5 where the rule text belonged. \x00 now works on every character operand in both engines, as in hashcat, and is refused as a position or a verb. Verified: 2,070,362 rules by 5 words give byte-identical output and an identical refusal set to 1.53, in byte and -8 modes; fast and slow apply paths checked on NUL operands; ASan and UBSan clean in this file.
  *
@@ -1815,6 +1819,88 @@ void rs_reset(struct rulestore *rs)
  * A pair whose combined length would exceed `maxlen` is skipped, matching the
  * previous loader's `(curlen + len) < MAXLINE` guard.  Returns 0, or -1 on
  * allocation failure, in which case dst is left untouched. */
+/* rule_join_len: the length of rule text src[0..len) to keep when another rule
+ * is joined after it with a space, which is how mdxfind (rs_product) and
+ * procrule (-R) form a product rule's TEXT.
+ *
+ * Both engines read '#' in verb position as a comment to the end of the line.
+ * Joined as text, a base rule with an inline comment comments out the rule
+ * joined after it: "c#note" x "$1" became "c#note $1", which runs as "c".
+ * mdxfind's byte engine never saw this, because rs_product joins the compiled
+ * BYTECODE, where the comment is already gone; but its UTF-32 engine runs from
+ * the joined text, and procrule joins text for both engines.  So under -8 a
+ * non-ASCII word gave "Äbc" where "Äbc1" was due, and procrule lost the
+ * multiplier in every mode.
+ *
+ * Where the comment starts is decided by the compilers themselves, not by a
+ * second parser that could disagree with them: a '#' is a cut point when the
+ * text before it compiles, under every engine that accepts the whole rule, to
+ * exactly the code the whole rule compiles to -- so nothing from the '#' on
+ * contributes anything.  A '#' that is an OPERAND ($#, s#x, @#, i3#) changes
+ * the code, or leaves the shorter text uncompilable, so it is never cut.
+ * Nothing else is trimmed: a trailing space may itself be an operand ("$ ").
+ *
+ * Called once per rule at load time, and only when the text holds a '#'.
+ * Scratch is heap, sized from the rule, never the stack. */
+static int rjl_byte(const char *src, int n, char *buf, int *plen)
+{
+    memcpy(buf, src, (size_t)n);
+    buf[n] = '\n';          /* packrules_len wants the line terminator */
+    buf[n + 1] = 0;
+    return packrules_len(buf, plen) == 0;
+}
+
+static int rjl_u32(const char *src, int n, uint32_t *cp, uint32_t *pk, int *plen)
+{
+    int cl = utf8_to_utf32((const unsigned char *)src, n, cp, n + 16);
+    if (cl < 0) return 0;
+    *plen = packrule32(cp, cl, pk, RULE32_MAXCP);
+    return *plen >= 0;
+}
+
+int rule_join_len(const char *src, int len)
+{
+    char *bfull, *bpre;
+    uint32_t *cp, *ufull, *upre;
+    int i, cut = len, saveq = Rulequiet;
+    int b_ok, b_len = 0, u_ok, u_len = 0, pl;
+    size_t bsz;
+
+    if (len <= 0 || !memchr(src, '#', (size_t)len)) return len;
+
+    bsz   = (size_t)(len > MAXLINE ? len : MAXLINE) + 16;
+    bfull = malloc(bsz);
+    bpre  = malloc(bsz);
+    cp    = malloc(((size_t)len + 16) * sizeof(uint32_t));
+    ufull = malloc((size_t)RULE32_MAXCP * sizeof(uint32_t));
+    upre  = malloc((size_t)RULE32_MAXCP * sizeof(uint32_t));
+    if (!bfull || !bpre || !cp || !ufull || !upre) {
+        fprintf(stderr, "FATAL %s:%d: out of memory joining -R rules\n",
+                __FILE__, __LINE__);
+        exit(1);
+    }
+
+    Rulequiet = 1;          /* probing: a refusal here is an answer, not news */
+    b_ok = rjl_byte(src, len, bfull, &b_len);
+    u_ok = rjl_u32(src, len, cp, ufull, &u_len);
+    if (b_ok || u_ok) {
+        for (i = 0; i < len; i++) {
+            if (src[i] != '#') continue;
+            if (b_ok && (!rjl_byte(src, i, bpre, &pl) || pl != b_len ||
+                         memcmp(bpre, bfull, (size_t)pl) != 0))
+                continue;
+            if (u_ok && (!rjl_u32(src, i, cp, upre, &pl) || pl != u_len ||
+                         memcmp(upre, ufull, (size_t)pl * sizeof(uint32_t)) != 0))
+                continue;
+            cut = i;
+            break;
+        }
+    }
+    Rulequiet = saveq;
+    free(bfull); free(bpre); free(cp); free(ufull); free(upre);
+    return cut;
+}
+
 int rs_product(struct rulestore *dst, const struct rulestore *mul, int maxlen)
 {
     struct rulestore out;
@@ -1835,10 +1921,16 @@ int rs_product(struct rulestore *dst, const struct rulestore *mul, int maxlen)
     if (!stmp) { free(tmp); return -1; }
 
     for (i = 0; i < dst->n; i++) {
+        /* The left parent's TEXT loses any inline comment before the join (see
+         * rule_join_len); its bytecode never held one. */
+        int sa_cut = dst->ent[i].srclen
+                     ? rule_join_len(dst->src + dst->ent[i].srcoff, dst->ent[i].srclen)
+                     : 0;
         for (k = 0; k < mul->n; k++) {
             int la = dst->ent[i].len, lb = mul->ent[k].len;
             if (la + lb >= maxlen) continue;
-            int sa = dst->ent[i].srclen, sb = mul->ent[k].srclen, sl = 0;
+            int sb = mul->ent[k].srclen, sl = 0;
+            int sa = sb ? sa_cut : dst->ent[i].srclen;
             memcpy(tmp,      dst->slab + dst->ent[i].off, (size_t)la);
             memcpy(tmp + la, mul->slab + mul->ent[k].off, (size_t)lb);
             if (sa) { memcpy(stmp, dst->src + dst->ent[i].srcoff, (size_t)sa); sl = sa; }
