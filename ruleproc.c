@@ -42,9 +42,21 @@ int HasSSSE3;
 extern unsigned char trhex[];
 extern int b64_encode(char *clrstr, char *b64dst, int inlen);
 
-static char *Version __attribute__((unused)) = "$Header: /Users/dlr/src/mdfind/RCS/ruleproc.c,v 1.55 2026/12/09 18:47:56 dlr Exp dlr $";
+static char *Version __attribute__((unused)) = "$Header: /Users/dlr/src/mdfind/RCS/ruleproc.c,v 1.59 2026/12/18 19:11:16 dlr Exp dlr $";
 /*
  * $Log: ruleproc.c,v $
+ * Revision 1.59  2026/12/18 19:11:16  dlr
+ * A on the GPU: gpu_rule_safe_phase0 admits RULE_OP_INSERT_STRING (op, position, length, then length bytes of STR, any value), and gpu_rule_peak_bound adds its length to A, so a pair whose candidate could pass GPU_RULE_CPU_LIMIT goes to the CPU. All six byte walkers implement it (gpu_md5_rules.cl, metal_md5_rules.metal, gpu_kernel_a_rules.cl, metal_kernel_a_rules.metal and the two extracted twins); under -8 A already compiles to RULE32_OP_INSERT_STR and RULE32_OP_APPEND_MULTI, which the UTF-32 device walker has. Host twins against applyrule: every difference on 70,539 A pairs is a pair the bound routes to the CPU; 1,611,712 shipped-rule pairs identical. Not yet run on a GPU.
+ *
+ * Revision 1.58  2026/12/18 17:51:42  dlr
+ * Add the John and hashcat 8.1.0 rule AN"STR", RULE_OP_MANGLE_INSERT_STRING: insert STR at position N, or append it when N is z. The character after N is the delimiter and its next occurrence closes STR, so A2"xy", A2/xy/ and A2.xy. are one rule; \xHH is decoded first, so an escaped delimiter still closes it, as in hashcat. One operator rather than hashcat's chain of single inserts: byte engine RULE_OP_INSERT_STRING 0x8b, packed as op, position, length, STR, position 0xff for z; STR up to 255 bytes. N equal to the length appends and N beyond it is a no-op, as for i and as hashcat's per-byte inserts give. Under -8 it packs as the UTF-32 string primitives RULE32_OP_INSERT_STR, or RULE32_OP_APPEND_MULTI for z; an empty STR is a no-op. CPU only: no GPU walker knows 0x8b, so both GPU walkers send such a rule to the CPU. Two deliberate divergences from hashcat, both acceptances: no limit of 35 on the last position, which is an artefact of hashcat compiling to one insert per byte, and positions a-y, which every positional verb here accepts. Verified against hashcat 8.1.0 _old_apply_rule: 358 rules by 11 words, 2,519 of 2,519 pairs identical, 7 malformed rules refused by both, and 122 refusals that differ only by those two divergences; under -8, 567 of 567 against a codepoint model; 9,117,544 shipped rules by 6 words byte-identical to the previous build, in byte mode and under -8; ASan and UBSan clean in this code.
+ *
+ * Revision 1.57  2026/12/18 14:23:49  dlr
+ * positiontranslate: add the missing newline to "Invalid position %c in rules", which ran into the next diagnostic.
+ *
+ * Revision 1.56  2026/12/12 23:57:38  dlr
+ * GPU rules: a word/rule pair whose candidate could pass 2000 bytes at any step is skipped on the device and run by the CPU, so no candidate is hashed shortened. gpu_rule_peak_bound / rule32_peak_bound give each rule a length bound (G*head + A, A including literals, the longest mask and -a dots); the bounds ride in a table at the front of the rule program; procjob runs the CPU-route pairs (C2.3 per-word membership copy, per-key filter under -k).
+ *
  * Revision 1.55  2026/12/09 18:47:56  dlr
  * rule_join_len: the length of a rule text to keep before another rule is joined after it with a space, as -R products are. An inline # comment in the left rule commented out the right one once joined: c#note times $1 ran as c. mdxfind byte mode never saw it, because rs_product joins the compiled bytecode, but its UTF-32 engine runs from the joined text, so under -8 the word äbc gave Äbc where Äbc1 was due, and a UTF-32-only base such as $"x"#q lost the multiplier for every word. The cut point is found by the compilers, not a second parser: a # is cut when the text before it compiles, under every engine that accepts the whole rule, to exactly the code of the whole rule. A # that is an operand changes the code and is never cut. rs_product now joins the cut text.
  *
@@ -741,7 +753,7 @@ static inline unsigned char positiontranslate(char c) {
         * has to be as quiet as the others.  It is also the only one with no
         * trailing newline, so when it did print it GLUED itself onto the next
         * line and broke a fixture that reads a count anchored at line start. */
-       if (!Rulequiet) fprintf(stderr,"Invalid position %c in rules",c);
+       if (!Rulequiet) fprintf(stderr,"Invalid position %c in rules\n",c);
        return(1);
     }
    return(((res - Rulepos) & 0xff)+1);
@@ -1058,6 +1070,7 @@ static char format_op_for_error(unsigned char b) {
         case RULE_OP_HEX_LOWER:  return 'h';
         case RULE_OP_CHR_ADD:    return 'B';
         case RULE_OP_REPLACE_NTH: return 'N';
+        case RULE_OP_INSERT_STRING: return 'A';
         case RULE_OP_DIV_INSERT: return 'v';
         /* Class forms report as their base verb.  The caret in the error
          * already points at the operand, which is where the class sits. */
@@ -1460,6 +1473,55 @@ int packrules_len(char *line, int *packedlen) {
         *d++ = *s++;
         *d++ = *s++;
         break;
+
+      case 'A': {
+        /* John `AN"STR"`, hashcat 8.1.0 RULE_OP_MANGLE_INSERT_STRING: insert
+         * STR at position N, or append it when N is z.  The byte after N is
+         * the delimiter and its next occurrence closes STR, so A2"xy", A2/xy/
+         * and A2.xy. are one rule.  The \xHH pre-pass above has already run,
+         * so an escaped delimiter still closes the string, as in hashcat.
+         * Packs as op, position, length, STR.  One operator: hashcat compiles
+         * this to one insert per byte, which is why it refuses a last byte
+         * past position 35; a single operator has no such limit. */
+        char *q;
+        int sl;
+        NEED_BYTES(2);
+        n = *s++;
+        if (n != 'z' && ((n < '0') || (n > '9' && n < 'A') ||
+            (n > 'Z' && n < 'a') || (n > 'z'))) {
+          { char _msg[64]; snprintf(_msg, sizeof(_msg),
+            "Invalid position '%c' for command '%c'", n, c);
+            rule_error(_msg, line, s - 1); }
+          rulefail++;
+          break;
+        }
+        if (*s == '\n' || *s == '\r') {
+          rule_error("'A' needs a position and a delimited string: AN\"STR\"", line, s);
+          rulefail++;
+          break;
+        }
+        c1 = *s++;                      /* the delimiter */
+        for (q = s; q < e && *q != c1 && *q != '\n' && *q != '\r'; q++)
+          ;
+        if (q >= e || *q != c1) {
+          rule_error("'A' string is not closed: AN\"STR\"", line, s - 1);
+          rulefail++;
+          break;
+        }
+        sl = (int)(q - s);
+        if (sl > 255) {
+          rule_error("'A' string is longer than 255 bytes", line, s);
+          rulefail++;
+          break;
+        }
+        *d++ = RULE_OP_INSERT_STRING;
+        *d++ = (n == 'z') ? (char)RULE_INSERT_STRING_END : positiontranslate(n);
+        *d++ = (char)sl;
+        memmove(d, s, sl);              /* d trails s: the packed form is shorter */
+        d += sl;
+        s = q + 1;
+        break;
+      }
 
       case '3':
         /* Hashcat RULE_OP_MANGLE_TOGGLE_AT_SEP: `3 N C`
@@ -2157,6 +2219,23 @@ char * parserules(char *line) {
         s += 2;
         break;
 
+      case 'A':
+        /* AN"STR": a position, a delimiter, STR, the delimiter again. */
+        n = *s++;
+        if (!n || !*s) {
+          rule_error("'A' needs a position and a delimited string: AN\"STR\"", line, s);
+          rulefail++;
+          break;
+        }
+        { char *q = strchr(s + 1, *s);
+          if (!q) {
+            rule_error("'A' string is not closed: AN\"STR\"", line, s);
+            rulefail++;
+            break;
+          }
+          s = q + 1; }
+        break;
+
       case '3':
         /* Hashcat TOGGLE_AT_SEP: `3 N C` — same shape as 'i'/'o'. */
         n = *s++;
@@ -2459,6 +2538,17 @@ static int gpu_rule_safe_phase0(const char *packed_rule, int len) {
                 if (k + 3 > len) return 0;
                 k += 3;
                 continue;
+            /* `AN"STR"`: position, length, then length bytes of STR, any
+             * value.  All six byte walkers implement it (2026-12-18). */
+            case RULE_OP_INSERT_STRING: {
+                unsigned char N;
+                if (k + 2 > len) return 0;
+                N = (unsigned char)packed_rule[k + 1];
+                k += 2;
+                if (k + N > len) return 0;
+                k += N;
+                continue;
+            }
             case 0xff: case 0xfe: {
                 /* Multi-char append/prepend: 2+N bytes total.  N operand bytes
                  * of ANY value -- this arm is where the old NUL test did the
@@ -2476,6 +2566,153 @@ static int gpu_rule_safe_phase0(const char *packed_rule, int len) {
                 return 0;
         }
     }
+    return 1;
+}
+
+/* gpu_rule_peak_bound -- an upper bound on how long a candidate can get while
+ * the GPU byte walker runs this rule: at EVERY step, including the ones in the
+ * middle of the rule, the length is at most g*in + a, where in is the length
+ * of the word the rule is given.
+ *
+ * Why it exists: the device walker has a fixed buffer, and a candidate that
+ * would outgrow it is clamped -- hashed shortened, and never found.  Any pair
+ * whose bound passes GPU_RULE_CPU_LIMIT (gpujob.h) goes to the CPU instead,
+ * and the host and the kernels decide that with the SAME two numbers, so a
+ * pair is hashed by exactly one of them.  Nothing here needs to be tight; it
+ * needs to be an upper bound.  A loose bound costs a few pairs on the CPU, an
+ * optimistic one loses candidates.
+ *
+ * The walk mirrors gpu_rule_safe_phase0() above opcode for opcode, and each
+ * arm states what that opcode can add, read off the walker in
+ * gpu/gpu_md5_rules.cl.  Memory (M, 4, 6, X) is tracked as a second bound,
+ * empty at the start of the rule, as applyrule resets it.
+ *
+ * Returns 1 with *g and *a set, or 0 for an opcode it does not model, a
+ * truncated operand, or a bound too large to be useful -- the caller sends
+ * every pair of such a rule to the CPU. */
+int gpu_rule_peak_bound(const char *packed_rule, int len, int *g_out, int *a_out)
+{
+    const unsigned char *r = (const unsigned char *)packed_rule;
+    long long g = 1, a = 0;      /* current length  <= g*in + a */
+    long long mg = 0, ma = 0;    /* memory length   <= mg*in + ma */
+    long long pg = 1, pa = 0;    /* peak so far */
+    int k = 0;
+
+#define PB_OPS(n) do { if (k + (n) > len) return 0; } while (0)
+    while (k < len) {
+        unsigned char c = r[k++];
+        if (c == 0) break;                  /* the walker stops at a NUL opcode */
+        switch (c) {
+            /* length-preserving or shrinking, no operand */
+            case RULE_OP_LOWER: case RULE_OP_UPPER: case RULE_OP_REVERSE:
+            case RULE_OP_CAP: case RULE_OP_CAP_INV: case RULE_OP_TOGGLE:
+            case RULE_OP_TITLE_SP:
+            case RULE_OP_DROP_FIRST: case RULE_OP_DROP_LAST:
+            case RULE_OP_ROT_L: case RULE_OP_ROT_R:
+            case RULE_OP_SWAP_FRONT: case RULE_OP_SWAP_BACK:
+            case RULE_OP_NOOP: case RULE_OP_NOOP_SP: case RULE_OP_NOOP_TAB:
+            case RULE_OP_MEM_REJ:
+                break;
+            /* doubling, no operand: d f q h H */
+            case RULE_OP_DUP: case RULE_OP_REFLECT: case RULE_OP_DUP_EACH:
+            case RULE_OP_HEX_UPPER: case RULE_OP_HEX_LOWER:
+                g *= 2; a *= 2;
+                break;
+            case RULE_OP_MEM_STORE:
+                mg = g; ma = a;
+                break;
+            case RULE_OP_MEM_APP: case RULE_OP_MEM_PRE:
+                g += mg; a += ma;
+                break;
+            /* one operand, length-preserving or shrinking */
+            case RULE_OP_TOGGLE_AT: case RULE_OP_TITLE_SEP:
+            case RULE_OP_TRUNC: case RULE_OP_DEL_AT:
+            case RULE_OP_INC: case RULE_OP_DEC:
+            case RULE_OP_BIT_SHL: case RULE_OP_BIT_SHR:
+            case RULE_OP_REPL_NEXT: case RULE_OP_REPL_PREV:
+            case RULE_OP_PURGE:
+            case RULE_OP_REJ_LEN_NE: case RULE_OP_REJ_LEN_GE:
+            case RULE_OP_REJ_LEN_LE: case RULE_OP_REJ_HAS:
+            case RULE_OP_REJ_NHAS: case RULE_OP_REJ_FIRST:
+            case RULE_OP_REJ_LAST:
+            case RULE_OP_PURGE_CLASS:     case RULE_OP_TITLE_CLASS:
+            case RULE_OP_TITLE_CLASS_HC:  case RULE_OP_REJ_HAS_CLASS:
+            case RULE_OP_REJ_NHAS_CLASS:  case RULE_OP_REJ_FIRST_CLASS:
+            case RULE_OP_REJ_LAST_CLASS:
+                PB_OPS(1); k += 1;
+                break;
+            case RULE_OP_APPEND: case RULE_OP_PREPEND:
+                PB_OPS(1); k += 1;
+                a += 1;
+                break;
+            /* zN / ZN / yN / YN: N - 1 more bytes (operand biased by one) */
+            case RULE_OP_DUP_FIRST: case RULE_OP_DUP_LAST:
+            case RULE_OP_DUP_PREFIX: case RULE_OP_DUP_SUFFIX:
+                PB_OPS(1);
+                if (r[k] > 1) a += r[k] - 1;
+                k += 1;
+                break;
+            /* pN: N - 1 more copies of the whole candidate */
+            case RULE_OP_REPEAT:
+                PB_OPS(1);
+                if (r[k] > 1) { g *= r[k]; a *= r[k]; }
+                k += 1;
+                break;
+            /* two operands, length-preserving or shrinking */
+            case RULE_OP_SUB: case RULE_OP_CHR_ADD:
+            case RULE_OP_SUB_CLASS: case RULE_OP_REJ_AT_CLASS:
+            case RULE_OP_REJ_CNT_CLASS:
+            case 0x3d: case 0x25:
+            case RULE_OP_SWAP_AT: case RULE_OP_EXTRACT: case RULE_OP_OMIT:
+            case RULE_OP_TOGGLE_SEP:
+                PB_OPS(2); k += 2;
+                break;
+            /* iNX inserts one byte; oNX writes one into an EMPTY word */
+            case RULE_OP_INSERT: case RULE_OP_OVERWRITE:
+                PB_OPS(2); k += 2;
+                a += 1;
+                break;
+            /* vNX: one byte after every N, N not biased; N 0 is a no-op */
+            case RULE_OP_DIV_INSERT:
+                PB_OPS(2);
+                if (r[k] > 0) {
+                    g += (g + r[k] - 1) / r[k];
+                    a += (a + r[k] - 1) / r[k];
+                }
+                k += 2;
+                break;
+            /* XNMI: at most the whole memory */
+            case RULE_OP_MEM_INSERT:
+                PB_OPS(3); k += 3;
+                g += mg; a += ma;
+                break;
+            case RULE_OP_REPLACE_NTH:
+                PB_OPS(3); k += 3;
+                break;
+            /* AN"STR": inserts its length byte's worth of STR */
+            case RULE_OP_INSERT_STRING:
+                PB_OPS(2);
+                a += r[k + 1];
+                PB_OPS(2 + r[k + 1]);
+                k += 2 + r[k + 1];
+                break;
+            /* multi-byte append / prepend: N data bytes */
+            case 0xff: case 0xfe:
+                PB_OPS(1);
+                a += r[k];
+                PB_OPS(1 + r[k]);
+                k += 1 + r[k];
+                break;
+            default:
+                return 0;
+        }
+        if (g > pg) pg = g;
+        if (a > pa) pa = a;
+        if (pg > 65535 || pa > 65535 || mg > 65535 || ma > 65535) return 0;
+    }
+#undef PB_OPS
+    *g_out = (int)pg;
+    *a_out = (int)pa;
     return 1;
 }
 
@@ -3501,6 +3738,24 @@ if (len < FASTLEN) {
         for (x = 0; x < clen; x++) {
           if ((unsigned char)cpass[x] != c1) continue;
           if (y-- == 0) { cpass[x] = c; break; }
+        }
+        break;
+
+      /* `AN"STR"`: insert STR at N, or append it for z.  N equal to the
+       * length appends and N beyond it is a no-op, as for `i`, and as
+       * hashcat's per-byte inserts give. */
+      case RULE_OP_INSERT_STRING:
+        y = *rule++ & 0xff;
+        x = *rule++ & 0xff;
+        s = rule;
+        rule += x;
+        y = (y == RULE_INSERT_STRING_END) ? clen : y - 1;
+        if (y <= clen) {
+          if ((clen + x) > FASTLEN)
+            goto slowrule;
+          memmove(cpass + y + x, cpass + y, clen - y);
+          memcpy(cpass + y, s, x);
+          clen += x;
         }
         break;
 
@@ -4579,6 +4834,25 @@ slowrule:
         for (x = 0; x < clen; x++) {
           if ((unsigned char)pass[x] != c1) continue;
           if (y-- == 0) { pass[x] = c; break; }
+        }
+        break;
+
+      /* `AN"STR"`, as in the FASTLEN path.  Bytes that would take the word
+       * to MAXLINE are dropped from the end of STR, the bound `i` uses. */
+      case RULE_OP_INSERT_STRING:
+        y = *rule++ & 0xff;
+        x = *rule++ & 0xff;
+        s = rule;
+        rule += x;
+        y = (y == RULE_INSERT_STRING_END) ? clen : y - 1;
+        if (y <= clen) {
+          if ((clen + x) > MAXLINE - 1)
+            x = MAXLINE - 1 - clen;
+          if (x > 0) {
+            memmove(pass + y + x, pass + y, clen - y);
+            memcpy(pass + y, s, x);
+            clen += x;
+          }
         }
         break;
 

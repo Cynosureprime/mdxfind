@@ -762,21 +762,30 @@ uint8_t  gpu_mask_charsets_host[METAL_MASK_TOTAL_CAP][256];
 static uint32_t *h_hits = NULL;
 static size_t    h_hits_cap = 0;   /* records h_hits holds; GPU_MAX_HITS at init */
 
-/* Make room for `need` hit records in h_hits, keeping the first `have`.  The
- * rules dispatch collects hits across dispatches and re-dispatches, so one
- * call can return up to GPU_PACKED_MAX_HITS (the caller's limit, gpujob.h). */
+/* Make room for `need` hit records in h_hits, and in gpu_dispatch_hit_salt[0]
+ * (indexed by the same hit ordinal), keeping the first `have`.  A dispatch call
+ * collects every hit of its batch, re-running the kernel each time the device
+ * hit buffer fills, so there is no upper bound: a found hash is never dropped
+ * for want of room (was capped at GPU_PACKED_MAX_HITS, the rest lost). */
 static void h_hits_reserve(size_t need, size_t have)
 {
     size_t cap = h_hits_cap ? h_hits_cap : (size_t)GPU_MAX_HITS;
     uint32_t *nh;
     if (need <= h_hits_cap) return;
     while (cap < need) cap *= 2;
-    if (cap > (size_t)GPU_PACKED_MAX_HITS) cap = (size_t)GPU_PACKED_MAX_HITS;
     nh = (uint32_t *)realloc(h_hits, cap * GPU_HIT_STRIDE * sizeof(uint32_t));
     if (nh == NULL)
         GPU_FATAL("Metal: h_hits realloc(%zu records) failed (keeping %zu)",
                   cap, have);
     h_hits = nh;
+    if (gpu_dispatch_hit_salt[0]) {
+        uint32_t *ns = (uint32_t *)realloc(gpu_dispatch_hit_salt[0],
+                                           cap * sizeof(uint32_t));
+        if (ns == NULL)
+            GPU_FATAL("Metal: hit_salt realloc(%zu) failed (keeping %zu)",
+                      cap, have);
+        gpu_dispatch_hit_salt[0] = ns;
+    }
     h_hits_cap = cap;
 }
 
@@ -910,6 +919,14 @@ static MTLCompileOptions *metal_compile_opts(NSDictionary *extra)
      * what keeps the host's scratch-pool stride and the kernel's slot layout
      * from drifting. */
     [m setObject:@(GPU_RULES_WALKER_BUF_ELEMS) forKey:@"U32_BUF_ELEMS"];
+    /* A placeholder run (gpujob.h GPU_CAND_MAX): the template builds its
+     * candidates from the segment program.  Set before any library is built
+     * and fixed for the run; inert in every source but metal_template. */
+    if (gpu_seg_run) {
+        [m setObject:@1 forKey:@"GPU_TEMPLATE_HAS_SEGS"];
+        [m setObject:@(GPU_CAND_MAX) forKey:@"GPU_SEG_CAND_CAP"];
+        [m setObject:@(GPU_RULE_CPU_LIMIT) forKey:@"GPU_SEG_RULE_LIMIT"];
+    }
     o.preprocessorMacros = m;
     return o;
 }
@@ -1726,6 +1743,8 @@ static int metal_upload_rules_lazy(void)
  *     block can decode mask_idx without re-uploading the host descriptor.
  *
  * Returns 0 on success; -1 on bounds violation or alloc failure. */
+static id<MTLBuffer> buf_seg_ovf = nil;  /* placeholder overflow counter */
+
 int gpu_metal_set_mask(const uint8_t *sizes, const uint8_t tables[][256],
                        int npre, int napp)
 {
@@ -1746,7 +1765,9 @@ int gpu_metal_set_mask(const uint8_t *sizes, const uint8_t tables[][256],
         return -1;
     }
     int ntotal = npre + napp;
-    if (ntotal < 1) {
+    /* A placeholder pattern may have no fixed position: its segment program
+     * is still bound (row 63). */
+    if (ntotal < 1 && !gpu_seg_run) {
         fprintf(stderr, "Metal: set_mask: npre+napp == 0 (nothing to bind)\n");
         return -1;
     }
@@ -1781,6 +1802,10 @@ int gpu_metal_set_mask(const uint8_t *sizes, const uint8_t tables[][256],
         memcpy(b7_charsets + i * 256, tables[i], 256);
         b7_sizes[i] = METAL_MASK_WIRE_SZ(sizes[i]);
     }
+    /* A placeholder run: the segment program rides the last row
+     * (gpu/gpu_mask_seg.inc SEG_ROW).  OpenCL twin gpu_opencl_set_mask. */
+    if (gpu_seg_run)
+        memcpy(b7_charsets + 63 * 256, gpu_seg_prog, 256);
 
     @autoreleasepool {
         /* ARC drops the prior strong refs when we overwrite. Recreate on
@@ -6277,8 +6302,8 @@ static uint32_t *gpu_metal_kernelb_dispatch_proto_chunked(
 
         /* --- C. Resolved-arena sizing (lazy, grown to caps). ---------- *
          * Starts at GPU_MAX_HITS hits of up to mtl_proto_slot_bytes()
-         * each; a dispatch with more re-runs kernel B and grows these to
-         * GPU_PACKED_MAX_HITS (FATAL past that).  Seeded at 1 MB and grown
+         * each; a dispatch with more re-runs kernel B and grows these
+         * without bound.  Seeded at 1 MB and grown
          * via realloc on demand (mirrors OpenCL
          * twin gpu_opencl.c:13294-13317). */
         {
@@ -6311,7 +6336,6 @@ static uint32_t *gpu_metal_kernelb_dispatch_proto_chunked(
         }
 
         uint32_t G = 0;                /* global hit ordinal */
-        int warned_90 = 0;
         const NSUInteger tg_size_a = 64;
         const NSUInteger tg_size_b = 64;
 
@@ -6600,18 +6624,12 @@ static uint32_t *gpu_metal_kernelb_dispatch_proto_chunked(
                         const uint32_t *he = chunk_hits + (size_t)hi * GPU_HIT_STRIDE;
                         uint32_t slot = he[0];
 
-                        /* Was `break` at GPU_MAX_HITS: every later hit of the
-                         * call was dropped with nothing printed.  Both arrays
-                         * grow now, to the caller's GPU_PACKED_MAX_HITS
-                         * (2026-11-13). */
-                        if (G >= (uint32_t)GPU_PACKED_MAX_HITS) {
-                            fprintf(stderr,
-                                "FATAL: %s:%d Metal GPU[%d]: chunked proto hits "
-                                "exceed %d in one batch (chunk=%zu op=%d) on %s\n",
-                                __FILE__, __LINE__, dev_idx,
-                                (int)GPU_PACKED_MAX_HITS, c, op, hostname);
-                            exit(1);
-                        }
+                        /* Was `break` at GPU_MAX_HITS, then a FATAL past
+                         * GPU_PACKED_MAX_HITS: both arrays grow now, without
+                         * bound. */
+                        if (G == 0xFFFFFFFFu)
+                            GPU_FATAL("Metal: chunked proto hit ordinal overflows "
+                                      "uint32 (chunk=%zu op=%d)", c, op);
                         if ((size_t)G >= mtl_h_proto_resolved_off_cap) {
                             size_t nc = mtl_h_proto_resolved_off_cap * 2u;
                             uint32_t *no = (uint32_t *)realloc(
@@ -6628,16 +6646,6 @@ static uint32_t *gpu_metal_kernelb_dispatch_proto_chunked(
                             mtl_h_proto_resolved_off_cap = nc;
                         }
                         h_hits_reserve((size_t)G + 1u, (size_t)G);
-                        if (!warned_90 &&
-                            G >= (uint32_t)((double)GPU_MAX_HITS * 0.9)) {
-                            warned_90 = 1;
-                            fprintf(stderr,
-                                "WARN: %s:%d Metal GPU[%d]: chunked proto "
-                                "accumulated hits at 90%% of GPU_MAX_HITS "
-                                "(%u/%d) on %s\n",
-                                __FILE__, __LINE__, dev_idx, G, GPU_MAX_HITS,
-                                hostname);
-                        }
 
                         /* A hit whose slot cannot be resolved is a hit
                          * the replay would drop with nothing printed; the
@@ -6684,6 +6692,9 @@ static uint32_t *gpu_metal_kernelb_dispatch_proto_chunked(
 
                         /* Store record at arena offset; record offset keyed by G. */
                         size_t arena_off = mtl_h_proto_resolved_buf_used;
+                        if (arena_off > 0xFFFFFFFFu)
+                            GPU_FATAL("Metal: chunked resolved arena offset %zu "
+                                      "overflows uint32 (op=%d)", arena_off, op);
                         memcpy(mtl_h_proto_resolved_buf + arena_off,
                                packed_base + wpos, rec_bytes);
                         mtl_h_proto_resolved_buf_used += rec_bytes;
@@ -7396,14 +7407,11 @@ uint32_t *gpu_metal_kernelb_dispatch_proto(int dev_idx,
              * their bits.  This path used to read the buffer once and lose the
              * rest silently, the CPU walk being skipped for them (2026-11-13). */
             if (*((uint32_t *)[mtl_buf_kernelb_ovr_set contents]) != 0u) {
-                if (_kb_have + (size_t)GPU_MAX_HITS > (size_t)GPU_PACKED_MAX_HITS) {
-                    fprintf(stderr,
-                        "FATAL: %s:%d Metal GPU[%d]: kernel B hits exceed %d in "
-                        "one batch (op=%d) on %s\n",
-                        __FILE__, __LINE__, dev_idx, (int)GPU_PACKED_MAX_HITS,
-                        op, hostname);
-                    exit(1);
-                }
+                /* No upper bound (was a FATAL past GPU_PACKED_MAX_HITS). */
+                if (hcount == 0u || _kb_have > 0x7FFFFFFFu)
+                    GPU_FATAL("Metal: kernel B overflow re-run cannot proceed "
+                              "(stored %u, total %zu, op=%d)", hcount,
+                              (size_t)_kb_have, op);
                 *((uint32_t *)[buf_hit_count contents]) = 0u;
                 *((uint32_t *)[mtl_buf_kernelb_ovr_set contents]) = 0u;
                 *((uint32_t *)[mtl_buf_kernelb_ovr_gid contents]) = 0xFFFFFFFFu;
@@ -8012,22 +8020,27 @@ uint32_t *gpu_metal_bf_fast_collect(int slot, int *nhits_out)
             uint32_t hc = 0;
             memcpy(&hc, p + 128, sizeof(hc));
             uint32_t got  = hc > (uint32_t)GPU_MAX_HITS ? (uint32_t)GPU_MAX_HITS : hc;
-            uint32_t room = (uint32_t)GPU_PACKED_MAX_HITS - acc;
-            uint32_t keep = got < room ? got : room;
-            if (keep > 0u) {
-                h_hits_reserve((size_t)acc + keep, acc);
+            if ((uint64_t)acc + got > 0x7FFFFFFFull)
+                GPU_FATAL("Metal: bf_fast hit total exceeds the int return "
+                          "(slot=%d op=%d)", slot, bf_ring_op[slot]);
+            if (got > 0u) {
+                h_hits_reserve((size_t)acc + got, acc);
                 memcpy(h_hits + (size_t)acc * GPU_HIT_STRIDE,
                        [bf_ring_hits[slot] contents],
-                       (size_t)keep * GPU_HIT_STRIDE * sizeof(uint32_t));
+                       (size_t)got * GPU_HIT_STRIDE * sizeof(uint32_t));
             }
-            acc += keep;
-            if (hc > (uint32_t)GPU_MAX_HITS && room > got) {
+            acc += got;
+            if (hc > (uint32_t)GPU_MAX_HITS) {
                 /* Overflow (rare under the prefilter): the kernel cleared the
                  * dedup bit of every hit it could not store, so re-running the
                  * SAME chunk delivers the remainder.  bf_ring_inflight still
-                 * counts this slot, so encode does not re-zero the bitfield. */
+                 * counts this slot, so encode does not re-zero the bitfield.
+                 * No host cap (was GPU_PACKED_MAX_HITS, the rest dropped). */
                 struct gpu_metal_family *fam = gpu_metal_lookup_family(bf_ring_op[slot]);
-                if (fam == NULL) break;
+                if (fam == NULL)
+                    GPU_FATAL("Metal: bf_fast overflow re-run found no family "
+                              "for op=%d (slot=%d, %u hits unstored)",
+                              bf_ring_op[slot], slot, hc - got);
                 bf_fast_encode_commit(slot, fam, bf_ring_num_words[slot],
                     bf_ring_mask_start[slot], bf_ring_mask_offset[slot],
                     bf_ring_mask_size[slot], bf_ring_len[slot]);
@@ -8151,9 +8164,20 @@ uint32_t *gpu_metal_dispatch_md5_rules(int dev_idx,
         if (Email) (void)metal_bind_dot_only_mask();
         int use_mask = (((gpu_mask_total > 0
                           && (gpu_mask_n_prepend + gpu_mask_n_append) >= 1)
-                         || Email)
+                         || Email || gpu_seg_run)
                         && buf_mask_charsets != nil
                         && buf_mask_sizes    != nil);
+        /* A placeholder run builds every candidate in the mask variant: a
+         * PSO without it would hash the bare word. */
+        if (gpu_seg_run && !use_mask)
+            GPU_FATAL("placeholder run dispatched with no segment program bound");
+        if (gpu_seg_run && buf_seg_ovf == nil) {
+            buf_seg_ovf = [mtl_device newBufferWithLength:sizeof(uint32_t)
+                                                  options:MTLResourceStorageModeShared];
+            if (buf_seg_ovf == nil)
+                GPU_FATAL("placeholder overflow counter: newBuffer failed");
+            *(uint32_t *)[buf_seg_ovf contents] = 0;
+        }
 
         /* Phase 2c row 1: salt mode is selected when gpu_metal_set_salt
          * has been called for this batch (cached_salts_count > 0) AND
@@ -8497,7 +8521,13 @@ uint32_t *gpu_metal_dispatch_md5_rules(int dev_idx,
                 const char *w = packed_words + off + 2;
                 uint32_t h = wl, j;
                 if (off + 2u + wl > packed_size) continue;
-                for (j = 0; j < wl; j++) if (w[j] == '@') { h = j; break; }
+                /* A placeholder entry carries its local part's length
+                 * (head16, the dotless local): its key may hold an '@'. */
+                if (gpu_seg_run && off + 4u + wl <= packed_size)
+                    h = (uint32_t)(uint8_t)packed_words[off + 2 + wl]
+                      | ((uint32_t)(uint8_t)packed_words[off + 3 + wl] << 8);
+                else
+                    for (j = 0; j < wl; j++) if (w[j] == '@') { h = j; break; }
                 if (h > dot_w) dot_w = h;
             }
             if (dot_w > (uint32_t)GPU_EMAIL_DOT_WIDTH_MAX)
@@ -9226,7 +9256,6 @@ uint32_t *gpu_metal_dispatch_md5_rules(int dev_idx,
          * the device buffer holds one dispatch at a time; a dispatch that
          * overflows it is run again (see the drain below). */
         uint32_t acc_n = 0u;
-        uint64_t acc_lost = 0ull;
         uint32_t overflow_reruns = 0u;
 
         /* End-of-batch summary counters (Phase 2e.1 §6). */
@@ -9359,12 +9388,17 @@ uint32_t *gpu_metal_dispatch_md5_rules(int dev_idx,
             }
             if (bf_bitmap_buf != nil)
                 [enc setBuffer:bf_bitmap_buf offset:0 atIndex:20];
+            if (gpu_seg_run)
+                [enc setBuffer:buf_seg_ovf offset:0 atIndex:21];
 
             uint64_t _disp_t0 = metal_now_us();
             [enc dispatchThreadgroups:grid threadsPerThreadgroup:threadgroup];
             [enc endEncoding];
             [cb commit];
             [cb waitUntilCompleted];
+            if (gpu_seg_run)
+                gpu_seg_ovf_check(*(uint32_t *)[buf_seg_ovf contents], 0,
+                                  "Metal", __FILE__, __LINE__);
             uint64_t _disp_t1 = metal_now_us();
             total_dispatch_wall_us += (_disp_t1 - _disp_t0);
             total_dispatches++;
@@ -9486,18 +9520,18 @@ uint32_t *gpu_metal_dispatch_md5_rules(int dev_idx,
                  * fits, because the kernel's x * nspp did. */
                 /* Sized for the whole collected set, not one dispatch:
                  * entry acc_n + h is the salt of collected hit acc_n + h. */
+                h_hits_reserve((size_t)acc_n + new_hit_count, acc_n);
                 if (!gpu_dispatch_hit_salt[0]) {
                     gpu_dispatch_hit_salt[0] =
-                        (uint32_t *)malloc((size_t)GPU_PACKED_MAX_HITS * sizeof(uint32_t));
+                        (uint32_t *)malloc(h_hits_cap * sizeof(uint32_t));
                     if (!gpu_dispatch_hit_salt[0])
                         GPU_FATAL("Metal: hit_salt malloc(%zu bytes) failed",
-                                  (size_t)GPU_PACKED_MAX_HITS * sizeof(uint32_t));
+                                  h_hits_cap * sizeof(uint32_t));
                 }
                 uint32_t *hsalt = gpu_dispatch_hit_salt[0];
                 uint32_t *hit_words = (uint32_t *)[buf_hits contents];
                 for (uint32_t h = prev_hit_count;
-                     h < new_hit_count && h < GPU_MAX_HITS
-                         && acc_n + h < (uint32_t)GPU_PACKED_MAX_HITS;
+                     h < new_hit_count && h < GPU_MAX_HITS;
                      h++) {
                     uint32_t cri = hit_words[h * GPU_HIT_STRIDE + 1];
                     hit_words[h * GPU_HIT_STRIDE + 1] = cri / nspp;
@@ -9513,26 +9547,27 @@ uint32_t *gpu_metal_dispatch_md5_rules(int dev_idx,
              * ones already delivered stay suppressed.  Each rerun delivers up
              * to GPU_MAX_HITS new hits, so it ends.  Before this, the hits of
              * every dispatch shared the one GPU_MAX_HITS buffer and the excess
-             * was dropped with a warning. */
+             * was dropped with a warning; then the call's total was capped at
+             * GPU_PACKED_MAX_HITS and the rest lost.  No host cap now. */
             {
-                uint32_t hc = 0u, got, keep, room;
+                uint32_t hc = 0u, got;
                 memcpy(&hc, p + 128, sizeof(hc));
                 got  = hc > (uint32_t)GPU_MAX_HITS ? (uint32_t)GPU_MAX_HITS : hc;
-                room = (uint32_t)GPU_PACKED_MAX_HITS - acc_n;
-                keep = got < room ? got : room;
-                if (keep > 0u) {
-                    h_hits_reserve((size_t)acc_n + keep, acc_n);
+                if ((uint64_t)acc_n + got > 0x7FFFFFFFull)
+                    GPU_FATAL("Metal: hit total exceeds the int return (op=%d)",
+                              op);
+                if (got > 0u) {
+                    h_hits_reserve((size_t)acc_n + got, acc_n);
                     memcpy(h_hits + (size_t)acc_n * GPU_HIT_STRIDE,
                            [buf_hits contents],
-                           (size_t)keep * GPU_HIT_STRIDE * sizeof(uint32_t));
+                           (size_t)got * GPU_HIT_STRIDE * sizeof(uint32_t));
                 }
-                acc_n += keep;
-                acc_lost += (uint64_t)(got - keep);
+                acc_n += got;
                 mtl_audit_hits_delivered += (uint64_t)got;
                 *((uint32_t *)(p + 128)) = 0u;
                 params->overflow_first_set  = 0;
                 params->overflow_first_word = 0xFFFFFFFFu;
-                if (hc > (uint32_t)GPU_MAX_HITS && room > got) {
+                if (hc > (uint32_t)GPU_MAX_HITS) {
                     rule_advance = 0u;      /* run this chunk again */
                     overflow_reruns++;
                 }
@@ -9571,13 +9606,6 @@ uint32_t *gpu_metal_dispatch_md5_rules(int dev_idx,
                 "Metal: hit buffer full %u time(s); chunk rerun, %u hits "
                 "collected (op=%d)\n", (unsigned)overflow_reruns,
                 (unsigned)acc_n, op);
-        if (acc_lost > 0ull) {
-            fprintf(stderr,
-                "mdxfind: WARNING %s:%d Metal legacy carrier: %llu hits beyond "
-                "GPU_PACKED_MAX_HITS=%d in one batch were LOST (op=%d)\n",
-                __FILE__, __LINE__, (unsigned long long)acc_lost,
-                GPU_PACKED_MAX_HITS, op);
-        }
         uint32_t emitted = acc_n;
         *nhits_out = (int)emitted;
         return (emitted > 0) ? h_hits : NULL;

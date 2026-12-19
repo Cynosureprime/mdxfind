@@ -264,6 +264,13 @@
 #define TPL_BUF_LIMIT  RULE_BUF_LIMIT
 #endif
 
+/* ?w ?W ?q placeholder runs (mdxfind.c mask_ph_pairs): the host defines
+ * GPU_TEMPLATE_HAS_SEGS for the whole run, and the mask block below becomes
+ * the segment assembly.  See gpu_mask_seg.inc. */
+#ifdef GPU_TEMPLATE_HAS_SEGS
+#include "gpu_mask_seg.inc"
+#endif
+
 #ifdef GPU_TEMPLATE_HAS_LOCAL_BUFFER
 __kernel __attribute__((reqd_work_group_size(BCRYPT_WG_SIZE, 1, 1)))
 #else
@@ -342,6 +349,12 @@ void template_phase0(
      * source -- see gpu_template_sources() in gpu_opencl.c. */
 #ifdef GPU_U32_WALKER_PRESENT
     , __global const uint   *case_tab
+#endif
+    /* Placeholder runs: candidates the host's bound said would fit and did
+     * not.  Read after every dispatch; nonzero is fatal.  Last, after
+     * case_tab, for the same reason case_tab is. */
+#ifdef GPU_TEMPLATE_HAS_SEGS
+    , __global uint *seg_ovf
 #endif
     )
 {
@@ -576,6 +589,16 @@ void template_phase0(
     int hlen = WOFF_HEAD(raw, wlen);
     if (hlen > wlen) hlen = wlen;
     int tlen = wlen - hlen;
+#ifdef GPU_TEMPLATE_HAS_SEGS
+    /* Placeholder entry: [len16][word][key][domain][head16][key16]; head16
+     * is the word's length (the local part under -E/-a), key16 the key's,
+     * the -E/-a domain the rest.  No head tag in word_offset (8 bits caps it
+     * at 254). */
+    hlen = (int)words[wpos + wlen] | ((int)words[wpos + wlen + 1] << 8);
+    int seg_kl = (int)words[wpos + wlen + 2] | ((int)words[wpos + wlen + 3] << 8);
+    tlen = wlen - hlen;
+    int seg_dl = tlen - seg_kl;
+#endif
 
     /* rule_offset is TWO halves under `-8`: [rule_idx] is the byte stream,
      * untagged and unchanged; [n_rules + rule_idx] carries the UTF-32 stream
@@ -587,6 +610,16 @@ void template_phase0(
      * semantics).  Detected on the BYTE stream because the synthetic entry
      * has no UTF-32 form by construction. */
     int is_no_rule = (rule_program[rpos] == 0);
+    /* GPU_RULE_CPU_LIMIT: a pair that could outgrow 2000 bytes is the CPU's.
+     * See RULE_TO_CPU in gpu_common.cl. */
+#ifdef GPU_TEMPLATE_HAS_SEGS
+    if (!is_no_rule &&
+        SEG_RULE_TO_CPU(rule_program, rule_idx, mask_charsets + SEG_ROW * 256u,
+                        hlen, seg_kl, seg_dl)) return;
+#else
+    if (!is_no_rule && !WORD_ALL_GPU(rule_program, hlen, tlen) &&
+        RULE_TO_CPU(rule_program, rule_idx, hlen, tlen)) return;
+#endif
 
     __attribute__((aligned(16))) uint u32buf[U32_BUF_ELEMS];
     __attribute__((aligned(16))) uint u32mem[U32_BUF_ELEMS];
@@ -617,6 +650,16 @@ void template_phase0(
     int hlen = WOFF_HEAD(raw, wlen);
     if (hlen > wlen) hlen = wlen;
     int tlen = wlen - hlen;
+#ifdef GPU_TEMPLATE_HAS_SEGS
+    /* Placeholder entry: [len16][word][key][domain][head16][key16]; head16
+     * is the word's length (the local part under -E/-a), key16 the key's,
+     * the -E/-a domain the rest.  No head tag in word_offset (8 bits caps it
+     * at 254). */
+    hlen = (int)words[wpos + wlen] | ((int)words[wpos + wlen + 1] << 8);
+    int seg_kl = (int)words[wpos + wlen + 2] | ((int)words[wpos + wlen + 3] << 8);
+    tlen = wlen - hlen;
+    int seg_dl = tlen - seg_kl;
+#endif
     for (int i = 0; i < hlen; i++) buf[i] = words[wpos + i];
 
     uint rpos = rule_offset[rule_idx];
@@ -625,6 +668,16 @@ void template_phase0(
      * semantics; mirrors gpu_md5_rules.cl rev 1.28). The first byte being
      * NUL means k==0 at apply_rule entry == the synthetic ":" pass. */
     int is_no_rule = (rule_program[rpos] == 0);
+    /* GPU_RULE_CPU_LIMIT: a pair that could outgrow 2000 bytes is the CPU's.
+     * See RULE_TO_CPU in gpu_common.cl. */
+#ifdef GPU_TEMPLATE_HAS_SEGS
+    if (!is_no_rule &&
+        SEG_RULE_TO_CPU(rule_program, rule_idx, mask_charsets + SEG_ROW * 256u,
+                        hlen, seg_kl, seg_dl)) return;
+#else
+    if (!is_no_rule && !WORD_ALL_GPU(rule_program, hlen, tlen) &&
+        RULE_TO_CPU(rule_program, rule_idx, hlen, tlen)) return;
+#endif
     int new_len = apply_rule(rule_program + rpos, buf, hlen);
 
     /* Rejection sentinel: apply_rule fired a `_ < > ! / ( )` op. */
@@ -694,6 +747,42 @@ void template_phase0(
         }
     }
 
+#ifdef GPU_TEMPLATE_HAS_SEGS
+    /* Placeholder run: the fixed positions' bytes from the mask index, last
+     * position fastest (the 32-bit limb peel of the block below), then the
+     * segments assembled in place.  Replaces the mask block and the tail. */
+    {
+        __global const uchar *sp = mask_charsets + SEG_ROW * 256u;
+        ulong mask_idx_abs = mask_idx_abs_base;
+        uint gb_hi = (uint)(mask_idx_abs >> 32);
+        uint gb_lo = (uint)(mask_idx_abs);
+        ulong c0 = 0UL, c1 = 0UL;
+        for (uint gb_k = 0u; gb_k < (uint)sp[1]; gb_k++) {
+            uint row = (uint)sp[1] - 1u - gb_k;
+            uint psize = mask_sizes[row];
+            if (psize == 0u) psize = 1u;
+            uint gb_qhi = gb_hi / psize;
+            uint gb_r   = gb_hi % psize;
+            uint gb_t1  = (gb_r << 16) | (gb_lo >> 16);
+            uint gb_q1  = gb_t1 / psize;
+            uint gb_t0;
+            uint gb_q0;
+            gb_r  = gb_t1 % psize;
+            gb_t0 = (gb_r << 16) | (gb_lo & 0xFFFFu);
+            gb_q0 = gb_t0 / psize;
+            gb_r  = gb_t0 % psize;
+            gb_hi = gb_qhi;
+            gb_lo = (gb_q1 << 16) | gb_q0;
+            ulong b = (ulong)mask_charsets[row * 256u + gb_r];
+            if (row < 8u) c0 |= b << (8u * row);
+            else          c1 |= b << (8u * (row - 8u));
+        }
+        int seg_len = seg_assemble(buf, new_len, sp, c0, c1,
+                                   words + wpos + hlen, seg_kl, seg_dl);
+        if (seg_len < 0) { atomic_inc(seg_ovf); return; }
+        new_len = seg_len;
+    }
+#else
     /* B7.1-B7.5 mask: decompose mask_idx into prepend+append per-position
      * indices and modify buf in-place. Slab convention (matches
      * gpu_kernels.cl md5_mask_batch and gpu_mask_desc layout):
@@ -881,6 +970,7 @@ void template_phase0(
             new_len = (int)tail_end;
         }
     }
+#endif /* GPU_TEMPLATE_HAS_SEGS */
 
     /* --- Algorithm-specific hash via template extension functions. --- */
 #ifdef GPU_TEMPLATE_HAS_PRE_SALT

@@ -178,6 +178,17 @@
 #error "GPU_TEMPLATE_HAS_SHARED_LOCAL and GPU_TEMPLATE_HAS_LOCAL_BUFFER are mutually exclusive"
 #endif
 
+/* ?w ?W ?q placeholder runs: OpenCL twin gpu_template.cl.  The lane buffer
+ * is in device memory here (task #250), so both address spaces are device. */
+#if defined(GPU_TEMPLATE_HAS_SEGS) && !defined(GPU_TEMPLATE_HAS_MASK)
+#undef GPU_TEMPLATE_HAS_SEGS    /* the host binds a mask variant for these runs */
+#endif
+#ifdef GPU_TEMPLATE_HAS_SEGS
+#define SEG_THR device
+#define SEG_DEV device
+#include "gpu_mask_seg.inc"
+#endif
+
 kernel void template_phase0(
     device uchar          *payload          [[buffer(0)]],
     device const uint     *compact_fp       [[buffer(1)]],
@@ -231,6 +242,11 @@ kernel void template_phase0(
      * sentinel so any stray divmod terminates safely. */
     device const uchar    *mask_charsets    [[buffer(12)]],
     device const uint     *mask_sizes       [[buffer(13)]],
+#endif
+#ifdef GPU_TEMPLATE_HAS_SEGS
+    /* Placeholder candidates the host's bound said would fit and did not;
+     * read after every dispatch, nonzero is fatal.  OpenCL twin seg_ovf. */
+    device atomic_uint    *seg_ovf          [[buffer(21)]],
 #endif
 #ifdef GPU_TEMPLATE_HAS_SALT
     /* Phase 2c salt axis. Mirrors gpu/gpu_template.cl lines 203-207:
@@ -557,6 +573,18 @@ kernel void template_phase0(
     int hlen_orig = WOFF_HEAD(raw_woff, wlen_orig);
     if (hlen_orig > wlen_orig) hlen_orig = wlen_orig;
     int tlen_orig = wlen_orig - hlen_orig;
+#ifdef GPU_TEMPLATE_HAS_SEGS
+    /* Placeholder entry: [len16][word][key][domain][head16][key16].  OpenCL
+     * twin. */
+    hlen_orig = (int)words[wpos + wlen_orig] | ((int)words[wpos + wlen_orig + 1] << 8);
+    int seg_kl = (int)words[wpos + wlen_orig + 2] | ((int)words[wpos + wlen_orig + 3] << 8);
+    tlen_orig = wlen_orig - hlen_orig;
+    int seg_dl = tlen_orig - seg_kl;
+#endif
+#ifdef GPU_TEMPLATE_HAS_RULES
+    /* GPU_RULE_CPU_LIMIT, once per word: see WORD_ALL_GPU. */
+    int word_all_gpu = WORD_ALL_GPU(rule_program, hlen_orig, tlen_orig);
+#endif
 
 #ifdef GPU_TEMPLATE_HAS_MASK
     /* Loop-invariant mask geometry, hoisted out of the rule x mask double
@@ -629,6 +657,19 @@ kernel void template_phase0(
              * being NUL means k==0 at apply_rule entry == the synthetic no-
              * rule pass. */
             int is_no_rule = (rule_program[rpos] == 0);
+            /* GPU_RULE_CPU_LIMIT: a pair that could outgrow 2000 bytes is the CPU's.
+             * See RULE_TO_CPU in metal_common.metal. */
+#ifdef GPU_TEMPLATE_HAS_SEGS
+            if (!is_no_rule &&
+                SEG_RULE_TO_CPU(rule_program, rule_idx,
+                                mask_charsets + SEG_ROW * 256u,
+                                hlen_orig, seg_kl, seg_dl))
+                continue;
+#else
+            if (!is_no_rule && !word_all_gpu &&
+                RULE_TO_CPU(rule_program, rule_idx, hlen_orig, tlen_orig))
+                continue;
+#endif
 #ifdef GPU_TEMPLATE_HAS_RULES32
             /* ---- PER-LANE ENGINE CHOICE ----------------------------------
              *
@@ -806,6 +847,7 @@ kernel void template_phase0(
                     }
                 }
 
+#ifndef GPU_TEMPLATE_HAS_SEGS
                 /* Step 1: shift buf right by npre bytes, high to low to
                  * avoid clobber. */
                 if (npre > 0u) {
@@ -849,8 +891,31 @@ kernel void template_phase0(
                 } else {
                     new_len = RULE_BUF_LIMIT;
                 }
+#endif /* !GPU_TEMPLATE_HAS_SEGS */
             }
 #endif
+
+#ifdef GPU_TEMPLATE_HAS_SEGS
+            /* Placeholder run: the fixed bytes from the odometer's digits
+             * (rows 0..F-1, napp == F), then the segments in place. */
+            {
+                device const uchar *sp = mask_charsets + SEG_ROW * 256u;
+                ulong c0 = 0ul, c1 = 0ul;
+                for (uint row = 0u; row < (uint)sp[1]; row++) {
+                    ulong b = (ulong)mask_charsets[row * 256u + (uint)mdig[row]];
+                    if (row < 8u) c0 |= b << (8u * row);
+                    else          c1 |= b << (8u * (row - 8u));
+                }
+                int seg_len = seg_assemble(buf, new_len, sp, c0, c1,
+                                           words + wpos + hlen_orig,
+                                           seg_kl, seg_dl);
+                if (seg_len < 0) {
+                    atomic_fetch_add_explicit(seg_ovf, 1u, memory_order_relaxed);
+                    continue;
+                }
+                new_len = seg_len;
+            }
+#else
 
             /* -E / -a: rejoin the domain, the LAST step before the hash, for
              * the same reason the CPU path rejoins at the key-axis seam -- the
@@ -867,6 +932,7 @@ kernel void template_phase0(
                     new_len = (int)tail_end;
                 }
             }
+#endif /* GPU_TEMPLATE_HAS_SEGS */
 
             /* Phase 2c salt-inner loop. With HAS_SALT undef this loop
              * collapses to a single iteration (salt_count==1, salt_local

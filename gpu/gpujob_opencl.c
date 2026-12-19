@@ -1263,7 +1263,8 @@ st_resume:
              * g->rules_engine = 1 on chokepoint slots.
              * --------------------------------------------------------------- */
             if (g->rules_engine) {
-                /* Single dispatch — no chunking (kernel caps at GPU_PACKED_MAX_HITS). */
+                /* Single call; the dispatcher re-runs the kernel until every
+                 * hit of the batch is collected (no cap). */
                 /* Phase 4 proto (2026-05-19): two-kernel pipeline for JOB_MD5MD5SALT.
                  * Gated behind MDXFIND_KERNEL_B_PROTO env flag AND !g->bf_chunk.
                  * gpu_opencl_kernelb_dispatch_proto builds kernel A + B lazily;
@@ -1692,7 +1693,7 @@ st_resume:
                 /* The self-test reads the raw hits and never replays them. */
                 if (st_cur) {
                     st_dispatched = 1;
-                    selftest_check(st_cur, hits, nhits, GPU_PACKED_MAX_HITS, "OpenCL",
+                    selftest_check(st_cur, hits, nhits, nhits, "OpenCL",
                                    my_slot, gpu_opencl_device_name(my_slot));
                     goto return_jobg;
                 }
@@ -1726,9 +1727,7 @@ st_resume:
                      * for unsalted ops walks the compact table + overflow
                      * + full-digest verification. */
                     if (_proto_fired) {
-                        int _proto_stored = nhits;
-                        if (_proto_stored > GPU_PACKED_MAX_HITS)
-                            _proto_stored = GPU_PACKED_MAX_HITS;
+                        int _proto_stored = nhits;   /* all of them: no cap */
                         int _is_family =
                             gpu_codegen_kernelb_family_md5pass_eligible(g->op);
                         /* Experiment (2026-05-29): JOB_MD5 (e1) is unsalted.
@@ -2111,8 +2110,7 @@ st_resume:
                     RULE32_TLS_SCRATCH(_ws, 1);
                     RULE32_TLS_SCRATCH(_tpass, MAXLINE + 64);
 
-                    int stored = nhits;
-                    if (stored > GPU_PACKED_MAX_HITS) stored = GPU_PACKED_MAX_HITS;
+                    int stored = nhits;   /* every hit the dispatch returned */
                     int hexlen = gpu_hash_words(g->op) * 8;
 
                     /* Memo B Phase B7.1/B7.2: multi-position append mask
@@ -2664,6 +2662,20 @@ st_resume:
                             }
                             el_t = (int)plen - el_h;
                         }
+                        /* A placeholder entry: [len16][word][key][domain]
+                         * [head16][key16] (gpujob.h GPU_CAND_MAX).  The rule
+                         * runs on the word; key and domain are placed by
+                         * gpu_seg_replay. */
+                        int seg_kl = 0;
+                        if (gpu_seg_run) {
+                            if (pos + 6 + plen > g->packed_pos) continue;
+                            el_h = (int)(uint8_t)pword[plen]
+                                 | ((int)(uint8_t)pword[plen + 1] << 8);
+                            seg_kl = (int)(uint8_t)pword[plen + 2]
+                                   | ((int)(uint8_t)pword[plen + 3] << 8);
+                            if (el_h + seg_kl > (int)plen) continue;
+                            el_t = (int)plen - el_h;
+                        }
 
                         /* Map GPU rule index -> original Rules[] index.
                          * gpu_rule_slot[] is 1-BASED: it is the job->Ruleindex /
@@ -2878,6 +2890,23 @@ st_resume:
                          * Output assembly: [prepend][rule_output][append].
                          * Use memmove to shift the rule output right by
                          * npre bytes. */
+                        if (gpu_seg_run) {
+                            /* The kernel's mask index, as the block below
+                             * derives it. */
+                            uint64_t _mi = (uint64_t)g->bf_mask_start
+                                         + (uint64_t)widx
+                                             * (uint64_t)g->bf_offset_per_word
+                                         + (uint64_t)iter_idx_local
+                                             * (uint64_t)g->bf_num_masks
+                                         + (uint64_t)mask_idx;
+                            out_len = gpu_seg_replay(_mi, synthetic_job.line,
+                                          out_len, pword + el_h, seg_kl,
+                                          pword + el_h + seg_kl, el_t - seg_kl,
+                                          (int)sizeof(synthetic_job.line) - 1);
+                            if (out_len < 0) continue;
+                            synthetic_job.line[out_len] = 0;
+                            el_t = 0;           /* key and domain are placed */
+                        } else
                         if (b71_mask_active) {
                             int npre = gpu_mask_n_prepend;
                             int napp = gpu_mask_n_append;

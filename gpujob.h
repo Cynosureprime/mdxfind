@@ -57,23 +57,15 @@ void *malloc_lock(size_t size, const char *reason);
 #define GPU_CAT_UNSALTED 5   /* unsalted pre-padded: GPU fills masks into M[] */
 
 #define GPU_MAX_PASSLEN  55  /* max password length for GPU (single MD5 block with salt) */
-#define GPU_PACKED_MAX_HITS 1048576 /* hit buffer size for packed dispatch.
-                                     * Sized for 16K-word rules-engine batches at
-                                     * 100k rules — observed avg 57 hits/Mcandidates
-                                     * on rockyou×HashMob.100k, so 16K×100K=1.638B
-                                     * candidates ≈ 93K hits avg / ~465K hits at 5×
-                                     * worst-case density. The rules-engine path
-                                     * (gpujob_opencl.c:603) is single-shot: no
-                                     * chunking or retry; if the kernel emits more
-                                     * hits than this cap, slots beyond the cap
-                                     * have their data silently dropped (cracks
-                                     * lost). Per-device GPU buffer: 1M × 19 ×
-                                     * 4 bytes = 76MB; host pinned buffer same.
-                                     * Was 262144 prior to rev 1.364; cracks were
-                                     * never observed to be lost at the smaller
-                                     * cap (max batch was 64 words pre-rev-1.362).
-                                     * gpu_opencl.c warns on stderr if a dispatch
-                                     * comes within 90% of this cap. */
+#define GPU_PACKED_MAX_HITS 1048576 /* OpenCL device hit buffer, in records,
+                                     * per kernel run (1M x 19 x 4 = 76 MB).
+                                     * NOT a limit on hits: a run that fills
+                                     * it sets the overflow flag, the hits it
+                                     * could not store clear their dedup bits,
+                                     * and the dispatcher re-runs the kernel
+                                     * for them, growing the host buffer
+                                     * (ocl_hits_reserve / h_hits_reserve).
+                                     * Every hit of a batch is returned. */
 
 /* Universal GPU hit entry stride: 19 uint32 words per hit.
  * Layout: [0]=word_idx [1]=salt_idx [2]=iter_num [3..18]=hash[0..15]
@@ -464,13 +456,11 @@ static inline void gpu_tag_head_lens(uint32_t *woff, uint32_t n_words,
  *
  * DELIBERATELY INDEPENDENT of the walker buffer size below.  Those were one
  * constant, and the conflation is why discussion of it slid between "which
- * words go to the GPU" and "how big is the scratch buffer".  Nothing is
- * checked about what a rule can PRODUCE -- that is unbounded in principle,
- * and exceeding the buffer is defined behaviour: the rule does what it can,
- * stops, and whatever was generated becomes the candidate.  Both engines
- * behave that way, at their own limits, which is why GPU and CPU results
- * diverge above the GPU walker's limit.  `-G none` is the answer to anyone
- * who needs CPU-exact output.
+ * words go to the GPU" and "how big is the scratch buffer".  What a rule can
+ * PRODUCE is bounded per rule instead, and a pair that could pass
+ * GPU_RULE_CPU_LIMIT is run by the CPU -- see that constant below.  (Before
+ * 2026-12-12 such a pair was clamped at the walker's buffer and hashed
+ * shortened, so GPU and CPU results diverged above it.)
  *
  * History: this was 256, went to 512 on 2026-05-01 to fix a 303-byte rule
  * OUTPUT truncation that cost one crack against the canonical 21,289, then to
@@ -495,6 +485,57 @@ static inline void gpu_tag_head_lens(uint32_t *woff, uint32_t n_words,
  * bounds checks.  Not MAX-1. */
 #define GPU_RULES_WALKER_BUF_ELEMS (2 * GPU_RULES_MAX_INPUT_LEN)
 #define GPU_RULES_WALKER_BUF_SLACK 15
+
+/* A (word, rule) pair whose candidate could pass GPU_RULE_CPU_LIMIT bytes at
+ * ANY step -- inside the rule, or once the mask, the -a dots, the -E domain or
+ * the -k key is added -- is not hashed on the GPU.  The CPU runs it instead,
+ * with its own engine, which goes to MAXLINE.  So nothing is clamped and
+ * nothing is refused, and the GPU's results equal -G none's (Dave, 2026-12-12:
+ * "Anything that would overflow 2000 bytes (not 2033, not 2048) with rules
+ * would pass back to CPU for processing").  The same value on every backend
+ * and under -8; it is below the smallest buffer a kernel has (RULE_BUF_LIMIT,
+ * 2033), so no kernel clamp can fire on a pair that stays on the GPU.
+ *
+ * The decision is made per pair from one per-rule bound computed at rule load
+ * (gpu_rule_peak_bound / rule32_peak_bound): the candidate never exceeds
+ * G * head_len + A + tail, A already holding the rule's literals, the longest
+ * mask and the -a dot width.  The host puts a table at the START of the rule
+ * program, ahead of all bytecode, of GPU_RULE_HDR-byte entries
+ * [G][budget lo][budget hi][0], budget = GPU_RULE_CPU_LIMIT - A: entry 1 + i
+ * for device rule i, and entry 0 for the whole program (the largest G, 0 if
+ * any rule is unbounded, and the smallest budget), so a normal word is decided
+ * once rather than per rule.  Every rule offset points past the table, so no
+ * reader of the bytecode changes, and the bytecode stays as compact as before;
+ * the kernels test WORD_ALL_GPU and RULE_TO_CPU (gpu_common.cl).  procjob
+ * keeps the same numbers in gpu_rule_cpu_bound[] / gpu_rule_cpu_gmax / _bmin
+ * and skips its C2.3 short-cut for exactly the pairs the kernels skip
+ * (c23_memb).  G == 0 means the rule could not be bounded: every pair goes to
+ * the CPU. */
+#define GPU_RULE_CPU_LIMIT 2000
+#define GPU_RULE_HDR       4
+
+/* ?w ?W ?q placeholder runs (mdxmain.c mask_ph_pairs) build their candidates
+ * on the device, one packed entry per (word, key) laid out
+ * [len16][word][key][domain][head16][key16] (the domain under -E/-a, after
+ * which the word is the local part), with the pattern's segment program in mask
+ * charset row 63 (gpu/gpu_mask_seg.inc).  gpu_seg_run is set before any
+ * kernel is built, and the template kernels are then built with
+ * GPU_TEMPLATE_HAS_SEGS.  A candidate longer than gpu_cand_max(op) bytes is
+ * the CPU's: procjob packs a (word, key) only when its no-rule candidate
+ * fits, the kernels skip a rule whose bound could pass it, and procjob skips
+ * exactly what the device made (mask_ph_gpu / mask_ph_rule_gpu, mdxint.h).
+ * gpu_seg_ovf counts device candidates that exceeded it anyway; nonzero is
+ * fatal.  gpu_seg_exp is the pair on the device, for the hit replay. */
+#define GPU_CAND_MAX 1024
+struct MaskExp;
+extern int gpu_seg_run;
+extern unsigned char gpu_seg_prog[256];
+extern const struct MaskExp *gpu_seg_exp;
+int gpu_cand_max(int op);
+int gpu_seg_replay(unsigned long long idx, char *line, int wl,
+                   const char *key, int kl, const char *dom, int dl, int cap);
+void gpu_seg_ovf_check(unsigned int n, int dev, const char *backend,
+                       const char *file, int line);
 #define GPUBATCH_RULES_WOFF_SIZE     (GPU_RULES_MAX_WORDS_PER_BATCH * sizeof(uint32_t))
 
 /* Send JOB_DONE to GPU queue and join the gpujob thread.
@@ -590,7 +631,7 @@ struct selftest_op {
     uint32_t nwords, packed_pos;
     uint32_t woff[SELFTEST_WORDS];
     unsigned short wlen[SELFTEST_WORDS];
-    char packed[1024];
+    char packed[4096];      /* 7 placeholder entries with a 255-byte key */
     int nexp, dlen;
     unsigned char exp[SELFTEST_EXP][SELFTEST_DLEN];
     unsigned char expword[SELFTEST_EXP];    /* test word it came from */

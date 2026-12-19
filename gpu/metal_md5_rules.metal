@@ -173,6 +173,8 @@
 #define RULE_OP_DIV_INSERT  0xc1
 #define RULE_OP_CHR_ADD     0xc0
 #define RULE_OP_REPLACE_NTH 0x8a
+#define RULE_OP_INSERT_STRING 0x8b
+#define RULE_INSERT_STRING_END 0xff
 
 /* RULE_BUF_MAX / RULE_BUF_LIMIT live in metal_common.metal (~line 92);
  * we reference, not redefine. Mirrors OpenCL gpu_md5_rules.cl which also
@@ -340,6 +342,28 @@ static int apply_rule(device const uchar *prog, device uchar *buf, int len)
                     if (nth-- == 0) { buf[j] = to; break; }
                 }
                 k += 4;
+                break;
+            }
+            case RULE_OP_INSERT_STRING: {
+                /* hashcat 8.1.0 `AN"STR"`: op, position, length, then STR.
+                 * Insert STR at position arg1-1, or append when the position
+                 * is RULE_INSERT_STRING_END (`z`); position == length appends
+                 * and a position past the end is a no-op, as for `i`.  Mirrors
+                 * ruleproc.c RULE_OP_INSERT_STRING (slow path): clamped at
+                 * RULE_BUF_LIMIT, which the CPU-route bound keeps out of reach. */
+                int p1 = (int)prog[k + 1];
+                int x = (int)prog[k + 2];
+                int pos = (p1 == RULE_INSERT_STRING_END) ? len : p1 - 1;
+                if (pos >= 0 && pos <= len) {
+                    int n = x;
+                    if (len + n > RULE_BUF_LIMIT) n = RULE_BUF_LIMIT - len;
+                    if (n > 0) {
+                        for (int j = len - 1; j >= pos; j--) buf[j + n] = buf[j];
+                        for (int j = 0; j < n; j++) buf[pos + j] = prog[k + 3 + j];
+                        len += n;
+                    }
+                }
+                k += 3 + x;
                 break;
             }
             case RULE_OP_INC: {

@@ -53,8 +53,11 @@
  * it surfaces are INTENTIONAL historical artifacts -- the tool REPORTS,
  * the operator decides.
  *
- * $Revision: 1.4 $
+ * $Revision: 1.5 $
  * $Log: hx_program_cmp.h,v $
+ * Revision 1.5  2026/12/13 17:25:48  dlr
+ * hx convert: charset editions. Names take a producer and edition (cp1252@windows/xp, cp1252@windows/10.0.19045) or a table fingerprint (cp1252#fp); without a producer a name is hx's own table, the Windows 10 one. Editions resolve by name, alias or version range (10.0 and 10.0.19045 and later are the 10 edition); a producer whose editions differ on the page is an error listing them. Encoding names fold ASCII case, hyphen, underscore and space; every iconv alias is accepted. charsets() takes family@*, *@producer[/edition], *@std, *@* and producers. Windows 95, 98, XP, 7, 8.1, 10, 11 and 11 IoT measured with wincpdump (kernel32 MultiByteToWideChar/WideCharToMultiByte); 10 = 11 = 11 IoT = the base tables, both directions, strict and best-fit; 95 has no strict encode. OP_CONVERT carries fvar/tvar, 0 for the base table, so every stable id is unchanged. Verified: ednames 8750 spellings x directions, 0 failures; h8rt 0 wrong; the full proof identical to the pre-change baseline; hashpipe -T 1069 passed.
+ *
  * Revision 1.4  2026/11/26 17:44:44  dlr
  * hx convert phase 3. The arena grows by chaining blocks instead of realloc(), so a value already returned stays valid for the whole run: past the 256 KB first block realloc() moved the buffer under live values, and md5(hex^5(pass)) on a 10,000-byte password gave a wrong digest. New premaps lower_full and upper_full (SpecialCasing 18.0.0 unconditional mappings with Final_Sigma, case-ignorable characters skipped before the cased test, as ICU and CPython do), nfc, nfd, nfkc and nfkd (UAX 15, Unicode 18.0.0), nfd_hfs (the HFS+ decomposition, measured on an HFS+ volume: Unicode 3.2 BMP decomposition only, U+FFFE and U+FFFF stored as %EF%BF%BE and %EF%BF%BF); the lowbyte16 target and utf16_lowbyte(); lm_cpNNN for the 16 OEM pages, the LM DES step over the Windows LM preparation, null when a character has no OEM form. Adjacent conversions fuse when exact, in execution and in the dedup comparator only; the stable id hashes the unfused program. The old implementations of the 16 aliased functions are removed and their names bound to one conversion entry point; hx_func_register refuses an alias name, so no bridge can take one over. hx -V prints the Unicode version and table sources; hx -b labels the uc role. hx_func_count is correct again, restoring murmur3, siphash and pbkdf1_sha1, which 1.11 had made unknown. Verified: golden corpus identical; 25 stable ids unchanged; dedup verdicts, GPU eligibility (705 of 969), the 565 cores and the C mirror unchanged; all 20,171 NormalizationTest 18.0.0 lines pass; nfd_hfs equals the HFS+ filesystem over 271,857 strings; lm_cpNNN equals an independent DES over the Windows dumps for 41,686 passwords; fused and unfused programs agree over 55.4M comparisons; every one of 92 registry names compiles in hashpipe; hashpipe -T 1064 passed, 0 failed.
  *
@@ -216,6 +219,9 @@ static inline int hx_cmp_conv_key(const hx_inst *a, const hx_inst *b)
     if (a->u.conv.from != b->u.conv.from) return (int)a->u.conv.from - (int)b->u.conv.from;
     if (a->u.conv.to != b->u.conv.to) return (int)a->u.conv.to - (int)b->u.conv.to;
     if (a->u.conv.policy != b->u.conv.policy) return (int)a->u.conv.policy - (int)b->u.conv.policy;
+    /* the table variants: a producer edition's table is another table */
+    if (a->u.conv.fvar != b->u.conv.fvar) return (int)a->u.conv.fvar - (int)b->u.conv.fvar;
+    if (a->u.conv.tvar != b->u.conv.tvar) return (int)a->u.conv.tvar - (int)b->u.conv.tvar;
     return (int)a->u.conv.premap - (int)b->u.conv.premap;
 }
 

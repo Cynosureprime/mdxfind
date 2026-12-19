@@ -1,5 +1,8 @@
 /*
  * $Log: mdxfind.h,v $
+ * Revision 1.36  2026/12/12 23:57:39  dlr
+ * GPU rules: a word/rule pair whose candidate could pass 2000 bytes at any step is skipped on the device and run by the CPU, so no candidate is hashed shortened. gpu_rule_peak_bound / rule32_peak_bound give each rule a length bound (G*head + A, A including literals, the longest mask and -a dots); the bounds ride in a table at the front of the rule program; procjob runs the CPU-route pairs (C2.3 per-word membership copy, per-key filter under -k).
+ *
  * Revision 1.35  2026/12/09 18:47:56  dlr
  * Declare rule_join_len (ruleproc.c).
  *
@@ -539,6 +542,9 @@ struct rule_lists {
 extern int classify_rules(char **rules, const unsigned short *lens,
                           int nrules, struct rule_lists *out);
 extern void rule_lists_free(struct rule_lists *rl);
+/* Upper bound on the candidate at every step of the GPU byte walker:
+ * <= *g * inlen + *a.  0 = cannot be bounded (send the rule to the CPU). */
+extern int gpu_rule_peak_bound(const char *packed_rule, int len, int *g, int *a);
 
 /* Startup-phase diagnostic instrumentation (Shooter 12-GPU rig).
  * Always-on. Prefixes a "[T+ S.SSSs] " stamp to the formatted message,

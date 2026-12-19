@@ -1,8 +1,11 @@
 /*
  * userdef.c - user-defined hash type loader for mdxfind (Milestone 1)
  *
- * $Revision: 1.17 $
+ * $Revision: 1.18 $
  * $Log: userdef.c,v $
+ * Revision 1.18  2026/12/16 10:17:42  dlr
+ * userdef: a stanza whose compile raised a diagnostic is reported even though the compile returned NULL. Verified: check.sh full, every step passes but proof-diff, which holds only the expected e874, e914, e995 and u4737 changes; ptcmp 1658 tables and 1266 full-space dumps, every strict, lenient and best-fit field, 0 differences; hashpipe -T 1069 passed.
+ *
  * Revision 1.17  2026/11/26 20:57:20  dlr
  * Refuse charsets() in a user type, naming the stanza, file and line. A charsets() group gains members as encodings are added, so a user type built on one would change meaning; a user type names its encodings in an explicit list, which still works. Verified: a stanza using charsets("windows") is reported and the run refused, the same loop over an explicit list loads; 25 stable ids identical; hashpipe -T 1064 passed, 0 failed; userdef round trip PASS.
  *
@@ -803,7 +806,7 @@ static void finalize_stanza(const char *name, const char *idstr,
 	 * than an error. */
 	hx_diag_count = 0;
 	prog = hx_compile_expr_trapped(hx);
-	if (prog && hx_diag_count > 0) {
+	if (hx_diag_count > 0) {                /* the compile returned NULL */
 		userdef_errors++;
 		UD_ERR( "userdef: %s: stanza [%s] (near line %d): hx "
 		        "expression has %d syntax error(s): %s\n",

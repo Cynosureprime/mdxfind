@@ -9,9 +9,60 @@
  * via OpenSSL.  When linked into hashpipe, hash functions are registered
  * dynamically from hashpipe's type registry.
  *
- * $Revision: 1.24 $
+ * $Revision: 1.41 $
  *
  * $Log: hx_func.c,v $
+ * Revision 1.41  2026/12/18 21:43:22  dlr
+ * Log text: dated entries.
+ *
+ * Revision 1.40  2026/12/18 06:24:05  dlr
+ * hx convert: euctw, euc_jis_2004 and shift_jis_2004. euctw is CNS 11643 in EUC-TW as glibc and GNU libiconv read it where they agree: planes 1-7 and 15 in four bytes (49,575 codes, 30,713 outside the BMP), plane 1 in four bytes as in two, C2C2 refused. euc_jis_2004 and shift_jis_2004 are JIS X 0213:2004; each of its 25 two-code-point characters decodes to the pair, and the pair encodes to its one code. Producer tables carry the EUC-TW four-byte codes (tw4 dumps, every 8E A1-B0 xx yy) and the JIS X 0213 pair encodes (pair dumps); an EUC-TW table with no tw4 dump, or a JIS X 0213 table with no pair dump, is not carried. A large encode-exception list is stored as its difference from the closest large list stored whole (kind 4: no exception here); cv_pt_enc1 reads both, and edcmp fp_pt merges them back, so no table fingerprint changes. valid() is checked under "null" where a producer table decodes leniently by default with no lenient decode carried, as valid() reads only the strict decode. iconv names EUC-TW, CSEUCTW, EUC-JIS-2004, EUC-JISX0213, SHIFT_JIS-2004, SHIFT_JISX0213. ptcmp and ednames_producers resolve such a table under "null"; iconv_names.py reads the registry from hx -l. 1516 producer tables (from 1459), 122 editions; encode exceptions 275,755; hx_conv_tables.h 41.1 MB (from 30.6), hx 22.5 MB (17.8), hashpipe 28.1 MB (23.4), mdxfind 32.9 MB (28.2). Verified: check.sh full --all, every step passes but proof-diff (the known e874, e914, e995 and u4737 baseline); ptcmp 1960 tables and 1998 full-space dumps (106 EUC-TW four-byte, 77 pair), 0 differences; ednames_producers 160,874 and ednames 9,686, 0 failures; tablecmp PASS; hashpipe -T 1069 passed; edcmp -f fingerprints of all 1968 tables identical with the lists stored whole and as differences; hx and hashpipe -X byte-identical over every table; iconv_names.py 0 failures.
+ *
+ * Revision 1.39  2026/12/16 23:56:01  dlr
+ * hx: solaris is a measured producer (Solaris 10 libc iconv); added after apple, no existing name changed.
+ *
+ * Revision 1.38  2026/12/16 14:12:05  dlr
+ * hx convert: producer tables stored as runs. Encode exceptions that are consecutive single code points whose bytes rise by one are one step run (kind 3: off + (c - lo) in n big-endian bytes, n <= 4); GB 18030 four-byte exceptions are runs {lo, hi, v, step} and identical lists are shared between tables. cv_pt_enc1 and cv_pt_gb4 read the runs; edcmp fp_pt expands them back, so every table fingerprint is unchanged. No model or cache version changes. Encode exceptions 3,577,348 to 237,619 entries, four-byte exceptions 1,558,203 to 96; hx_conv_tables.h 146 MB to 28.8 MB; hx 82.8 to 16.8 MB, hashpipe 88.4 to 22.3 MB, mdxfind 93.2 to 27.1 MB. Verified: edcmp -f fingerprints of all 1268 producer tables byte-identical before and after; check.sh full --all: ptcmp 1658 tables and 1266 full-space dumps, 0 differences; tablecmp PASS; ednames and ednames_producers 0 failures; h8rt and edcmp 0 wrong; hashpipe -T 1069 passed.
+ *
+ * Revision 1.37  2026/12/16 10:17:41  dlr
+ * hx convert: producer editions carry their measured lenient decode and best fit (2026-12-15). With no token a producer edition does what the producer does by default: Java, ICU, Oracle, PHP and MySQL decode leniently, Oracle, PHP and MySQL substitute on encode, all others are strict; null and fail are always strict; keep gives the measured lenient decode and bestfit the measured best fit, a compile error where none was measured, also where the edition uses hx own table. A field the builds of one edition disagree on is null. encodes() and roundtrip() follow the producer default, valid() stays strict. New token ignore drops what cannot be converted (iconv -c), on hx own tables and the Windows editions; a compile error on a producer edition. New uord(x), the scalar value of the first character. charsets() loops clear a producer refusal at each iteration (OP_ITER), so hx -L labels every table also when emit() is inside an if. Verified: check.sh full, every step passes but proof-diff, which holds only the expected e874, e914, e995 and u4737 changes; ptcmp 1658 tables and 1266 full-space dumps, every strict, lenient and best-fit field, 0 differences; hashpipe -T 1069 passed.
+ *
+ * Revision 1.36  2026/12/15 19:40:18  dlr
+ * hx convert: Oracle (oracle/10.1.0.5 to oracle/23.26.2, 6 editions from 8 Instant Client releases, OCINlsCharSetConvert) and Apple CoreFoundation (apple/macos10.13, apple/macos14, apple/macos26) carried in full. Producer tables gain eoi 2: a GB 18030 four-byte code cut short after any first byte writes nothing (Oracle); eoi 1 keeps 81-84, 90-E3 (PHP 5.2-8.0). Under eoi, a byte that begins no code yet writes nothing at the end of the input is a lead whose every pair is refused (Oracle 10.1). Cache versions raised (PT 7, G4 8). Verified: check.sh full PASS (ptcmp 878 tables and 1170 full-space dumps, every oracle and apple dump ingested, 0 differences; tablecmp PASS; ednames_producers 11 producers, 83 editions, 84,209 spellings x directions, 0 failures; hashpipe -T 1069 passed; proof identical to baseline).
+ *
+ * Revision 1.35  2026/12/15 07:39:48  dlr
+ * hx convert: PHP mbstring editions (php/5.2.0 to php/8.4.1, 34 editions from 111 builds) carried in full. Producer tables gain eoi: an input that ends inside a code writes nothing for it (PHP 5.2-8.0) -- a lone lead byte, an 8F prefix with one byte or none after it, and a GB 18030 four-byte code cut short after a first byte that begins one (81-84, 90-E3); after any other first byte the pair is refused. A three-byte prefix may also have two-byte codes (PHP EUC-JP: 8F and a control byte is the control byte), used for a second byte that begins no three-byte code. The generator re-reads every input after choosing a table's four-byte reading. Verified: check.sh full PASS (ptcmp 716 tables, 1101 full-space dumps, every PHP dump ingested, 0 differences; tablecmp PASS; ednames_producers 77,524 spellings x directions, 0 failures; hashpipe -T 1069 passed; proof identical to baseline).
+ *
+ * Revision 1.34  2026/12/14 15:42:39  dlr
+ * hx: valid(), encodes() and roundtrip() resolve their encoding names once per VM (a per-arena memo of id/variant and built instructions, keyed by copies of the names; no lock: one VM, one thread), not on every call -- each call walked the whole registry, folding case. An encode-comparison loop over 63,488 characters x 10 tables: 3.04 s to 0.17 s, output identical. cv_arg_str removed (unused). Verified: check.sh full PASS (hashpipe -T 1069 passed; proof identical to baseline).
+ *
+ * Revision 1.33  2026/12/14 15:24:07  dlr
+ * hx: encodes(x, a, b), the encode counterpart of valid(): true when convert(x, a, b) is not null (a substitute counts; a producer table that writes nothing counts), false only on a refusal. chr(n, w, "be") big-endian ("le" the default). A producer refusal silences the next emit() in a charsets() loop only when it comes from the program's own convert() (OP_CONVERT), never from valid()/roundtrip()/encodes()'s test conversion (pt_null), so an else branch can name the refusing tables. hx_func_count is counted from the table, never by hand: the hand count lagged chr/uchr and left lm_cp866 and lm_cp869 unreachable. Verified: check.sh full PASS twice (ptcmp 677 tables + 342 full-space dumps re-proved, 0 differences; tablecmp PASS; hashpipe -T 1069 passed; proof identical to baseline).
+ *
+ * Revision 1.32  2026/12/14 15:01:43  dlr
+ * hx: 0x hexadecimal integer literals (0x3042, -0x10). A function that needs an integer argument -- add, sub, mul, mod, cut, ucut, pad, rotate, cap, wperm, chr, uchr, and the iteration counts, costs, lengths and seeds of the KDF, crypt-family and murmur3 functions -- gives a null result for an argument that is not an integer value or a full decimal integer string (was read as 0); mod by 0 is null. hx_dedup_check: a template whose unbound placeholder (N, P, i) makes it independent of the password is tested as its instance with each placeholder bound to 21; 20 catalog templates (the cut(x, 0, N) truncations and cap(x, N) positions) now verify instead of being refused, md5(slt)-style typos are still refused. Verified: check.sh full PASS (hashpipe -T 1069 passed; proof identical to the updated baseline, whose only changes are those 20 verdicts and hx.8 line numbers).
+ *
+ * Revision 1.31  2026/12/14 14:43:23  dlr
+ * hx: chr(n, w), n as a little-endian integer of exactly w bytes (1, 2, 4 or 8); uchr(n), the character U+n in UTF-8 (null for a surrogate or past U+10FFFF), any other encoding one convert() away. The width is the caller's, never the value's. Verified: check.sh full PASS (hashpipe -T 1069 passed; proof identical to baseline).
+ *
+ * Revision 1.30  2026/12/14 14:39:08  dlr
+ * hx: an integer in string context is its decimal digits -- integer literals and for-loop variables carried no string form (pass . 7 and pass . i were pass alone, emit(i) empty), unlike computed integers; OP_PUSH_INT and OP_INC now give them one, as fn_math_result does. New chr(n): the one byte n, 0 to 255, null otherwise. Verified: check.sh full PASS (hashpipe -T 1069 passed; proof identical to baseline; tables unchanged).
+ *
+ * Revision 1.29  2026/12/14 07:12:11  dlr
+ * hx convert: a producer edition's refusal is a null result, never a substitute the producer did not write (2026-12-13): an unmappable character with no producer default character is null (was hx's ?), a refused decode is null under any token (was keep/latin1/fffd; only "null" now applies to a producer source). A charsets() loop emits nothing for an iteration a producer refused. Every charsets() loop, groups included, emits each distinct value once (was patterns only). charsets() patterns name a table for Windows' editions first, so a value Windows writes carries Windows' label. hx -L: each distinct value once, after every table label that wrote it. Verified: check.sh full PASS (ptcmp 677 tables + 342 full-space dumps re-proved, 0 differences; tablecmp PASS; ednames 9,686, ednames_producers 55,709, 0 failures; h8rt, edcmp 0 wrong; hashpipe -T 1069 passed; proof identical to baseline).
+ *
+ * Revision 1.28  2026/12/14 04:19:14  dlr
+ * hx convert: FreeBSD Citrus GBK2K and EUC 8F modelled exactly; producer tables proved over the full four-byte and EUC three-byte spaces. FreeBSD 13.2 cp936, gbk and cp949 (GBK2K): the esdb VARIABLE "2byte" is never honoured (MATCH("2byte",...) stringizes its argument), so every (81-FE)(30-39)(81-FE)(30-39) decodes to the INVALID substitute ?; cp949@citrus/freebsd13.2 now ingests. Citrus EUC (FreeBSD and macOS) takes an 8F code's length from its first byte and masks the rest, so 8F 22 2F reads as 8F A2 AF; modelled for euc_jp, euc_kr, gb2312 (FreeBSD gb2312 now ingests). WHATWG GBK reads supplementary four-byte codes but never writes them (gbsupp split into decode and encode). Measured: 196 four-byte dumps (1,587,600 inputs each) and 155 8F three-byte dumps; ptcmp 677 tables and 342 full-space dumps, 0 differences (previously proved only on a 7,200-input sample). Verified: edcmp 0 wrong; ednames_producers 55,709 and ednames 9,686, 0 failures; tablecmp pass; the full proof identical to the pre-edition baseline; hashpipe -T 1069 passed.
+ *
+ * Revision 1.27  2026/12/14 01:14:57  dlr
+ * hx convert: producer editions and hx -l. The measured tables of GNU libiconv (1.7-1.19.1), glibc (2.19-2.35), Java (8-26, and 21+ with jdk.charset.GB18030=2000 as java/21-gb2000), Python (3.4-3.14), ICU (74-78, macOS icucore), musl (1.1.24-1.2.6), BSD Citrus (macOS 14, 26, FreeBSD 13.2) and the WHATWG Encoding Standard are editions: family@producer/edition, by name, alias or version range, 40 editions, 507 tables after de-duplication by strict fingerprint. Strict decode and encode only; a producer encode substitute (musl *, FreeBSD ?) is that edition's default character; crash and non-UTF-8 fields are refused. hx -l [pattern|name|family#fp] lists every encoding: name, fingerprint, groups, editions with the same table, and every accepted spelling. Verified: ptcmp 676 tables, every dump line, 0 differences; ednames_producers 55,709 spellings x directions, 0 failures; Windows ednames and tablecmp pass; the full proof identical to the pre-edition baseline; hashpipe -T 1069 passed.
+ *
+ * Revision 1.26  2026/12/13 21:21:46  dlr
+ * hx: charsets() takes family#fingerprint (8 to 64 hex digits), the one table of that fingerprint, named family#<16 digits>; an unknown fingerprint or family is a compile error.
+ *
+ * Revision 1.25  2026/12/13 17:25:48  dlr
+ * hx convert: charset editions. Names take a producer and edition (cp1252@windows/xp, cp1252@windows/10.0.19045) or a table fingerprint (cp1252#fp); without a producer a name is hx's own table, the Windows 10 one. Editions resolve by name, alias or version range (10.0 and 10.0.19045 and later are the 10 edition); a producer whose editions differ on the page is an error listing them. Encoding names fold ASCII case, hyphen, underscore and space; every iconv alias is accepted. charsets() takes family@*, *@producer[/edition], *@std, *@* and producers. Windows 95, 98, XP, 7, 8.1, 10, 11 and 11 IoT measured with wincpdump (kernel32 MultiByteToWideChar/WideCharToMultiByte); 10 = 11 = 11 IoT = the base tables, both directions, strict and best-fit; 95 has no strict encode. OP_CONVERT carries fvar/tvar, 0 for the base table, so every stable id is unchanged. Verified: ednames 8750 spellings x directions, 0 failures; h8rt 0 wrong; the full proof identical to the pre-change baseline; hashpipe -T 1069 passed.
+ *
  * Revision 1.24  2026/12/05 06:59:20  dlr
  * Add the racf_kdfaes_phrase builtin for the RACF KDFAES passphrase construction.
  *
@@ -24,6 +75,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include <errno.h>
+#include <stdarg.h>
 #include <openssl/des.h>
 #include <openssl/aes.h>
 #include <openssl/sha.h>
@@ -34,6 +87,36 @@
 #include "hx_vm.h"
 
 /* ---- shared helpers ---- */
+
+/* 1 when v is an integer: an integer value, or a string that is a decimal
+ * integer in full (an optional '-', then digits); its value in *n.
+ * Anything else -- other text, bytes, an empty (null) result -- is not,
+ * and a function given it where it needs an integer gives a null result. */
+static int int_ok(const hx_val *v, int64_t *n)
+{
+	char *end;
+	if (v->is_int) { *n = v->ival; return 1; }
+	if (!v->data || v->len == 0 ||
+	    !((v->data[0] >= '0' && v->data[0] <= '9') ||
+	      (v->data[0] == '-' && v->len > 1 && v->data[1] >= '0' && v->data[1] <= '9')))
+		return 0;
+	*n = strtoll(v->data, &end, 10);
+	return end == v->data + v->len;
+}
+
+static void null_result(hx_val *r, hx_arena *arena)
+{
+	r->data = hx_arena_alloc(arena, 1);
+	r->data[0] = '\0';
+	r->len = 0;
+	r->is_int = 0;
+}
+
+/* the integer arguments args[from..to-1], or a null result and return */
+#define INT_ARGS(from, to) do { int64_t n_; int k_; \
+	for (k_ = (from); k_ < (to); k_++) \
+		if (!int_ok(&args[k_], &n_)) { null_result(result, arena); return; } \
+	} while (0)
 
 static int val_to_int(hx_val *v)
 {
@@ -305,8 +388,8 @@ static void fn_pbkdf2(hx_func_entry *self, hx_val *args, int nargs,
 	int iterations = 1000, dklen = 32;
 	unsigned char *dk;
 
-	if (nargs >= 3) iterations = val_to_int(&args[2]);
-	if (nargs >= 4) dklen = val_to_int(&args[3]);
+	if (nargs >= 3) { INT_ARGS(2, 3); iterations = val_to_int(&args[2]); }
+	if (nargs >= 4) { INT_ARGS(3, 4); dklen = val_to_int(&args[3]); }
 	if (iterations < 1) iterations = 1;
 	if (dklen < 1) dklen = 1;
 	if (dklen > 1024) dklen = 1024;
@@ -427,7 +510,7 @@ static void fn_bcrypt(hx_func_entry *self, hx_val *args, int nargs,
 
 	if (role == ROLE_DEFAULT) role = ROLE_MCF;
 
-	if (nargs >= 3) cost = val_to_int(&args[2]);
+	if (nargs >= 3) { INT_ARGS(2, 3); cost = val_to_int(&args[2]); }
 	if (cost < 4) cost = 4;
 	if (cost > 31) cost = 31;
 
@@ -544,10 +627,10 @@ static void fn_scrypt(hx_func_entry *self, hx_val *args, int nargs,
 	unsigned char *dk;
 	(void)self;
 
-	if (nargs >= 3) N = (uint64_t)val_to_int(&args[2]);
-	if (nargs >= 4) r = (uint32_t)val_to_int(&args[3]);
-	if (nargs >= 5) p = (uint32_t)val_to_int(&args[4]);
-	if (nargs >= 6) dklen = val_to_int(&args[5]);
+	if (nargs >= 3) { INT_ARGS(2, 3); N = (uint64_t)val_to_int(&args[2]); }
+	if (nargs >= 4) { INT_ARGS(3, 4); r = (uint32_t)val_to_int(&args[3]); }
+	if (nargs >= 5) { INT_ARGS(4, 5); p = (uint32_t)val_to_int(&args[4]); }
+	if (nargs >= 6) { INT_ARGS(5, 6); dklen = val_to_int(&args[5]); }
 	if (dklen < 1) dklen = 1;
 	if (dklen > 1024) dklen = 1024;
 
@@ -581,10 +664,10 @@ static void fn_argon2_generic(hx_func_entry *self, hx_val *args, int nargs,
 	argon2_context ctx;
 	(void)self;
 
-	if (nargs >= 3) t_cost      = val_to_int(&args[2]);
-	if (nargs >= 4) m_cost      = val_to_int(&args[3]);
-	if (nargs >= 5) parallelism = val_to_int(&args[4]);
-	if (nargs >= 6) dklen       = val_to_int(&args[5]);
+	if (nargs >= 3) { INT_ARGS(2, 3); t_cost      = val_to_int(&args[2]); }
+	if (nargs >= 4) { INT_ARGS(3, 4); m_cost      = val_to_int(&args[3]); }
+	if (nargs >= 5) { INT_ARGS(4, 5); parallelism = val_to_int(&args[4]); }
+	if (nargs >= 6) { INT_ARGS(5, 6); dklen       = val_to_int(&args[5]); }
 	if (t_cost < 1) t_cost = 1;
 	if (m_cost < 8) m_cost = 8;
 	if (parallelism < 1) parallelism = 1;
@@ -1010,7 +1093,7 @@ static void fn_sha256crypt(hx_func_entry *self, hx_val *args, int nargs,
 	memcpy(salt_z, args[1].data, saltlen);
 	salt_z[saltlen] = '\0';
 
-	if (nargs >= 3) rounds = val_to_int(&args[2]);
+	if (nargs >= 3) { INT_ARGS(2, 3); rounds = val_to_int(&args[2]); }
 	if (rounds < 1000) rounds = 1000;
 	if (rounds > 999999999) rounds = 999999999;
 
@@ -1140,7 +1223,7 @@ static void fn_sha512crypt(hx_func_entry *self, hx_val *args, int nargs,
 	memcpy(salt_z, args[1].data, saltlen);
 	salt_z[saltlen] = '\0';
 
-	if (nargs >= 3) rounds = val_to_int(&args[2]);
+	if (nargs >= 3) { INT_ARGS(2, 3); rounds = val_to_int(&args[2]); }
 	if (rounds < 1000) rounds = 1000;
 	if (rounds > 999999999) rounds = 999999999;
 
@@ -1330,7 +1413,7 @@ static void fn_phpass(hx_func_entry *self, hx_val *args, int nargs,
 
 	if (role == ROLE_DEFAULT) role = ROLE_MCF;
 
-	if (nargs >= 3) log2_count = val_to_int(&args[2]);
+	if (nargs >= 3) { INT_ARGS(2, 3); log2_count = val_to_int(&args[2]); }
 	if (log2_count < 7) log2_count = 7;
 	if (log2_count > 30) log2_count = 30;
 	count = 1 << log2_count;
@@ -1403,8 +1486,8 @@ static void fn_pomelo(hx_func_entry *self, hx_val *args, int nargs,
 
 	if (role == ROLE_DEFAULT) role = ROLE_HEX;
 
-	if (nargs >= 3) t_cost = val_to_int(&args[2]);
-	if (nargs >= 4) m_cost = val_to_int(&args[3]);
+	if (nargs >= 3) { INT_ARGS(2, 3); t_cost = val_to_int(&args[2]); }
+	if (nargs >= 4) { INT_ARGS(3, 4); m_cost = val_to_int(&args[3]); }
 
 	if (pomelo_hash(digest, 32, args[0].data, args[0].len,
 	    args[1].data, args[1].len, t_cost, m_cost) != 0) {
@@ -1431,16 +1514,24 @@ static void fn_pomelo(hx_func_entry *self, hx_val *args, int nargs,
 static void fn_rc4_hmac_md5(hx_func_entry *self, hx_val *args, int nargs,
 	hx_val *result, hx_arena *arena, uint8_t role)
 {
-	unsigned char u16[2048], ntlm[16], k1[16];
+	/* rc4_hmac_md5(pass [, usage]): K1 = HMAC-MD5(NTLM, usage), the
+	 * Kerberos etype 23 key for one key usage, little-endian 32-bit:
+	 * 1 for the pre-authentication timestamp (KRB5PA23, the default),
+	 * 2 for a ticket (KRB5TGS23).  The UTF-16LE form is the blind
+	 * zero-extension mdxfind and hashpipe's KRB5 verifiers use, built in
+	 * the arena so no password length is cut short. */
+	unsigned char *u16, ntlm[16], k1[16], usage[4];
 	unsigned int hmac_len = 16;
-	unsigned char usage[4] = {1, 0, 0, 0};
+	int64_t u = 1;
 	int i, passlen = args[0].len;
-	(void)self; (void)nargs;
+	(void)self;
 
 	if (role == ROLE_DEFAULT) role = ROLE_HEX;
+	if (nargs >= 2 && !int_ok(&args[1], &u)) { null_result(result, arena); return; }
+	usage[0] = (unsigned char)u;         usage[1] = (unsigned char)(u >> 8);
+	usage[2] = (unsigned char)(u >> 16); usage[3] = (unsigned char)(u >> 24);
 
-	/* UTF16LE encode the password (blind zero-extension) */
-	if (passlen > 1024) passlen = 1024;
+	u16 = (unsigned char *)hx_arena_alloc(arena, passlen * 2 + 1);
 	for (i = 0; i < passlen; i++) {
 		u16[i*2] = (unsigned char)args[0].data[i];
 		u16[i*2+1] = 0;
@@ -1453,7 +1544,6 @@ static void fn_rc4_hmac_md5(hx_func_entry *self, hx_val *args, int nargs,
 	  MD4_Final(ntlm, &ctx);
 	}
 
-	/* K1 = HMAC-MD5(NTLM, usage=1) */
 	HMAC(EVP_md5(), ntlm, 16, usage, 4, k1, &hmac_len);
 
 	emit_digest(k1, 16, result, arena, role);
@@ -1524,7 +1614,7 @@ static void fn_sm3crypt(hx_func_entry *self, hx_val *args, int nargs,
 	salt_z = hx_arena_alloc(arena, saltlen + 1);
 	memcpy(salt_z, args[1].data, saltlen);
 	salt_z[saltlen] = '\0';
-	if (nargs >= 3) rounds = val_to_int(&args[2]);
+	if (nargs >= 3) { INT_ARGS(2, 3); rounds = val_to_int(&args[2]); }
 	if (rounds < 1000) rounds = 1000;
 	if (rounds > 999999999) rounds = 999999999;
 
@@ -1653,7 +1743,7 @@ static void fn_gost12_512crypt(hx_func_entry *self, hx_val *args, int nargs,
 	salt_z = hx_arena_alloc(arena, saltlen + 1);
 	memcpy(salt_z, args[1].data, saltlen);
 	salt_z[saltlen] = '\0';
-	if (nargs >= 3) rounds = val_to_int(&args[2]);
+	if (nargs >= 3) { INT_ARGS(2, 3); rounds = val_to_int(&args[2]); }
 	if (rounds < 1000) rounds = 1000;
 	if (rounds > 999999999) rounds = 999999999;
 
@@ -1851,7 +1941,7 @@ static void fn_murmur3(hx_func_entry *self, hx_val *args, int nargs,
 
 	if (role == ROLE_DEFAULT) role = ROLE_HEX;
 
-	if (nargs >= 2) seed = (uint32_t)val_to_int(&args[1]);
+	if (nargs >= 2) { INT_ARGS(1, 2); seed = (uint32_t)val_to_int(&args[1]); }
 	h1 = seed;
 	nblocks = len / 4;
 
@@ -1895,8 +1985,8 @@ static void fn_pbkdf1_sha1(hx_func_entry *self, hx_val *args, int nargs,
 
 	if (role == ROLE_DEFAULT) role = ROLE_HEX;
 
-	if (nargs >= 3) iter = val_to_int(&args[2]);
-	if (nargs >= 4) dklen = val_to_int(&args[3]);
+	if (nargs >= 3) { INT_ARGS(2, 3); iter = val_to_int(&args[2]); }
+	if (nargs >= 4) { INT_ARGS(3, 4); dklen = val_to_int(&args[3]); }
 	if (iter < 1) iter = 1;
 	if (dklen < 1) dklen = 1;
 	if (dklen > 20) dklen = 20;  /* PBKDF1 limited to hash output size */
@@ -1973,11 +2063,100 @@ static void emit_field(const hx_val *v)
 	putchar(']');
 }
 
+/* 1 when this run has emitted v already; else remember it and return 0.
+ * ponytail: a linear scan, fine for a loop over a family's editions; a hash
+ * set is the upgrade if a program ever emits thousands per run. */
+int hx_emit_all_labels;
+
+/* hx -L: append label l to entry i's list */
+static void emit_addlab(hx_seen *s, int i, const hx_val *l)
+{
+	size_t o = s->lab[i] ? strlen(s->lab[i]) : 0;
+	char *p;
+	if (!l->data || !l->len) return;
+	if (!(p = realloc(s->lab[i], o + l->len + 2))) {
+		fprintf(stderr, "hx: %s:%d: emit(): out of memory\n", __FILE__, __LINE__);
+		exit(1);
+	}
+	if (o) p[o++] = ',';
+	memcpy(p + o, l->data, l->len);
+	p[o + l->len] = '\0';
+	s->lab[i] = p;
+}
+
+/* hx -L, at the end of a run: each distinct value once, after every label
+ * that emitted it */
+void hx_emit_flush(hx_seen *s)
+{
+	int i;
+	for (i = 0; i < s->n; i++) {
+		hx_val v;
+		if (s->lab[i]) { fputs(s->lab[i], stdout); putchar('\t'); }
+		v.data = s->v[i]; v.len = s->len[i]; v.is_int = 0;
+		emit_field(&v);
+		putchar('\n');
+	}
+}
+
+static int emit_seen(hx_seen *s, const hx_val *v, const hx_val *l)
+{
+	int i, n = v->data ? v->len : 0;
+	for (i = 0; i < s->n; i++)
+		if (s->len[i] == n && memcmp(s->v[i], v->data, n) == 0) {
+			if (l) emit_addlab(s, i, l);
+			return 1;
+		}
+	if (s->n == s->cap) {
+		int cap = s->cap ? s->cap * 2 : 16;
+		char **nv = realloc(s->v, cap * sizeof *nv);
+		int *nl = nv ? realloc(s->len, cap * sizeof *nl) : NULL;
+		char **nb = nl ? realloc(s->lab, cap * sizeof *nb) : NULL;
+		if (!nv || !nl || !nb) {
+			fprintf(stderr, "hx: %s:%d: emit(): out of memory\n", __FILE__, __LINE__);
+			exit(1);
+		}
+		s->v = nv;
+		s->len = nl;
+		s->lab = nb;
+		s->cap = cap;
+	}
+	if (!(s->v[s->n] = malloc(n + 1))) {
+		fprintf(stderr, "hx: %s:%d: emit(): out of memory\n", __FILE__, __LINE__);
+		exit(1);
+	}
+	if (n) memcpy(s->v[s->n], v->data, n);
+	s->len[s->n] = n;
+	s->lab[s->n++] = NULL;
+	if (l) emit_addlab(s, s->n - 1, l);
+	return 0;
+}
+
 static void fn_emit(hx_func_entry *self, hx_val *args, int nargs,
                     hx_val *result, hx_arena *arena, uint8_t role)
 {
 	(void)self; (void)role;
 
+	/* a loop over producer editions: one output per distinct value, the
+	 * first edition's label kept (hx-functions.md, charset naming 6) */
+	if (arena->seen && arena->refused) {
+		/* a producer refused this iteration's conversion: no candidate.
+		 * Cleared here and by OP_ITER at the start of every iteration of
+		 * a charsets() loop, so a refusal never silences the emit() of the
+		 * next table (an if around emit() that skips it); a body that
+		 * emits twice after one refused convert() writes the second. */
+		arena->refused = 0;
+		*result = args[0];
+		return;
+	}
+	if (arena->seen && hx_emit_all_labels && !arena->emits) {
+		emit_seen(arena->seen, &args[0], nargs > 1 ? &args[1] : NULL);
+		*result = args[0];
+		return;
+	}
+	if (arena->seen && emit_seen(arena->seen, &args[0], NULL)) {
+		*result = args[0];
+		return;
+	}
 	if (arena->emits) {
 		hx_emits *e = arena->emits;
 		hx_val t = args[0];
@@ -2059,6 +2238,7 @@ static void fn_cut(hx_func_entry *self, hx_val *args, int nargs,
 	int start = 0, len;
 	(void)self; (void)role;
 
+	INT_ARGS(1, nargs);
 	if (nargs >= 2) start = val_to_int(&args[1]);
 	if (start < 0) { start = inlen + start; if (start < 0) start = 0; }
 	if (start > inlen) start = inlen;
@@ -2084,6 +2264,7 @@ static void fn_pad(hx_func_entry *self, hx_val *args, int nargs,
 	int padlen;
 	(void)self; (void)nargs; (void)role;
 
+	INT_ARGS(1, 2);
 	padlen = val_to_int(&args[1]);
 	if (padlen < 0) padlen = 0;
 	if (padlen > 65536) padlen = 65536;
@@ -2162,6 +2343,7 @@ static void fn_rotate(hx_func_entry *self, hx_val *args, int nargs,
 	int len, n, split;
 	(void)self; (void)nargs; (void)role;
 
+	INT_ARGS(1, 2);
 	len = args[0].len;
 	if (len == 0) { *result = args[0]; return; }
 
@@ -2186,6 +2368,7 @@ static void fn_cap(hx_func_entry *self, hx_val *args, int nargs,
 	int i, len, pos;
 	(void)self; (void)role;
 
+	INT_ARGS(1, nargs);
 	len = args[0].len;
 	result->data = hx_arena_alloc(arena, len + 1);
 	memcpy(result->data, args[0].data, len);
@@ -2329,6 +2512,7 @@ static void fn_wperm(hx_func_entry *self, hx_val *args, int nargs,
 	int i;
 	(void)self; (void)role;
 
+	INT_ARGS(1, nargs);
 	/* need at least the data + one index argument */
 	if (nargs < 2) {
 		*result = args[0];
@@ -2366,13 +2550,76 @@ static void fn_add(hx_func_entry *self, hx_val *args, int nargs,
                    hx_val *result, hx_arena *arena, uint8_t role)
 {
 	(void)self; (void)nargs; (void)role;
+	INT_ARGS(0, 2);
 	fn_math_result(result, arena, val_to_int(&args[0]) + val_to_int(&args[1]));
+}
+
+static int cv_put_utf8(uint32_t c, unsigned char *b);
+
+/* chr(n): the one byte n, 0 to 255.  chr(n, w): n as a little-endian
+ * integer of exactly w bytes, w 1, 2, 4 or 8; chr(n, w, "be") big-endian.
+ * An n that does not fit, a negative n, another w, or another third
+ * argument is a null result. */
+static void fn_chr(hx_func_entry *self, hx_val *args, int nargs,
+                   hx_val *result, hx_arena *arena, uint8_t role)
+{
+	int64_t n = -1, w = 1;
+	int be = nargs > 2 && args[2].len == 2 && memcmp(args[2].data, "be", 2) == 0;
+	if (!int_ok(&args[0], &n) || (nargs > 1 && !int_ok(&args[1], &w)) ||
+	    (nargs > 2 && !be && !(args[2].len == 2 && memcmp(args[2].data, "le", 2) == 0)))
+		n = -1;
+	int i;
+	(void)self; (void)role;
+	result->data = hx_arena_alloc(arena, 9);
+	result->is_int = 0;
+	result->len = 0;
+	if (n >= 0 && (w == 1 || w == 2 || w == 4 || w == 8) &&
+	    (w == 8 || (uint64_t)n >> (8 * w) == 0)) {
+		for (i = 0; i < w; i++)
+			result->data[be ? w - 1 - i : i] = (char)((uint64_t)n >> (8 * i));
+		result->len = (int)w;
+	}
+	result->data[result->len] = '\0';
+}
+
+/* uchr(n): the character U+n, in UTF-8; a surrogate or n past U+10FFFF is
+ * a null result.  convert() gives it in any other encoding. */
+static void fn_uchr(hx_func_entry *self, hx_val *args, int nargs,
+                    hx_val *result, hx_arena *arena, uint8_t role)
+{
+	int64_t n = -1;
+	(void)self; (void)nargs; (void)role;
+	if (!int_ok(&args[0], &n)) n = -1;
+	result->data = hx_arena_alloc(arena, 5);
+	result->is_int = 0;
+	result->len = n >= 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ?
+	              cv_put_utf8((uint32_t)n, (unsigned char *)result->data) : 0;
+	result->data[result->len] = '\0';
+}
+
+static int cv_utf8_at(const unsigned char *in, int i, int len, uint32_t *cp);
+
+/* uord(x): the Unicode scalar value of the first character of UTF-8 x, an
+ * integer (decimal in a string context: "&#" . uord(c) . ";").  An empty x,
+ * or one that does not begin with a well-formed sequence, is a null result. */
+static void fn_uord(hx_func_entry *self, hx_val *args, int nargs,
+                    hx_val *result, hx_arena *arena, uint8_t role)
+{
+	uint32_t cp;
+	(void)self; (void)nargs; (void)role;
+	if (args[0].len <= 0 ||
+	    !cv_utf8_at((const unsigned char *)args[0].data, 0, args[0].len, &cp)) {
+		null_result(result, arena);
+		return;
+	}
+	fn_math_result(result, arena, cp);
 }
 
 static void fn_sub(hx_func_entry *self, hx_val *args, int nargs,
                    hx_val *result, hx_arena *arena, uint8_t role)
 {
 	(void)self; (void)nargs; (void)role;
+	INT_ARGS(0, 2);
 	fn_math_result(result, arena, val_to_int(&args[0]) - val_to_int(&args[1]));
 }
 
@@ -2380,6 +2627,7 @@ static void fn_mul(hx_func_entry *self, hx_val *args, int nargs,
                    hx_val *result, hx_arena *arena, uint8_t role)
 {
 	(void)self; (void)nargs; (void)role;
+	INT_ARGS(0, 2);
 	fn_math_result(result, arena, (int64_t)val_to_int(&args[0]) * val_to_int(&args[1]));
 }
 
@@ -2388,7 +2636,8 @@ static void fn_mod(hx_func_entry *self, hx_val *args, int nargs,
 {
 	int b = val_to_int(&args[1]);
 	(void)self; (void)nargs; (void)role;
-	if (b == 0) { fn_math_result(result, arena, 0); return; }
+	INT_ARGS(0, 2);
+	if (b == 0) { null_result(result, arena); return; }	/* no remainder by 0 */
 	fn_math_result(result, arena, val_to_int(&args[0]) % b);
 }
 
@@ -3525,6 +3774,7 @@ static void fn_axcrypt(hx_func_entry *self, hx_val *args, int nargs,
 
 	for (i = 0; i < 16; i++) kek[i] = sha[i] ^ salt16[i];
 
+	INT_ARGS(2, 3);
 	iter = val_to_int(&args[2]);
 	if (iter < 1) iter = 1;
 
@@ -4009,6 +4259,8 @@ static const struct {
 	[HXE_UTF32]     = { "utf32",     CS, CV_YES, CV_YES, 0, 0 },
 	[HXE_UTF16]     = { "utf16",     CS, CV_YES, CV_YES, 0, 0 },
 	[HXE_CESU8]     = { "cesu8",     CS, CV_YES, CV_YES, 0, 0 },
+	MBE(MB_EUCTW, "euctw"), MBE(MB_EUC_JIS_2004, "euc_jis_2004"),
+	MBE(MB_SHIFT_JIS_2004, "shift_jis_2004"),
 	[HXE_RAW]       = { "raw",       TX, CV_YES, CV_YES, 0, 0 },
 	[HXE_HEX]       = { "hex",       TX, CV_YES, CV_YES, 0, 0 },
 	[HXE_BASE64]    = { "base64",    TX, CV_YES, CV_YES, 0, 0 },
@@ -4049,18 +4301,646 @@ static int cv_never_ill(int id)
 }
 #define CV_RAWSRC(id) ((id) == HXE_UTF8 || (hxe_reg[id].sb && !cv_never_ill(id)) || \
                        hxe_reg[id].mb || CV_IS_U32(id) || (id) == HXE_CESU8 || (id) == HXE_UTF7)
+/* A variant above HXT_NVAR is a producer's measured table (hxt_pt[]), of any
+ * family: it decodes strictly, so an input it refuses is ill-formed under the
+ * tokens of a standard table, and it has unmappable code points. */
+#define CV_PT(v) ((v) > HXT_NVAR)
+#define CV_RAWSRC_V(id, v) (CV_PT(v) || CV_RAWSRC(id))
+#define CV_NEVER_ILL_V(id, v) (!CV_PT(v) && cv_never_ill(id))
+#define CV_UNMAP_V(id, v) (hxe_reg[id].unmap || CV_PT(v))
+
+/* Encoding names are compared with ASCII case folded and '-', '_' and ' '
+ * dropped, so CP1252, Cp-1252 and cp1252 are one name, as are ISO-8859-2 and
+ * iso8859_2.  Names that fold alike must name one table: cv_fold_selfcheck()
+ * stops the process if two do not (UTS #22's iso-ir-9-1 and iso-ir-91 are
+ * its own fixture), and hx-support/iconv_names.py checks the same.
+ *
+ * cv_iconv[]: GNU libiconv's names (iconv -l, libiconv 1.17), each with the
+ * hx family of that name.  Every one resolves to hx's table of the family,
+ * its default (ruling 1, 2026-12-13: a bare name, a foreign alias included,
+ * is never refused).  same records what hx-support/iconv_names.py measured:
+ * 1, iconv's table of the name is hx's; 0, it is not (the Apple tables iconv
+ * has from before Apple revised them, cp864 and cp1047 of the other vendor,
+ * the East Asian pages without Windows' bytes, utf16 and utf32 at U+FFFE and
+ * a second BOM).  iconv's own table is reached as family@libiconv/edition
+ * once it is measured.  "Same" is every byte decoded and every character
+ * encoded alike, except the bytes a Windows page fills with the C1 control
+ * of the same number (or U+001A) where iconv has none.  Not generated at
+ * build time: glibc's iconv names differ, and the list must not depend on
+ * the build host.  hx-support/iconv_names.py derives it and proves every row
+ * on the iMac. */
+static const struct { const char *name, *hx; uint8_t same; } cv_iconv[] = {
+	{ "ANSI_X3.4-1968", "ascii", 1 }, { "ANSI_X3.4-1986", "ascii", 1 }, { "CP367", "ascii", 1 },
+	{ "CSASCII", "ascii", 1 }, { "IBM367", "ascii", 1 }, { "ISO-IR-6", "ascii", 1 },
+	{ "ISO646-US", "ascii", 1 }, { "ISO_646.IRV:1991", "ascii", 1 }, { "US", "ascii", 1 },
+	{ "US-ASCII", "ascii", 1 },
+	{ "CSIBM1026", "cp1026", 1 }, { "IBM-1026", "cp1026", 1 },
+	{ "CCSID01140", "cp1140", 1 }, { "CP01140", "cp1140", 1 }, { "CSIBM01140", "cp1140", 1 },
+	{ "EBCDIC-US-37+EURO", "cp1140", 1 }, { "IBM-1140", "cp1140", 1 }, { "IBM01140", "cp1140", 1 },
+	{ "CCSID01141", "cp1141", 1 }, { "CP01141", "cp1141", 1 }, { "CSIBM01141", "cp1141", 1 },
+	{ "EBCDIC-DE-273+EURO", "cp1141", 1 }, { "IBM-1141", "cp1141", 1 },
+	{ "IBM01141", "cp1141", 1 },
+	{ "CCSID01142", "cp1142", 1 }, { "CP01142", "cp1142", 1 }, { "CSIBM01142", "cp1142", 1 },
+	{ "EBCDIC-DK-277+EURO", "cp1142", 1 }, { "EBCDIC-NO-277+EURO", "cp1142", 1 },
+	{ "IBM-1142", "cp1142", 1 }, { "IBM01142", "cp1142", 1 },
+	{ "CCSID01143", "cp1143", 1 }, { "CP01143", "cp1143", 1 }, { "CSIBM01143", "cp1143", 1 },
+	{ "EBCDIC-FI-278+EURO", "cp1143", 1 }, { "EBCDIC-SE-278+EURO", "cp1143", 1 },
+	{ "IBM-1143", "cp1143", 1 }, { "IBM01143", "cp1143", 1 },
+	{ "CCSID01144", "cp1144", 1 }, { "CP01144", "cp1144", 1 },
+	{ "CSPC8CODEPAGE1144", "cp1144", 1 }, { "EBCDIC-IT-280+EURO", "cp1144", 1 },
+	{ "IBM-1144", "cp1144", 1 }, { "IBM01144", "cp1144", 1 },
+	{ "CCSID01145", "cp1145", 1 }, { "CP01145", "cp1145", 1 }, { "CSIBM01145", "cp1145", 1 },
+	{ "EBCDIC-ES-284+EURO", "cp1145", 1 }, { "IBM-1145", "cp1145", 1 },
+	{ "IBM01145", "cp1145", 1 },
+	{ "CCSID01146", "cp1146", 1 }, { "CP01146", "cp1146", 1 },
+	{ "CSPC8CODEPAGE1146", "cp1146", 1 }, { "EBCDIC-GB-285+EURO", "cp1146", 1 },
+	{ "IBM-1146", "cp1146", 1 }, { "IBM01146", "cp1146", 1 },
+	{ "CCSID01147", "cp1147", 1 }, { "CP01147", "cp1147", 1 }, { "CSIBM01147", "cp1147", 1 },
+	{ "EBCDIC-FR-297+EURO", "cp1147", 1 }, { "IBM-1147", "cp1147", 1 },
+	{ "IBM01147", "cp1147", 1 },
+	{ "CCSID01148", "cp1148", 1 }, { "CP01148", "cp1148", 1 }, { "CSIBM01148", "cp1148", 1 },
+	{ "EBCDIC-INTERNATIONAL-500+EURO", "cp1148", 1 }, { "IBM-1148", "cp1148", 1 },
+	{ "IBM01148", "cp1148", 1 },
+	{ "CCSID01149", "cp1149", 1 }, { "CP01149", "cp1149", 1 }, { "CSIBM01149", "cp1149", 1 },
+	{ "EBCDIC-IS-871+EURO", "cp1149", 1 }, { "IBM-1149", "cp1149", 1 },
+	{ "IBM01149", "cp1149", 1 },
+	{ "MS-EE", "cp1250", 1 }, { "WINDOWS-1250", "cp1250", 1 },
+	{ "MS-CYRL", "cp1251", 1 }, { "WINDOWS-1251", "cp1251", 1 },
+	{ "MS-ANSI", "cp1252", 1 }, { "WINDOWS-1252", "cp1252", 1 },
+	{ "MS-GREEK", "cp1253", 1 }, { "WINDOWS-1253", "cp1253", 1 },
+	{ "MS-TURK", "cp1254", 1 }, { "WINDOWS-1254", "cp1254", 1 },
+	{ "MS-HEBR", "cp1255", 1 }, { "WINDOWS-1255", "cp1255", 1 },
+	{ "MS-ARAB", "cp1256", 1 }, { "WINDOWS-1256", "cp1256", 1 },
+	{ "WINBALTRIM", "cp1257", 1 }, { "WINDOWS-1257", "cp1257", 1 },
+	{ "WINDOWS-1258", "cp1258", 1 },
+	{ "CP037", "cp37", 1 }, { "CSIBM037", "cp37", 1 }, { "EBCDIC-CP-CA", "cp37", 1 },
+	{ "EBCDIC-CP-NL", "cp37", 1 }, { "EBCDIC-CP-US", "cp37", 1 }, { "EBCDIC-CP-WT", "cp37", 1 },
+	{ "IBM-037", "cp37", 1 },
+	{ "437", "cp437", 1 }, { "CSPC8CODEPAGE437", "cp437", 1 }, { "IBM437", "cp437", 1 },
+	{ "CSIBM500", "cp500", 1 }, { "EBCDIC-CP-BE", "cp500", 1 }, { "EBCDIC-CP-CH", "cp500", 1 },
+	{ "IBM-500", "cp500", 1 },
+	{ "CSPC775BALTIC", "cp775", 1 }, { "IBM775", "cp775", 1 },
+	{ "850", "cp850", 1 }, { "CSPC850MULTILINGUAL", "cp850", 1 }, { "IBM850", "cp850", 1 },
+	{ "852", "cp852", 1 }, { "CSPCP852", "cp852", 1 }, { "IBM852", "cp852", 1 },
+	{ "855", "cp855", 1 }, { "CSIBM855", "cp855", 1 }, { "IBM855", "cp855", 1 },
+	{ "857", "cp857", 1 }, { "CSIBM857", "cp857", 1 }, { "IBM857", "cp857", 1 },
+	{ "860", "cp860", 1 }, { "CSIBM860", "cp860", 1 }, { "IBM860", "cp860", 1 },
+	{ "861", "cp861", 1 }, { "CP-IS", "cp861", 1 }, { "CSIBM861", "cp861", 1 },
+	{ "IBM861", "cp861", 1 },
+	{ "862", "cp862", 1 }, { "CSPC862LATINHEBREW", "cp862", 1 }, { "IBM862", "cp862", 1 },
+	{ "863", "cp863", 1 }, { "CSIBM863", "cp863", 1 }, { "IBM863", "cp863", 1 },
+	{ "865", "cp865", 1 }, { "CSIBM865", "cp865", 1 }, { "IBM865", "cp865", 1 },
+	{ "866", "cp866", 1 }, { "CSIBM866", "cp866", 1 }, { "IBM866", "cp866", 1 },
+	{ "869", "cp869", 1 }, { "CP-GR", "cp869", 1 }, { "CSIBM869", "cp869", 1 },
+	{ "IBM869", "cp869", 1 },
+	{ "WINDOWS-874", "cp874", 1 },
+	{ "EBCDIC-GREEK", "cp875", 1 }, { "IBM-875", "cp875", 1 },
+	{ "CSEUCKR", "euc_kr", 1 },
+	{ "CSHPROMAN8", "hp_roman8", 1 }, { "R8", "hp_roman8", 1 }, { "ROMAN8", "hp_roman8", 1 },
+	{ "CSISO2022JP", "iso2022jp", 1 },
+	{ "CSISOLATIN6", "iso8859_10", 1 }, { "ISO-IR-157", "iso8859_10", 1 },
+	{ "ISO_8859-10:1992", "iso8859_10", 1 }, { "L6", "iso8859_10", 1 },
+	{ "LATIN6", "iso8859_10", 1 },
+	{ "ISO-IR-179", "iso8859_13", 1 }, { "L7", "iso8859_13", 1 }, { "LATIN7", "iso8859_13", 1 },
+	{ "ISO-CELTIC", "iso8859_14", 1 }, { "ISO-IR-199", "iso8859_14", 1 },
+	{ "ISO_8859-14:1998", "iso8859_14", 1 }, { "L8", "iso8859_14", 1 },
+	{ "LATIN8", "iso8859_14", 1 },
+	{ "ISO-IR-203", "iso8859_15", 1 }, { "ISO_8859-15:1998", "iso8859_15", 1 },
+	{ "LATIN-9", "iso8859_15", 1 },
+	{ "ISO-IR-226", "iso8859_16", 1 }, { "ISO_8859-16:2001", "iso8859_16", 1 },
+	{ "L10", "iso8859_16", 1 }, { "LATIN10", "iso8859_16", 1 },
+	{ "CSISOLATIN2", "iso8859_2", 1 }, { "ISO-IR-101", "iso8859_2", 1 },
+	{ "ISO_8859-2:1987", "iso8859_2", 1 }, { "L2", "iso8859_2", 1 }, { "LATIN2", "iso8859_2", 1 },
+	{ "CSISOLATIN3", "iso8859_3", 1 }, { "ISO-IR-109", "iso8859_3", 1 },
+	{ "ISO_8859-3:1988", "iso8859_3", 1 }, { "L3", "iso8859_3", 1 }, { "LATIN3", "iso8859_3", 1 },
+	{ "CSISOLATIN4", "iso8859_4", 1 }, { "ISO-IR-110", "iso8859_4", 1 },
+	{ "ISO_8859-4:1988", "iso8859_4", 1 }, { "L4", "iso8859_4", 1 }, { "LATIN4", "iso8859_4", 1 },
+	{ "CSISOLATINCYRILLIC", "iso8859_5", 1 }, { "CYRILLIC", "iso8859_5", 1 },
+	{ "ISO-IR-144", "iso8859_5", 1 }, { "ISO_8859-5:1988", "iso8859_5", 1 },
+	{ "ARABIC", "iso8859_6", 1 }, { "ASMO-708", "iso8859_6", 1 },
+	{ "CSISOLATINARABIC", "iso8859_6", 1 }, { "ECMA-114", "iso8859_6", 1 },
+	{ "ISO-IR-127", "iso8859_6", 1 }, { "ISO_8859-6:1987", "iso8859_6", 1 },
+	{ "CSISOLATINGREEK", "iso8859_7", 1 }, { "ECMA-118", "iso8859_7", 1 },
+	{ "ELOT_928", "iso8859_7", 1 }, { "GREEK", "iso8859_7", 1 }, { "GREEK8", "iso8859_7", 1 },
+	{ "ISO-IR-126", "iso8859_7", 1 }, { "ISO_8859-7:1987", "iso8859_7", 1 },
+	{ "ISO_8859-7:2003", "iso8859_7", 1 },
+	{ "CSISOLATINHEBREW", "iso8859_8", 1 }, { "HEBREW", "iso8859_8", 1 },
+	{ "ISO-IR-138", "iso8859_8", 1 }, { "ISO_8859-8:1988", "iso8859_8", 1 },
+	{ "CSISOLATIN5", "iso8859_9", 1 }, { "ISO-IR-148", "iso8859_9", 1 },
+	{ "ISO_8859-9:1989", "iso8859_9", 1 }, { "L5", "iso8859_9", 1 }, { "LATIN5", "iso8859_9", 1 },
+	{ "CSHALFWIDTHKATAKANA", "jis_x0201", 1 }, { "JISX0201-1976", "jis_x0201", 1 },
+	{ "X0201", "jis_x0201", 1 },
+	{ "CSKOI8R", "koi8r", 1 },
+	{ "CSKZ1048", "kz1048", 1 }, { "RK1048", "kz1048", 1 }, { "STRK1048-2002", "kz1048", 1 },
+	{ "CP819", "latin1", 1 }, { "CSISOLATIN1", "latin1", 1 }, { "IBM819", "latin1", 1 },
+	{ "ISO-8859-1", "latin1", 1 }, { "ISO-IR-100", "latin1", 1 },
+	{ "ISO_8859-1:1987", "latin1", 1 }, { "L1", "latin1", 1 },
+	{ "MACCENTRALEUROPE", "mac_centeuro", 1 },
+	{ "CSUNICODE11UTF7", "utf7", 1 }, { "UNICODE-1-1-UTF-7", "utf7", 1 },
+	{ "CSVISCII", "viscii", 1 }, { "VISCII1.1-1", "viscii", 1 },
+	/* iconv's table of the name differs from hx's (same = 0) */
+	{ "CP1047", "cp1047", 0 }, { "CSIBM1047", "cp1047", 0 }, { "IBM-1047", "cp1047", 0 },
+	{ "CP1361", "cp1361", 0 }, { "JOHAB", "cp1361", 0 },
+	{ "CP864", "cp864", 0 }, { "CSIBM864", "cp864", 0 }, { "IBM864", "cp864", 0 },
+	{ "CP932", "cp932", 0 },
+	{ "CP936", "cp936", 0 }, { "GBK", "cp936", 0 }, { "MS936", "cp936", 0 },
+	{ "WINDOWS-936", "cp936", 0 },
+	{ "CP949", "cp949", 0 }, { "UHC", "cp949", 0 },
+	{ "BIG-5", "cp950", 0 }, { "BIG-FIVE", "cp950", 0 }, { "CN-BIG5", "cp950", 0 },
+	{ "CP950", "cp950", 0 }, { "CSBIG5", "cp950", 0 },
+	{ "CSEUCPKDFMTJAPANESE", "euc_jp", 0 }, { "EUC-JP", "euc_jp", 0 },
+	{ "EXTENDED_UNIX_CODE_PACKED_FORMAT_FOR_JAPANESE", "euc_jp", 0 },
+	{ "EUC-JIS-2004", "euc_jis_2004", 0 }, { "EUC-JISX0213", "euc_jis_2004", 0 },
+	{ "CSEUCTW", "euctw", 0 }, { "EUC-TW", "euctw", 0 },
+	{ "GB18030", "gb18030", 0 },
+	{ "CN-GB", "gb2312", 0 }, { "CSGB2312", "gb2312", 0 }, { "EUC-CN", "gb2312", 0 },
+	{ "GB2312", "gb2312", 0 },
+	{ "MACARABIC", "mac_arabic", 0 },
+	{ "MACCROATIAN", "mac_croatian", 0 },
+	{ "MACCYRILLIC", "mac_cyrillic", 0 },
+	{ "MACGREEK", "mac_greek", 0 },
+	{ "MACHEBREW", "mac_hebrew", 0 },
+	{ "MACICELAND", "mac_icelandic", 0 },
+	{ "CSMACINTOSH", "mac_roman", 0 }, { "MAC", "mac_roman", 0 }, { "MACINTOSH", "mac_roman", 0 },
+	{ "MACROMAN", "mac_roman", 0 },
+	{ "MACROMANIA", "mac_romanian", 0 },
+	{ "MACTHAI", "mac_thai", 0 },
+	{ "MACTURKISH", "mac_turkish", 0 },
+	{ "CSSHIFTJIS", "shift_jis", 0 }, { "MS_KANJI", "shift_jis", 0 },
+	{ "SHIFT-JIS", "shift_jis", 0 }, { "SJIS", "shift_jis", 0 },
+	{ "SHIFT_JIS-2004", "shift_jis_2004", 0 }, { "SHIFT_JISX0213", "shift_jis_2004", 0 },
+	{ "UTF-16", "utf16", 0 },
+	{ "UTF-32", "utf32", 0 },
+	{ NULL, NULL, 0 }
+};
+
+/* a[0..alen) and b[0..blen) are one name, folded: ASCII case, and '-', '_'
+ * and ' ' dropped.  '@', '/', '#' and '.' are kept. */
+static int cv_fold_eq(const char *a, int alen, const char *b, int blen)
+{
+	int i = 0, j = 0;
+	for (;;) {
+		while (i < alen && (a[i] == '-' || a[i] == '_' || a[i] == ' ')) i++;
+		while (j < blen && (b[j] == '-' || b[j] == '_' || b[j] == ' ')) j++;
+		if (i == alen || j == blen) return i == alen && j == blen;
+		if (tolower((unsigned char)a[i]) != tolower((unsigned char)b[j])) return 0;
+		i++, j++;
+	}
+}
+
+static int cv_name_eq(const char *a, int alen, const char *b)
+{
+	return cv_fold_eq(a, alen, b, (int)strlen(b));
+}
+
+/* GBK and Big5 have no standard of their own: they are Windows' (D6) */
+static const char *const cv_d6[][2] = { { "gbk", "cp936" }, { "big5", "cp950" } };
+
+/* The registry id of the family name[0..len), or HXE_NONE.  Every spelling
+ * that folds to a name hx knows is that name, and an iconv name (cv_iconv[])
+ * is its family's hx table even where iconv's own table differs: the
+ * producer's table is the name with @producer/edition (ruling 1, 2026-12-13). */
+static int cv_lookup_n(const char *name, int len)
+{
+	int i, k;
+	if (!name) return HXE_NONE;
+	/* "ebcdic" is not a charset: ebcdic() is not CP37 (section 18.3) */
+	for (i = 1; i < HXE_COUNT; i++)          /* hx's own spelling first */
+		if (hxe_reg[i].name && (int)strlen(hxe_reg[i].name) == len &&
+		    memcmp(hxe_reg[i].name, name, len) == 0) return i;
+	for (k = 0; k < 2; k++)
+		if ((int)strlen(cv_d6[k][0]) == len && memcmp(cv_d6[k][0], name, len) == 0)
+			return cv_lookup_n(cv_d6[k][1], (int)strlen(cv_d6[k][1]));
+	for (i = 1; i < HXE_COUNT; i++)
+		if (hxe_reg[i].name && cv_name_eq(name, len, hxe_reg[i].name)) return i;
+	for (k = 0; k < 2; k++)
+		if (cv_name_eq(name, len, cv_d6[k][0]))
+			return cv_lookup_n(cv_d6[k][1], (int)strlen(cv_d6[k][1]));
+	for (k = 0; cv_iconv[k].name; k++)
+		if (cv_name_eq(name, len, cv_iconv[k].name))
+			return cv_lookup_n(cv_iconv[k].hx, (int)strlen(cv_iconv[k].hx));
+	return HXE_NONE;
+}
+
+/* ---- the fold self-check ----
+ * Folding erases structure: UTS #22's iso-ir-9-1 and iso-ir-91 fold to one
+ * name.  Two names that fold alike must name one table, or lookup would
+ * depend on table order.  Checked once per process, over every family name,
+ * the D6 names, cv_iconv[], the producers and each producer's edition names
+ * and aliases; the checker first proves itself on the UTS #22 pair. */
+static const char *const cv_prod[] = {
+	"windows", "libiconv", "citrus", "glibc", "musl", "icu", "java", "python",
+	"whatwg", "php", "oracle", "mysql", "postgresql", "apple", "solaris", "ibm", "std", NULL
+};
+
+/* names[i] means target[i]: the first two that fold alike but differ, or -1 */
+static int cv_fold_clash(const char *const *names, const int *target, int n, int *other)
+{
+	int i, j;
+	for (i = 0; i < n; i++)
+		for (j = i + 1; j < n; j++)
+			if (target[i] != target[j] &&
+			    cv_fold_eq(names[i], (int)strlen(names[i]), names[j], (int)strlen(names[j]))) {
+				*other = j;
+				return i;
+			}
+	return -1;
+}
+
+static void cv_fold_selfcheck(void)
+{
+	static volatile int done;
+	static const char *const uts22[] = { "iso-ir-9-1", "iso-ir-91" };
+	static const int uts22t[] = { 1, 2 };
+	const char **nm;
+	int *tg, n = 0, i, k, o, c;
+	if (done) return;
+	if (cv_fold_clash(uts22, uts22t, 2, &o) != 0) {
+		fprintf(stderr, "hx: %s:%d: the fold self-check misses iso-ir-9-1 against "
+		        "iso-ir-91\n", __FILE__, __LINE__);
+		exit(1);
+	}
+	for (k = 0; cv_iconv[k].name; k++) n++;
+	n += HXE_COUNT + 2 + (int)(sizeof cv_prod / sizeof cv_prod[0]) + 8 * HXT_NED;
+	nm = malloc(n * sizeof *nm);
+	tg = malloc(n * sizeof *tg);
+	if (!nm || !tg) {
+		fprintf(stderr, "hx: %s:%d: out of memory\n", __FILE__, __LINE__);
+		exit(1);
+	}
+	n = 0;
+	for (i = 1; i < HXE_COUNT; i++)
+		if (hxe_reg[i].name) { nm[n] = hxe_reg[i].name; tg[n++] = i; }
+	for (k = 0; k < 2; k++) { nm[n] = cv_d6[k][0]; tg[n++] = cv_lookup_n(cv_d6[k][1], (int)strlen(cv_d6[k][1])); }
+	for (k = 0; cv_iconv[k].name; k++) {
+		nm[n] = cv_iconv[k].name;
+		tg[n] = cv_lookup_n(cv_iconv[k].hx, (int)strlen(cv_iconv[k].hx));
+		if (!tg[n++]) {
+			fprintf(stderr, "hx: %s:%d: cv_iconv[] %s names no hx table (%s)\n",
+			        __FILE__, __LINE__, cv_iconv[k].name, cv_iconv[k].hx);
+			exit(1);
+		}
+	}
+	c = cv_fold_clash(nm, tg, n, &o);
+	if (c < 0) {
+		/* producers: each is its own; editions: their own within a producer */
+		int m = 0;
+		for (k = 0; cv_prod[k]; k++) { nm[m] = cv_prod[k]; tg[m] = k; m++; }
+		c = cv_fold_clash(nm, tg, m, &o);
+		for (k = 0; c < 0 && k < HXT_NED; k++) {
+			const char *a = hxt_ed[k].alias;
+			int e;
+			for (m = 0, e = 0; e < HXT_NED; e++)
+				if (strcmp(hxt_ed[e].prod, hxt_ed[k].prod) == 0) { nm[m] = hxt_ed[e].name; tg[m++] = e; }
+			/* each alias of edition k against every edition name */
+			while (strcmp(a, "-") && *a && m < n) {
+				const char *z = strchr(a, ',');
+				int l = z ? (int)(z - a) : (int)strlen(a);
+				char *s = malloc(l + 1);
+				if (!s) { fprintf(stderr, "hx: %s:%d: out of memory\n", __FILE__, __LINE__); exit(1); }
+				memcpy(s, a, l); s[l] = '\0';
+				nm[m] = s; tg[m++] = k;
+				a += l + (z != NULL);
+			}
+			c = cv_fold_clash(nm, tg, m, &o);
+		}
+	}
+	if (c >= 0) {
+		fprintf(stderr, "hx: %s:%d: encoding names '%s' and '%s' fold alike but name "
+		        "different tables; give hx only one of them\n", __FILE__, __LINE__,
+		        nm[c], nm[o]);
+		exit(1);
+	}
+	free(nm);   /* ponytail: the alias copies leak once per process */
+	free(tg);
+	done = 1;
+}
+
+/* ---- producers and editions: family[@producer[/edition]] ---- */
+
+/* The base page of a cpNNN registry entry, or -1. */
+static int cv_page(int id)
+{
+	int i;
+	for (i = 0; i < HXT_NCP; i++)
+		if (hxt_cpinfo[i].cp == hxe_reg[id].cp) return i;
+	return -1;
+}
+
+/* The table row of a cpNNN entry in variant var (0: hx's own table). */
+static int cv_row(int id, int var)
+{
+	return var ? HXT_NCP + var - 1 : cv_page(id);
+}
+
+/* The registry id of edition column c (hxt_fam[c]); computed once. */
+static int cv_col_id(int c)
+{
+	static int ids[HXT_NFAM];
+	static volatile int done;
+	int k;
+	if (!done) {
+		for (k = 0; k < HXT_NFAM; k++)
+			if (!(ids[k] = cv_lookup_n(hxt_fam[k], (int)strlen(hxt_fam[k])))) {
+				fprintf(stderr, "hx: %s:%d: edition family %s names no hx table\n",
+				        __FILE__, __LINE__, hxt_fam[k]);
+				exit(1);
+			}
+		done = 1;
+	}
+	return ids[c];
+}
+
+/* The edition column of id as name[0..flen) spells it, or -1: a family a
+ * producer measured under that name (gbk, big5 and iso8859_1 are columns of
+ * their own, though they name cp936, cp950 and latin1), else the cpNNN page,
+ * else the column of id's own name, else any column of id. */
+static int cv_col(int id, const char *name, int flen)
+{
+	int c;
+	for (c = HXT_NCP; c < HXT_NFAM; c++)
+		if (cv_name_eq(name, flen, hxt_fam[c])) return c;
+	if (hxe_reg[id].cp) return cv_page(id);
+	for (c = HXT_NCP; c < HXT_NFAM; c++)
+		if (strcmp(hxt_fam[c], hxe_reg[id].name) == 0) return c;
+	for (c = HXT_NCP; c < HXT_NFAM; c++)
+		if (cv_col_id(c) == id) return c;
+	return -1;
+}
+
+/* the fingerprint of table var of id ("" for hx's own non-cpNNN tables) */
+static const char *cv_var_fp(int id, int var)
+{
+	if (CV_PT(var)) return hxt_pt[var - HXT_NVAR - 1].fp;
+	if (var) return hxt_var[var].fp;
+	return hxe_reg[id].cp && cv_page(id) >= 0 ? hxt_cp_fp[cv_page(id)] : "";
+}
+
+/* some edition has table var as its table of id */
+static int cv_var_of(int id, int var)
+{
+	int e, c;
+	for (e = 0; e < HXT_NED; e++)
+		for (c = 0; c < HXT_NFAM; c++)
+			if (hxt_edvar[e][c] == var && cv_col_id(c) == id) return 1;
+	return 0;
+}
+
+/* A dotted version, at most 6 numbers, into v; its count, or 0 if s is not one. */
+static int cv_ver(const char *s, int len, long *v)
+{
+	int n = 0, i = 0;
+	while (i < len) {
+		long x = 0;
+		int d = 0;
+		while (i < len && s[i] >= '0' && s[i] <= '9' && d < 9) x = x * 10 + (s[i++] - '0'), d++;
+		if (!d || n == 6) return 0;
+		v[n++] = x;
+		if (i < len && s[i++] != '.') return 0;
+		if (i == len && s[len - 1] == '.') return 0;
+	}
+	return n;
+}
+
+/* the version v[0..n) lies wholly inside edition e's range: from padded with
+ * zeros at or below v, and every version v begins at or below to */
+static int cv_in_range(int e, const long *v, int n)
+{
+	long lo[6], hi[6];
+	int nl = cv_ver(hxt_ed[e].from, (int)strlen(hxt_ed[e].from), lo), nh, i;
+	for (i = 0; i < (n > nl ? n : nl); i++) {
+		long a = i < n ? v[i] : 0, b = i < nl ? lo[i] : 0;
+		if (a != b) { if (a < b) return 0; break; }
+	}
+	if (strcmp(hxt_ed[e].to, "-") == 0) return 1;
+	nh = cv_ver(hxt_ed[e].to, (int)strlen(hxt_ed[e].to), hi);
+	for (i = 0; i < n && i < nh; i++)
+		if (v[i] != hi[i]) return v[i] < hi[i];
+	return n >= nh;      /* v names a span inside to's only when as long */
+}
+
+/* edition s[0..len) of producer prod, or -1: a name, an alias, or a version */
+static int cv_edition(const char *prod, const char *s, int len)
+{
+	long v[6];
+	int e, n;
+	for (e = 0; e < HXT_NED; e++) {
+		const char *a = hxt_ed[e].alias;
+		if (strcmp(hxt_ed[e].prod, prod)) continue;
+		if (cv_name_eq(s, len, hxt_ed[e].name)) return e;
+		while (strcmp(a, "-") && *a) {
+			const char *z = strchr(a, ',');
+			int l = z ? (int)(z - a) : (int)strlen(a);
+			if (cv_fold_eq(s, len, a, l)) return e;
+			a += l + (z != NULL);
+		}
+	}
+	if ((n = cv_ver(s, len, v)) > 0)
+		for (e = 0; e < HXT_NED; e++)
+			if (!strcmp(hxt_ed[e].prod, prod) && strcmp(hxt_ed[e].from, "-") &&
+			    cv_in_range(e, v, n)) return e;
+	return -1;
+}
+
+/* append to err: the editions of prod, with their ranges and aliases */
+static void cv_list_editions(const char *prod, int col, char *err, int cap)
+{
+	int e, o = (int)strlen(err), first = 1;
+	for (e = 0; e < HXT_NED && o < cap; e++) {
+		if (strcmp(hxt_ed[e].prod, prod) || (col >= 0 && hxt_edvar[e][col] < 0)) continue;
+		const char *a = hxt_ed[e].alias;
+		int same = strcmp(hxt_ed[e].to, hxt_ed[e].from) == 0;
+		size_t tl = strlen(hxt_ed[e].to);
+		/* a "to" that is a prefix of "from" (10.0.19045 to 10.0) is every
+		 * later build of that version: say "and later", not a backward range */
+		int later = !strcmp(hxt_ed[e].to, "-") ||
+		            (!strncmp(hxt_ed[e].from, hxt_ed[e].to, tl) && hxt_ed[e].from[tl] == '.');
+		if (!strcmp(hxt_ed[e].from, "-"))      /* reached by name only */
+			o += snprintf(err + o, cap - o, "%s%s (by name", first ? "" : ", ", hxt_ed[e].name);
+		else
+		o += snprintf(err + o, cap - o, "%s%s (%s%s%s", first ? "" : ", ",
+		              hxt_ed[e].name, hxt_ed[e].from,
+		              same ? "" : later ? " and later" : " to ",
+		              same || later ? "" : hxt_ed[e].to);
+		for (; strcmp(a, "-") && *a && o < cap; a += *a == ',') {
+			int l = (int)strcspn(a, ",");
+			o += snprintf(err + o, cap - o, "%s%.*s", a == hxt_ed[e].alias ? "; also " : ", ", l, a);
+			a += l;
+		}
+		if (o < cap) o += snprintf(err + o, cap - o, ")");
+		first = 0;
+	}
+}
+
+static int cv_fp_prefix(const char *fp, const char *x, int xl)
+{
+	int i;
+	if (xl < 8 || xl > 64) return 0;
+	for (i = 0; i < xl; i++)
+		if (tolower((unsigned char)x[i]) != fp[i]) return 0;
+	return 1;
+}
+
+/* name[0..len) -> registry id and *var, or HXE_NONE with the reason in err:
+ *   family                       hx's table (variant 0)
+ *   family@producer/edition      that edition's table; the edition is a
+ *                                name, an alias or a version in its range
+ *   family@producer              the one table every edition has, else an
+ *                                error listing the editions
+ *   family@std                   hx's table of a published standard
+ *   family#<8-64 hex digits>     the table with that fingerprint prefix */
+/* hxt_edstd of the last name cv_resolve resolved to hx's own table through a
+ * producer edition (0 otherwise): what hx_convert_build must enforce that the
+ * variant, 0, cannot say.  ponytail: a file static, read straight after the
+ * call; an out-parameter if cv_resolve is ever called concurrently. */
+static int cv_res_std;
+
+static int cv_resolve(const char *name, int len, int *var, char *err, int cap)
+{
+	const char *at = memchr(name, '@', len), *hs = memchr(name, '#', len);
+	int flen = at ? (int)(at - name) : hs ? (int)(hs - name) : len;
+	int id, pg, col, e, k, v, plen, elen;
+	const char *p, *ed, *prod = NULL;
+
+	cv_fold_selfcheck();
+	*var = 0;
+	cv_res_std = 0;
+	if (err && cap) err[0] = '\0';
+	if (!name || !(id = cv_lookup_n(name, flen))) {
+		snprintf(err, cap, "unknown encoding '%.*s'", name ? len : 0, name ? name : "");
+		return HXE_NONE;
+	}
+	if (!at && !hs) return id;
+	pg = hxe_reg[id].cp ? cv_page(id) : -1;
+	col = cv_col(id, name, flen);
+	if (!at) {
+		const char *x = hs + 1;
+		int xl = len - flen - 1;
+		if (pg >= 0 && cv_fp_prefix(hxt_cp_fp[pg], x, xl)) return id;
+		for (v = 1; pg >= 0 && v <= HXT_NVAR; v++)
+			if (hxt_var[v].cp == hxe_reg[id].cp && cv_fp_prefix(hxt_var[v].fp, x, xl)) {
+				*var = v;
+				return id;
+			}
+		for (v = HXT_NVAR + 1; v <= HXT_NVAR + HXT_NPT; v++)
+			if (cv_fp_prefix(hxt_pt[v - HXT_NVAR - 1].fp, x, xl) && cv_var_of(id, v)) {
+				*var = v;
+				return id;
+			}
+		snprintf(err, cap, "'%.*s': no table of %s has the fingerprint %.*s (8 to 64 "
+		         "hex digits)", len, name, hxe_reg[id].name, xl, x);
+		return HXE_NONE;
+	}
+	p = at + 1;
+	ed = memchr(p, '/', len - flen - 1);
+	plen = ed ? (int)(ed - p) : len - flen - 1;
+	elen = ed ? (int)(name + len - ed - 1) : 0;
+	for (k = 0; cv_prod[k]; k++)
+		if (cv_name_eq(p, plen, cv_prod[k])) prod = cv_prod[k];
+	if (!prod || hs) {
+		int o = snprintf(err, cap, "'%.*s': unknown producer '%.*s'; producers:", len,
+		                 name, plen, p);
+		for (k = 0; cv_prod[k] && o < cap; k++)
+			o += snprintf(err + o, cap - o, " %s", cv_prod[k]);
+		return HXE_NONE;
+	}
+	if (strcmp(prod, "std") == 0) {
+		/* the published standard: hx's own reading of a standard's table */
+		if (ed || pg >= 0 || hxe_reg[id].kind != HXE_KIND_CHARSET ||
+		    (strlen(hxe_reg[id].name) > 4 &&
+		     strcmp(hxe_reg[id].name + strlen(hxe_reg[id].name) - 4, "_web") == 0)) {
+			snprintf(err, cap, "'%.*s': %s", len, name, ed ? "std has no editions" :
+			         pg >= 0 ? "a cpNNN page is Windows' table, not a published "
+			                   "standard's; its producer is windows" :
+			         "this is not a published standard's table");
+			return HXE_NONE;
+		}
+		return id;
+	}
+	for (e = 0; e < HXT_NED; e++)
+		if (strcmp(hxt_ed[e].prod, prod) == 0) break;
+	if (e == HXT_NED) {
+		snprintf(err, cap, "'%.*s': hx has no measured %s tables yet", len, name, prod);
+		return HXE_NONE;
+	}
+	for (e = 0; col >= 0 && e < HXT_NED; e++)
+		if (strcmp(hxt_ed[e].prod, prod) == 0 && hxt_edvar[e][col] >= 0) break;
+	if (col < 0 || e == HXT_NED) {
+		snprintf(err, cap, "'%.*s': no %s edition has a table of %.*s", len, name,
+		         prod, flen, name);
+		return HXE_NONE;
+	}
+	if (ed) {
+		if ((e = cv_edition(prod, ed + 1, elen)) < 0) {
+			int o = snprintf(err, cap, "'%.*s': %s has no edition '%.*s'; editions: ",
+			                 len, name, prod, elen, ed + 1);
+			if (o < cap) cv_list_editions(prod, -1, err, cap);
+			return HXE_NONE;
+		}
+		if ((v = hxt_edvar[e][col]) < 0) {
+			int o = snprintf(err, cap, "'%.*s': %s/%s has no %.*s; editions that have it: ",
+			                 len, name, prod, hxt_ed[e].name, flen, name);
+			if (o < cap) cv_list_editions(prod, col, err, cap);
+			return HXE_NONE;
+		}
+		*var = v;
+		if (v == 0) cv_res_std = hxt_edstd[e][col];
+		return id;
+	}
+	for (v = -1, e = 0; e < HXT_NED; e++) {
+		if (strcmp(hxt_ed[e].prod, prod) || hxt_edvar[e][col] < 0) continue;
+		if (v >= 0 && hxt_edvar[e][col] != v) {
+			int o = snprintf(err, cap, "'%.*s': the %s editions differ on %.*s; name one, "
+			                 "as %.*s@%s/<edition>: ", len, name, prod, flen, name,
+			                 flen, name, prod);
+			if (o < cap) cv_list_editions(prod, col, err, cap);
+			return HXE_NONE;
+		}
+		v = hxt_edvar[e][col];
+		cv_res_std |= hxt_edstd[e][col];
+	}
+	*var = v;
+	if (v != 0) cv_res_std = 0;
+	return id;
+}
 
 int hx_conv_lookup(const char *name)
 {
-	int i;
-	if (!name) return HXE_NONE;
-	/* GBK and Big5 have no standard of their own: they are Windows' (D6) */
-	if (strcmp(name, "gbk") == 0) return HXE_CP936;
-	if (strcmp(name, "big5") == 0) return HXE_CP950;
-	/* "ebcdic" is not a charset: ebcdic() is not CP37 (section 18.3) */
-	for (i = 1; i < HXE_COUNT; i++)
-		if (hxe_reg[i].name && strcmp(hxe_reg[i].name, name) == 0) return i;
-	return HXE_NONE;
+	int var;
+	char err[8];
+	return name ? cv_resolve(name, (int)strlen(name), &var, err, sizeof err) : HXE_NONE;
+}
+
+int hx_conv_resolve(const char *name, int *var)
+{
+	char err[8];
+	*var = 0;
+	return name ? cv_resolve(name, (int)strlen(name), var, err, sizeof err) : HXE_NONE;
+}
+
+/* The compile error for a name hx_conv_lookup() does not resolve. */
+void hx_conv_unknown(const char *name, char *buf, int cap)
+{
+	int var;
+	cv_resolve(name, (int)strlen(name), &var, buf, cap);
+}
+
+/* the spelling a program stores for (id, var): hx's name, or for a producer
+ * edition's table family#<first 16 hex digits of its fingerprint>, which
+ * outlives any renaming of editions */
+static void cv_canon_id(int id, int var, char *buf, int cap)
+{
+	if (var)
+		snprintf(buf, cap, "%s#%.16s", hxe_reg[id].name, cv_var_fp(id, var));
+	else
+		snprintf(buf, cap, "%s", hxe_reg[id].name);
+}
+
+void hx_conv_canon(const char *name, char *buf, int cap)
+{
+	int var, id = hx_conv_resolve(name, &var);
+	if (id) cv_canon_id(id, var, buf, cap);
+	else snprintf(buf, cap, "%s", name);
 }
 
 const char *hx_conv_name(int id)
@@ -4071,15 +4951,6 @@ const char *hx_conv_name(int id)
 int hx_conv_kind(int id)
 {
 	return (id > 0 && id < HXE_COUNT) ? hxe_reg[id].kind : 0;
-}
-
-/* The generated table of a cpNNN registry entry, or -1. */
-static int cv_page(int id)
-{
-	int i;
-	for (i = 0; i < HXT_NCP; i++)
-		if (hxt_cpinfo[i].cp == hxe_reg[id].cp) return i;
-	return -1;
 }
 
 /* The upper_oem table of an OEM code page, or -1. */
@@ -4125,6 +4996,7 @@ static const struct { const char *name; uint8_t group; uint16_t bits; } cv_tok[]
 	{ "nopad",  TG_PAD,   HXCV_NOPAD },
 	{ "lenient",TG_LENIENT, HXCV_LENIENT },
 	{ "glyphs", TG_GLYPH, HXCV_GLYPHS },
+	{ "ignore", TG_ILL,   HXCV_IGNORE },      /* also TG_SUR, TG_ENC, TG_UNMAP */
 	/* premaps: bits holds the HXPM_* id */
 	{ "lower",     TG_PREMAP, HXPM_LOWER },
 	{ "upper",     TG_PREMAP, HXPM_UPPER },
@@ -4152,15 +5024,19 @@ int hx_convert_build(const char *from, const char *to,
                      const char *const *tokens, int ntokens,
                      hx_inst *ip, char *err, int errcap)
 {
-	int f = hx_conv_lookup(from), t = hx_conv_lookup(to), i, k;
+	int fv, tv, f = hx_conv_resolve(from, &fv), fstd = cv_res_std,
+	    t = hx_conv_resolve(to, &tv), tstd = cv_res_std, i, k;
 	const char *seen[TG_PREMAP + 1] = { 0 };
 	uint16_t policy = 0;
 	uint8_t premap = HXPM_NONE;
 	int unmap_possible;
 
 	memset(ip, 0, sizeof *ip);
-	if (!f) { snprintf(err, errcap, "convert(): unknown encoding '%s'", from); return -1; }
-	if (!t) { snprintf(err, errcap, "convert(): unknown encoding '%s'", to); return -1; }
+	if (!f || !t) {
+		int n = snprintf(err, errcap, "convert(): ");
+		if (n >= 0 && n < errcap) hx_conv_unknown(f ? to : from, err + n, errcap - n);
+		return -1;
+	}
 	if (hxe_reg[f].kind != hxe_reg[t].kind) {
 		snprintf(err, errcap, "convert(): '%s' is a %s and '%s' a %s; nest two "
 		         "convert() calls instead of mixing them", from,
@@ -4195,8 +5071,56 @@ int hx_convert_build(const char *from, const char *to,
 			return -1;
 		}
 		g = cv_tok[k].group;
+		/* "ignore" drops what cannot be converted, in both directions, so
+		 * it is the token of every group that says what happens instead:
+		 * the source's ill-formed units (keep, null, latin1, fffd), a utf16
+		 * source's lone surrogates (q, cesu, fffd), the encode (strict,
+		 * bestfit) and the unmappable (default, fail).  A producer's
+		 * discard was not measured: an error in either direction. */
+		if (cv_tok[k].bits == HXCV_IGNORE) {
+			static const uint8_t ig[] = { TG_ILL, TG_SUR, TG_ENC, TG_UNMAP };
+			int j, dec = hx_conv_kind(f) != HXE_KIND_TRANSFER && !CV_NEVER_ILL_V(f, fv);
+			if (CV_PT(fv) || fstd) {
+				int len = CV_PT(fv) ? hxt_pt[fv - HXT_NVAR - 1].flags & 1 : !(fstd & 1);
+				snprintf(err, errcap, "convert(): '%s' is a producer's measured table, and "
+				         "what it drops was not measured (\"ignore\"); give %s", from,
+				         len ? "\"keep\", the producer's measured lenient decode"
+				             : "\"null\" (hx carries no lenient decode of it)");
+				return -1;
+			}
+			if (CV_PT(tv) || tstd) {
+				snprintf(err, errcap, "convert(): '%s' is a producer's measured table, and "
+				         "its encode-side discard (\"ignore\") was not measured", to);
+				return -1;
+			}
+			if (!dec && !CV_UNMAP_V(t, tv)) {
+				snprintf(err, errcap, "convert(): token 'ignore' does not apply to "
+				         "%s -> %s", from, to);
+				return -1;
+			}
+			for (j = 0; j < (int)sizeof ig; j++) {
+				if (ig[j] == TG_SUR && !CV_IS_U16(f)) continue;
+				if (seen[ig[j]]) {
+					snprintf(err, errcap, "convert(): '%s' and 'ignore' cannot be given "
+					         "together (both say what happens to %s)", seen[ig[j]],
+					         ig[j] == TG_ENC || ig[j] == TG_UNMAP ? "what cannot be encoded"
+					                                              : "what cannot be decoded");
+					return -1;
+				}
+				seen[ig[j]] = tok;
+			}
+			policy |= HXCV_IGNORE;
+			continue;
+		}
 		if (g == TG_ILL && strcmp(tok, "fffd") == 0 && CV_IS_U16(f))
 			g = TG_SUR;
+		if (seen[g] && strcmp(seen[g], "ignore") == 0) {
+			snprintf(err, errcap, "convert(): 'ignore' and '%s' cannot be given "
+			         "together (both say what happens to %s)", tok,
+			         g == TG_ENC || g == TG_UNMAP ? "what cannot be encoded"
+			                                      : "what cannot be decoded");
+			return -1;
+		}
 		if (seen[g]) {
 			snprintf(err, errcap, "convert(): '%s' and '%s' are both %s tokens",
 			         seen[g], tok, tg_name[g]);
@@ -4204,11 +5128,16 @@ int hx_convert_build(const char *from, const char *to,
 		}
 		seen[g] = tok;
 		switch (g) {
-		case TG_ILL:     ok = CV_RAWSRC(f) || cv_never_ill(f) ||
+		/* a producer's refusal is a null result: hx writes no substitute
+		 * the producer did not (ruling, 2026-12-13); "null" is accepted */
+		/* a producer table: "null" is its strict decode, "keep" its
+		 * measured lenient decode (below) */
+		case TG_ILL:     ok = CV_PT(fv) ? cv_tok[k].bits == HXCV_ILL_NULL || cv_tok[k].bits == HXCV_ILL_KEEP :
+		                      CV_RAWSRC_V(f, fv) || CV_NEVER_ILL_V(f, fv) ||
 		                      (hxe_reg[f].cp && (cv_tok[k].bits == HXCV_ILL_KEEP ||
 		                                         cv_tok[k].bits == HXCV_ILL_NULL)); break;
 		case TG_SUR:     ok = CV_IS_U16(f); break;
-		case TG_ENC:     ok = hxe_reg[t].cp != 0; break;
+		case TG_ENC:     ok = hxe_reg[t].cp != 0 || CV_PT(tv); break;
 		/* fail applies where the pair can meet something unmappable: a
 		 * target with unmappable code points; a kept ill-formed unit
 		 * (CV_RAWSRC) in any target but utf8, which writes it unchanged; a
@@ -4216,7 +5145,7 @@ int hx_convert_build(const char *from, const char *to,
 		 * hold one.  Elsewhere it is an error.  A pair that can meet one,
 		 * but not under the other tokens given ("null", or the default
 		 * "fffd" for the surrogate), accepts it and drops it below. */
-		case TG_UNMAP:   ok = hxe_reg[t].unmap || (CV_RAWSRC(f) && t != HXE_UTF8) ||
+		case TG_UNMAP:   ok = CV_UNMAP_V(t, tv) || (CV_RAWSRC_V(f, fv) && t != HXE_UTF8) ||
 		                      (CV_IS_U16(f) && CV_SUR_UNMAP(t)); break;
 		case TG_UC:      ok = t == HXE_HEX; break;
 		case TG_PAD:     ok = t == HXE_BASE64 || t == HXE_BASE64URL ||
@@ -4251,15 +5180,88 @@ int hx_convert_build(const char *from, const char *to,
 		         "OEM conversion; give \"bestfit\" with it");
 		return -1;
 	}
+	/* a producer edition's table does what was measured of it, and nothing
+	 * else: a token it cannot honour is an error, never a substitute (ruling
+	 * 3, 2026-12-13).  "null" is the strict decode and "keep" the lenient
+	 * one; "fail" and "strict" the strict encode and "bestfit" the best fit.
+	 * With no token the table does what the producer's default call does
+	 * (hxt_pt flags 4 and 8, gen_hx_tables.py PT_DEF_LENIENT and
+	 * PT_DEF_BESTFIT), resolved here, so the instruction says what runs. */
+	/* A producer edition whose table is hx's own (hxt_edstd) follows the
+	 * same rules, which its table cannot carry: hxt_pt flags 1 and 4 from
+	 * hxt_edstd 1 (no lenient decode measured) and 4.  The generator makes
+	 * a table hx's only where any lenient field measured is the strict one
+	 * and the table refuses no byte, so hx's own "keep" is what was
+	 * measured; and no such producer substitutes by default or has a best
+	 * fit, so its encode with no token is strict. */
+	if (CV_PT(fv) || fstd) {
+		int fl = CV_PT(fv) ? hxt_pt[fv - HXT_NVAR - 1].flags : (fstd & 4) | !(fstd & 1);
+		if (!seen[TG_ILL] && !(fl & 4))
+			policy = (uint16_t)((policy & ~HXCV_ILL_MASK) | HXCV_ILL_NULL);
+		else if ((policy & HXCV_ILL_MASK) == HXCV_ILL_KEEP && !(fl & 1)) {
+			if (seen[TG_ILL])
+				snprintf(err, errcap, "convert(): '%s' is a producer's measured table, and hx "
+				         "carries no lenient decode of it (\"keep\"); give \"null\"", from);
+			else
+				snprintf(err, errcap, "convert(): '%s' is a producer's measured table whose "
+				         "producer decodes leniently by default, and hx carries no lenient "
+				         "decode of it; give \"null\"", from);
+			return -1;
+		}
+	}
+	if (tstd && !seen[TG_ENC] && !seen[TG_UNMAP] && CV_UNMAP_V(t, tv))
+		policy |= HXCV_FAIL;
+	if (CV_PT(tv)) {
+		int fl = hxt_pt[tv - HXT_NVAR - 1].flags;
+		if (!seen[TG_ENC] && !seen[TG_UNMAP] && (fl & 8)) {
+			if (!(fl & 2)) {
+				snprintf(err, errcap, "convert(): '%s' is a producer's measured table whose "
+				         "producer substitutes by default, and hx carries no best fit of it; "
+				         "give \"strict\" or \"fail\"", to);
+				return -1;
+			}
+			policy |= HXCV_BESTFIT;
+		}
+		if ((policy & HXCV_BESTFIT) && !(fl & 2)) {
+			snprintf(err, errcap, "convert(): '%s' is a producer's measured table, and hx "
+			         "carries no best fit of it", to);
+			return -1;
+		}
+	}
+	if (tv && !CV_PT(tv) && (policy & HXCV_IGNORE) &&
+	    (hxt_cpinfo[cv_row(t, tv)].flags & HXT_F_NOSTRICT)) {
+		snprintf(err, errcap, "convert(): '%s' has no strict encode (that Windows "
+		         "rejects WC_NO_BEST_FIT_CHARS), so 'ignore' cannot tell what it would "
+		         "drop", to);
+		return -1;
+	}
+	if (tv && !CV_PT(tv) && !(policy & HXCV_BESTFIT) &&
+	    (hxt_cpinfo[cv_row(t, tv)].flags & HXT_F_NOSTRICT)) {
+		snprintf(err, errcap, "convert(): '%s' has no strict encode (that Windows "
+		         "rejects WC_NO_BEST_FIT_CHARS); give \"bestfit\"", to);
+		return -1;
+	}
+	if (fv && (policy & HXCV_GLYPHS)) {
+		snprintf(err, errcap, "convert(): token 'glyphs' does not apply to '%s': the "
+		         "glyph reading was measured on Windows 10 and 11 only; use %s",
+		         from, hxe_reg[f].name);
+		return -1;
+	}
+	if (tv && premap == HXPM_UPPER_OEM) {
+		snprintf(err, errcap, "convert(): premap 'upper_oem' does not apply to '%s': "
+		         "the upcase-to-OEM table was measured on Windows 11 only; use %s",
+		         to, hxe_reg[t].name);
+		return -1;
+	}
 	if (CV_NEVER_PADS(t)) policy |= HXCV_NOPAD;
-	if (cv_never_ill(f)) policy &= ~HXCV_ILL_MASK;   /* nothing for them to do */
+	if (CV_NEVER_ILL_V(f, fv)) policy &= ~HXCV_ILL_MASK;   /* nothing for them to do */
 	/* A code point is unmappable only in latin1, koi8 and cpNNN, an ill-formed
 	 * byte kept under "keep" only outside UTF-8, and a lone surrogate kept
 	 * under "cesu" only in UTF-7.  Where none can occur "fail" changes
 	 * nothing, so it is dropped: then convert(x, "utf8", "utf16le", "null",
 	 * "fail") is utf16le(x). */
-	unmap_possible = hxe_reg[t].unmap ||
-	    (CV_RAWSRC(f) && (policy & HXCV_ILL_MASK) == HXCV_ILL_KEEP && t != HXE_UTF8) ||
+	unmap_possible = CV_UNMAP_V(t, tv) ||
+	    (CV_RAWSRC_V(f, fv) && (policy & HXCV_ILL_MASK) == HXCV_ILL_KEEP && t != HXE_UTF8) ||
 	    (CV_IS_U16(f) && (policy & HXCV_SUR_MASK) == HXCV_SUR_CESU && CV_SUR_UNMAP(t));
 	if (!unmap_possible) policy &= ~HXCV_FAIL;
 	ip->op = OP_CONVERT;
@@ -4267,6 +5269,8 @@ int hx_convert_build(const char *from, const char *to,
 	ip->u.conv.to = (uint8_t)t;
 	ip->u.conv.premap = premap;
 	ip->u.conv.policy = policy;
+	ip->u.conv.fvar = (uint16_t)fv;
+	ip->u.conv.tvar = (uint16_t)tv;
 	return 0;
 }
 
@@ -4381,7 +5385,8 @@ const char *hx_convert_legacy_name(const hx_inst *ip)
 	int i;
 	if (ip->op != OP_CONVERT) return NULL;
 	for (i = 0; cv_alias[i].name; i++)
-		if (cv_alias[i].legacy && cv_alias[i].from == ip->u.conv.from &&
+		if (cv_alias[i].legacy && !ip->u.conv.fvar && !ip->u.conv.tvar &&
+		    cv_alias[i].from == ip->u.conv.from &&
 		    cv_alias[i].to == ip->u.conv.to &&
 		    cv_alias[i].policy == ip->u.conv.policy &&
 		    cv_alias[i].premap == ip->u.conv.premap)
@@ -4409,15 +5414,15 @@ const char *hx_convert_legacy_name(const hx_inst *ip)
  * An encode followed by a decode (utf8 -> cpNNN -> utf8) never qualifies. */
 static int cv_canon(hx_inst *ip)
 {
-	int f = ip->u.conv.from, t = ip->u.conv.to;
+	int f = ip->u.conv.from, t = ip->u.conv.to, fv = ip->u.conv.fvar, tv = ip->u.conv.tvar;
 	uint16_t *p = &ip->u.conv.policy;
 	if (CV_NEVER_PADS(t)) *p |= HXCV_NOPAD;
 	if (t != HXE_BASE64 && t != HXE_BASE64URL && t != HXE_BASE32 && !CV_NEVER_PADS(t))
 		*p &= ~HXCV_NOPAD;
 	if (t != HXE_HEX) *p &= ~HXCV_UC;
-	if (cv_never_ill(f)) *p &= ~HXCV_ILL_MASK;
-	if (!(hxe_reg[t].unmap ||
-	      (CV_RAWSRC(f) && (*p & HXCV_ILL_MASK) == HXCV_ILL_KEEP && t != HXE_UTF8) ||
+	if (CV_NEVER_ILL_V(f, fv)) *p &= ~HXCV_ILL_MASK;
+	if (!(CV_UNMAP_V(t, tv) ||
+	      (CV_RAWSRC_V(f, fv) && (*p & HXCV_ILL_MASK) == HXCV_ILL_KEEP && t != HXE_UTF8) ||
 	      (CV_IS_U16(f) && (*p & HXCV_SUR_MASK) == HXCV_SUR_CESU && CV_SUR_UNMAP(t))))
 		*p &= ~HXCV_FAIL;
 	return 1;
@@ -4445,12 +5450,16 @@ static int cv_fuse2(const hx_inst *a, const hx_inst *b, hx_inst *o)
 	}
 	if (pa && pb) return 0;
 	if (bf != at || !(at == HXE_UTF8 || CV_IS_U16(at))) return 0;
-	if (CV_RAWSRC(af) && (qa & HXCV_ILL_MASK) == HXCV_ILL_KEEP) return 0;
+	if (CV_RAWSRC_V(af, a->u.conv.fvar) && (qa & HXCV_ILL_MASK) == HXCV_ILL_KEEP) return 0;
 	if (CV_IS_U16(af) && (qa & HXCV_SUR_MASK) == HXCV_SUR_CESU) return 0;
 	if ((qa & HXCV_FAIL) || (qb & HXCV_SUR_MASK)) return 0;
+	if ((qa | qb) & HXCV_IGNORE) return 0;
 	cv_set(o, af, bt, (qa & (HXCV_ILL_MASK | HXCV_SUR_MASK | HXCV_GLYPHS)) |
 	       (qb & (HXCV_BESTFIT | HXCV_FAIL)),
 	       pa ? pa : pb);
+	/* the middle is utf8 or utf16, which have no editions */
+	o->u.conv.fvar = a->u.conv.fvar;
+	o->u.conv.tvar = b->u.conv.tvar;
 	return cv_canon(o);
 }
 
@@ -4499,13 +5508,55 @@ void hx_convert_describe(const hx_inst *ip, char *buf, int cap)
 	if (p & HXCV_NOPAD)   tok[n++] = "nopad";
 	if (p & HXCV_LENIENT) tok[n++] = "lenient";
 	if (p & HXCV_GLYPHS)  tok[n++] = "glyphs";
-	o = snprintf(buf, cap, "%s->%s [", hx_conv_name(ip->u.conv.from),
-	             hx_conv_name(ip->u.conv.to));
+	if (p & HXCV_IGNORE)  tok[n++] = "ignore";
+	{
+		char a[48], b[48];
+		cv_canon_id(ip->u.conv.from, ip->u.conv.fvar, a, sizeof a);
+		cv_canon_id(ip->u.conv.to, ip->u.conv.tvar, b, sizeof b);
+		o = snprintf(buf, cap, "%s->%s [", a, b);
+	}
 	for (i = 0; i < n && o < cap; i++)
 		o += snprintf(buf + o, cap - o, "%s%s", i ? "," : "", tok[i]);
 	if (o < cap)
 		snprintf(buf + o, cap - o, "] premap=%s",
 		         pm < sizeof pm_name / sizeof pm_name[0] ? pm_name[pm] : "?");
+}
+
+/* family@producer/e1|e2: the editions that have table var of id, or the
+ * bare name when none has */
+static int cv_qname(int id, int var, char *buf, int cap)
+{
+	int e, c, o = 0;
+	const char *prod = NULL, *fam = NULL;
+	/* hx's own table of a family that is not a cpNNN page is named plainly */
+	for (c = 0; (var || hxe_reg[id].cp) && c < HXT_NFAM; c++) {
+		if (cv_col_id(c) != id) continue;
+		for (e = 0; e < HXT_NED && o < cap; e++) {
+			if (hxt_edvar[e][c] != var) continue;
+			if (prod && fam == hxt_fam[c] && strcmp(prod, hxt_ed[e].prod) == 0)
+				o += snprintf(buf + o, cap - o, "|%s", hxt_ed[e].name);
+			else
+				o += snprintf(buf + o, cap - o, "%s%s@%s/%s", prod ? " = " : "",
+				              c < HXT_NCP ? hxe_reg[id].name : hxt_fam[c],
+				              hxt_ed[e].prod, hxt_ed[e].name);
+			prod = hxt_ed[e].prod;
+			fam = hxt_fam[c];
+		}
+	}
+	if (!prod) snprintf(buf, cap, "%s", hxe_reg[id].name);
+	return prod != NULL;
+}
+
+int hx_convert_qualified(const hx_inst *ip, char *buf, int cap)
+{
+	int o, any;
+	if (ip->op != OP_CONVERT) return 0;
+	any = cv_qname(ip->u.conv.from, ip->u.conv.fvar, buf, cap);
+	o = (int)strlen(buf);
+	if (o < cap) o += snprintf(buf + o, cap - o, " -> ");
+	if (o < cap) any |= cv_qname(ip->u.conv.to, ip->u.conv.tvar, buf + o, cap - o);
+	if (!any) buf[0] = '\0';
+	return any;
 }
 
 /* ---- the engine ---- */
@@ -4599,6 +5650,7 @@ static int cv_mb_err(uint16_t policy, const unsigned char *in, int i, int k,
                      uint32_t *cp, int n)
 {
 	int j;
+	if (policy & HXCV_IGNORE) return n;     /* dropped */
 	switch (policy & HXCV_ILL_MASK) {
 	case HXCV_ILL_NULL:   return -1;
 	case HXCV_ILL_FFFD:   cp[n++] = 0xfffd; return n;
@@ -4619,7 +5671,7 @@ static int cv_mb_put(uint32_t v, uint32_t *cp, int n)
 
 static int cv_mb_dec(int m, uint16_t policy, const unsigned char *in, int len, uint32_t *cp)
 {
-	int i = 0, n = 0, gb = CV_MB_GB(m), p3 = hxt_mb_p3[m], k;
+	int i = 0, n = 0, gb = CV_MB_GB(m), p3 = hxt_mb_p3[m], p4 = hxt_mb_p4[m], k;
 	uint32_t v;
 	/* a plain block, not do { } while (0): its continue is the loop's */
 #define MBERR(nb) { k = (nb); if ((n = cv_mb_err(policy, in, i, k, cp, n)) < 0) return -1; \
@@ -4641,6 +5693,25 @@ static int cv_mb_dec(int m, uint16_t policy, const unsigned char *in, int len, u
 			if (i + 2 >= len || (i + 3 >= len && in[i + 2] >= 0x81 && in[i + 2] <= 0xfe))
 				MBERR(len - i);
 			MBERR(1);
+		}
+		if (p4 && b == (unsigned)p4) {
+			/* 0x8E, a plane, a lead and a trail (EUC-TW); the planes and
+			 * leads are structural, so an error takes the bytes of the
+			 * code it began, as a lead's does */
+			int pl = i + 1 < len ? hxt_mb_plane[m][in[i + 1]] : -1;
+			if (pl >= 0) {
+				row = i + 2 < len ? hxt_mb_lead4[pl][in[i + 2]] : -1;
+				if (row >= 0) {
+					if (i + 3 < len && (v = hxt_mb_rows[row][in[i + 3]]) != HXT_MB_NONE) {
+						n = cv_mb_put(v, cp, n);
+						i += 4;
+						continue;
+					}
+					MBERR(i + 3 < len && in[i + 3] >= 0x80 ? 4 : 3);
+				}
+				MBERR(i + 2 < len && in[i + 2] >= 0x80 ? 3 : 2);
+			}
+			MBERR(i + 1 < len && in[i + 1] >= 0x80 ? 2 : 1);
 		}
 		if (p3 && b == (unsigned)p3) {
 			row = i + 1 < len ? hxt_mb_lead3[m][in[i + 1]] : -1;
@@ -4669,6 +5740,29 @@ static int cv_mb_dec(int m, uint16_t policy, const unsigned char *in, int len, u
 	return n;
 }
 
+/* The bytes of the code that stands for the two code points c1 c2 in
+ * multi-byte table m (JIS X 0213's kana and IPA letters with a combining
+ * mark), or 0 when there is none. */
+static int cv_mb_penc(int m, uint32_t c1, uint32_t c2, unsigned char *b)
+{
+	int lo = (int)hxt_mb_pstart[m], hi = (int)hxt_mb_pstart[m + 1] - 1, k;
+	while (lo <= hi) {
+		int mid = (lo + hi) / 2;
+		if (hxt_mb_penc[mid].c1 == c1 && hxt_mb_penc[mid].c2 == c2) {
+			for (k = 0; k < hxt_mb_penc[mid].n; k++)
+				b[k] = (unsigned char)(hxt_mb_penc[mid].code >> (8 * (hxt_mb_penc[mid].n - 1 - k)));
+			return hxt_mb_penc[mid].n;
+		}
+		if (hxt_mb_penc[mid].c1 < c1 || (hxt_mb_penc[mid].c1 == c1 && hxt_mb_penc[mid].c2 < c2))
+			lo = mid + 1;
+		else
+			hi = mid - 1;
+	}
+	return 0;
+}
+
+static int cv_has_pairs(int t, int tv);
+
 /* The bytes of one code point in multi-byte table m, or 0 when it has none. */
 static int cv_mb_enc1(int m, uint32_t c, unsigned char *b)
 {
@@ -4694,6 +5788,242 @@ static int cv_mb_enc1(int m, uint32_t c, unsigned char *b)
 		return 4;
 	}
 	return 0;
+}
+
+/* ---- producer tables: hxt_pt[], gen_hx_tables.py emit_pt ----
+ * A producer edition's measured tables: its strict decode and encode, and,
+ * where measured, its lenient decode and best fit.  Decoding is the strict
+ * decode, read as cv_mb_dec reads a standard table (a GB 18030 four-byte
+ * code, then the 0x8F prefix, then a lead byte, then a single byte); an
+ * input it refuses gives a null result under "null", and the producer's own
+ * substitutes under "keep" (cv_pt_dec).  Encoding: a character the producer
+ * refuses, or writes only as its own default character, is unmappable, and
+ * is written as that default character, or null under "fail"; where the
+ * producer has no default character it refuses, and the result is null.
+ * "bestfit" encodes with the best-fit field the same way.  hx never writes
+ * a substitute the producer did not (ruling, 2026-12-13). */
+static int cv_pt_put(uint32_t v, uint32_t *cp, int n)
+{
+	int k;
+	if (v == HXT_PT_EMPTY) return n;
+	if (!(v & 0x80000000u)) { cp[n++] = v; return n; }
+	for (k = 0; k < (int)(v & 15); k++) cp[n++] = hxt_pt_cpool[((v & 0x7fffffffu) >> 4) + k];
+	return n;
+}
+
+static uint32_t cv_pt_gb4(int t, uint32_t p)
+{
+	int lo = (int)hxt_pt[t].x4s, hi = (int)hxt_pt[t].x4e - 1;
+	int64_t c;
+	while (lo <= hi) {
+		int m = (lo + hi) / 2;
+		if (p < hxt_pt_x4[m].lo) hi = m - 1;
+		else if (p > hxt_pt_x4[m].hi) lo = m + 1;
+		else return hxt_pt_x4[m].v + (hxt_pt_x4[m].step ? p - hxt_pt_x4[m].lo : 0);
+	}
+	/* gb 3: FreeBSD's Citrus GBK2K (CP936, GBK, CP949) reads every
+	 * (81-FE)(30-39)(81-FE)(30-39) as one character and writes '?' for it
+	 * (gen_hx_tables.py pt_build gives the source lines) */
+	if (hxt_pt[t].gb == 3) return 0x3F;
+	if (p >= 189000 && !(hxt_pt[t].gbsupp & 1)) return HXT_PT_NONE;	/* 1: they decode */
+	c = cv_gb4_cp(p, hxt_pt[t].gb == 2);
+	return c < 0 ? HXT_PT_NONE : (uint32_t)c;
+}
+
+/* The strict code of table t at in[i]: the bytes it takes, its value at *v,
+ * and *end set where the input ends inside a code the table writes nothing
+ * for (eoi); 0 where the strict decode refuses (gen_hx_tables.py pt_step). */
+static int cv_pt_step(int t, const unsigned char *in, int len, int i, uint32_t *v, int *end)
+{
+	unsigned b = in[i], p3 = hxt_pt[t].p3;
+	int row, pl;
+	*end = 0;
+	if (hxt_pt[t].gb && b >= 0x81 && b <= 0xfe && i + 1 < len &&
+	    in[i + 1] >= 0x30 && in[i + 1] <= 0x39) {
+		/* ends inside a four-byte code (one a first byte 81-84 or 90-E3
+		 * begins): nothing; after any other first byte, refused */
+		if (hxt_pt[t].eoi && i + 3 >= len && (hxt_pt[t].eoi == 2 || b <= 0x84 || (b >= 0x90 && b <= 0xe3))) {
+			*v = HXT_PT_EMPTY; *end = 1; return len - i;
+		}
+		if (i + 3 < len && in[i + 2] >= 0x81 && in[i + 2] <= 0xfe &&
+		    in[i + 3] >= 0x30 && in[i + 3] <= 0x39 &&
+		    (*v = cv_pt_gb4(t, (((b - 0x81) * 10 + in[i + 1] - 0x30) * 126 + in[i + 2] - 0x81) * 10 +
+		                       in[i + 3] - 0x30)) != HXT_PT_NONE)
+			return 4;
+		return 0;
+	}
+	if (hxt_pt[t].p4 && b == hxt_pt[t].p4 && i + 1 < len &&
+	    (pl = hxt_pt_lv[hxt_pt[t].lead4][in[i + 1]]) >= 0) {
+		/* a four-byte code: prefix, plane, lead, trail (EUC-TW) */
+		if (hxt_pt[t].eoi && i + 3 >= len) { *v = HXT_PT_EMPTY; *end = 1; return len - i; }
+		row = i + 2 < len ? hxt_pt_lv[pl][in[i + 2]] : -1;
+		if (row >= 0 && i + 3 < len && (*v = hxt_pt_rows[row][in[i + 3]]) != HXT_PT_NONE) return 4;
+		return 0;
+	}
+	if (p3 && b == p3) {
+		/* the prefix's two-byte codes (PHP's EUC-JP: 8F and a control
+		 * byte), for a second byte that begins no three-byte code */
+		int r2 = hxt_pt_lv[hxt_pt[t].lead][b];
+		if (r2 >= 0 && i + 1 < len && hxt_pt_lv[hxt_pt[t].lead3][in[i + 1]] < 0 &&
+		    (*v = hxt_pt_rows[r2][in[i + 1]]) != HXT_PT_NONE && *v != HXT_PT_EMPTY)
+			return 2;
+		if (hxt_pt[t].eoi && i + 2 >= len) { *v = HXT_PT_EMPTY; *end = 1; return len - i; }
+		row = i + 1 < len ? hxt_pt_lv[hxt_pt[t].lead3][in[i + 1]] : -1;
+		if (row >= 0 && i + 2 < len && (*v = hxt_pt_rows[row][in[i + 2]]) != HXT_PT_NONE) return 3;
+		return 0;
+	}
+	if ((row = hxt_pt_lv[hxt_pt[t].lead][b]) >= 0) {
+		if (hxt_pt[t].eoi && i + 1 >= len) { *v = HXT_PT_EMPTY; *end = 1; return len - i; }
+		if (i + 1 < len && (*v = hxt_pt_rows[row][in[i + 1]]) != HXT_PT_NONE) return 2;
+		return 0;
+	}
+	return (*v = hxt_pt_rows[hxt_pt[t].d1][b]) != HXT_PT_NONE ? 1 : 0;
+}
+
+/* Decode under the strict table, or, under "keep" where the lenient decode
+ * is carried (flags 1), the producer's lenient decode (gen_hx_tables.py
+ * PtLen): a code the strict table accepts writes the lenient value where
+ * that differs (d1, a pair row, v3, v4); where it refuses, the decode stops
+ * (flags 16) or writes the first substitute that applies -- r4 over a GB
+ * 18030 four-byte shape, r3 over 8F A1-FE A1-FE, the pair's row, the byte's
+ * own d1 -- and goes on after the bytes the rule takes.  A refusal with no
+ * lenient decode, or a null substitute, is a null result. */
+static int cv_pt_dec(int var, uint16_t policy, const unsigned char *in, int len, uint32_t *cp)
+{
+	int t = var - HXT_NVAR - 1, i = 0, n = 0, k, end, row;
+	int len_on = (policy & HXCV_ILL_MASK) == HXCV_ILL_KEEP && (hxt_pt[t].flags & 1);
+	uint32_t v, w;
+	while (i < len) {
+		unsigned b = in[i];
+		row = len_on && i + 1 < len ? hxt_pt_lv[hxt_pt[t].llead][b] : -1;
+		if ((k = cv_pt_step(t, in, len, i, &v, &end)) > 0) {
+			if (len_on) {
+				if (k == 1) v = hxt_pt_rows[hxt_pt[t].ld1][b];
+				else if (k == 2 && row >= 0 && (w = hxt_pt_rows[row][in[i + 1]]) != HXT_PT_ONE) v = w;
+				else if (k == 3 && !end && hxt_pt[t].v3 != HXT_PT_ONE) v = hxt_pt[t].v3;
+				else if (k == 4 && !end && hxt_pt[t].v4 != HXT_PT_ONE) v = hxt_pt[t].v4;
+				if (v == HXT_PT_NONE) return -1;
+			}
+		} else if (!len_on) {
+			return -1;	/* refused: null, never a substitute */
+		} else if (hxt_pt[t].flags & 16) {
+			break;
+		} else if (hxt_pt[t].r4k && i + 3 < len && b >= 0x81 && b <= 0xfe && in[i + 1] >= 0x30 &&
+		           in[i + 1] <= 0x39 && in[i + 2] >= 0x81 && in[i + 2] <= 0xfe && in[i + 3] >= 0x30 &&
+		           in[i + 3] <= 0x39) {
+			v = hxt_pt[t].r4; k = hxt_pt[t].r4k;
+		} else if (hxt_pt[t].r3k && i + 2 < len && b == 0x8f && in[i + 1] >= 0xa1 && in[i + 1] <= 0xfe &&
+		           in[i + 2] >= 0xa1 && in[i + 2] <= 0xfe) {
+			v = hxt_pt[t].r3; k = hxt_pt[t].r3k;
+		} else if (row >= 0 && (w = hxt_pt_rows[row][in[i + 1]]) != HXT_PT_ONE) {
+			v = w; k = 2;
+		} else {
+			v = hxt_pt_rows[hxt_pt[t].ld1][b]; k = 1;
+		}
+		if (v == HXT_PT_NONE) return -1;
+		n = cv_pt_put(v, cp, n);
+		i += k;
+	}
+	return n;
+}
+
+/* The bytes of c in producer table t, at *px (b, or the table's pool): their
+ * count, 0 for a character written as nothing; -1 unmappable, -2 refused. */
+/* the entry of encode exceptions [lo, hi] holding c, or -1 */
+static int cv_pt_xfind(int lo, int hi, uint32_t c)
+{
+	while (lo <= hi) {
+		int m = (lo + hi) / 2;
+		if (c < hxt_pt_x[m].lo) hi = m - 1;
+		else if (c > hxt_pt_x[m].hi) lo = m + 1;
+		else return m;
+	}
+	return -1;
+}
+
+static int cv_pt_enc1(int t, int bf, uint32_t c, unsigned char *b, const unsigned char **px)
+{
+	int lo = (int)(bf ? hxt_pt[t].bxs : hxt_pt[t].xs), hi = (int)(bf ? hxt_pt[t].bxe : hxt_pt[t].xe) - 1, m;
+	*px = b;
+	if (c & CV_RAWBYTE) return -1;
+	if (c < 0x10000) {
+		int k = hxt_pt_eidx[bf ? hxt_pt[t].beidx : hxt_pt[t].eidx][c >> 8];
+		if (hxt_pt_ebit[k][(c & 255) >> 3] & (1 << (c & 7))) {
+			uint16_t w = hxt_pt_eblk[k][c & 255];
+			if (w < 0x100) { b[0] = (unsigned char)w; return 1; }
+			b[0] = (unsigned char)(w >> 8);
+			b[1] = (unsigned char)w;
+			return 2;
+		}
+	}
+	m = cv_pt_xfind(lo, hi, c);
+	if (m < 0)	/* the base list, where the table has one */
+		m = cv_pt_xfind((int)(bf ? hxt_pt[t].bxbs : hxt_pt[t].xbs), (int)(bf ? hxt_pt[t].bxbe : hxt_pt[t].xbe) - 1, c);
+	if (m >= 0 && hxt_pt_x[m].kind == 3) {	/* a step run */
+		uint32_t v = hxt_pt_x[m].off + (c - hxt_pt_x[m].lo);
+		int k;
+		for (k = hxt_pt_x[m].n - 1; k >= 0; k--, v >>= 8) b[k] = (unsigned char)v;
+		return hxt_pt_x[m].n;
+	} else if (m >= 0 && hxt_pt_x[m].kind != 4) {	/* 4: no exception */
+		if (hxt_pt_x[m].kind) return -(int)hxt_pt_x[m].kind;
+		*px = hxt_pt_bpool + hxt_pt_x[m].off;
+		return hxt_pt_x[m].n;
+	}
+	if ((hxt_pt[t].gb == 1 || hxt_pt[t].gb == 2) && (c < 0x10000 || (hxt_pt[t].gbsupp & 2))) {	/* 2: written */
+		int64_t p = cv_gb4_ptr(c, hxt_pt[t].gb == 2);
+		if (p < 0) return -1;
+		b[3] = (unsigned char)(0x30 + p % 10); p /= 10;
+		b[2] = (unsigned char)(0x81 + p % 126); p /= 126;
+		b[1] = (unsigned char)(0x30 + p % 10); p /= 10;
+		b[0] = (unsigned char)(0x81 + p);
+		return 4;
+	}
+	return -1;
+}
+
+/* Encode under the strict field, or under the best fit (bf: "bestfit", or
+ * no token where the producer's default call substitutes; checked at
+ * compile time against flags 2). */
+static void cv_pt_enc(int var, int fail, int bf, const uint32_t *cp, int n, hx_val *out, hx_arena *arena)
+{
+	int t = var - HXT_NVAR - 1, i, o = 0, k;
+	unsigned dn = bf ? hxt_pt[t].bdn : hxt_pt[t].dn;
+	unsigned char *b = (unsigned char *)hx_arena_alloc(arena, (size_t)HXT_PT_MAXOUT * n + 1);
+	int ps = (int)(bf ? hxt_pt[t].bps : hxt_pt[t].ps), pe = (int)(bf ? hxt_pt[t].bpe : hxt_pt[t].pe);
+	for (i = 0; i < n; i++) {
+		const unsigned char *px;
+		if (i + 1 < n && ps < pe) {
+			/* two code points the producer writes otherwise than each alone
+			 * (gen_hx_tables.py pt_pairs), longest match first */
+			int lo = ps, hi = pe - 1;
+			while (lo <= hi) {
+				int m = (lo + hi) / 2;
+				if (hxt_pt_pair[m].c1 == cp[i] && hxt_pt_pair[m].c2 == cp[i + 1]) {
+					if (hxt_pt_pair[m].kind) { arena->pt_null = 1; cv_null(out, arena); return; }
+					memcpy(b + o, hxt_pt_bpool + hxt_pt_pair[m].off, hxt_pt_pair[m].n);
+					o += hxt_pt_pair[m].n;
+					break;
+				}
+				if (hxt_pt_pair[m].c1 < cp[i] || (hxt_pt_pair[m].c1 == cp[i] && hxt_pt_pair[m].c2 < cp[i + 1]))
+					lo = m + 1;
+				else
+					hi = m - 1;
+			}
+			if (lo <= hi) { i++; continue; }
+		}
+		k = cv_pt_enc1(t, bf, cp[i], b + o, &px);
+		if (k == -1 && !fail) {
+			/* only a substitute the producer itself writes; a producer
+			 * that refuses gives a null result (ruling, 2026-12-13) */
+			if (dn != 255) { px = hxt_pt_bpool + (bf ? hxt_pt[t].bdoff : hxt_pt[t].doff); k = (int)dn; }
+		}
+		if (k < 0) { arena->pt_null = 1; cv_null(out, arena); return; }
+		if (px != b + o) memcpy(b + o, px, k);
+		o += k;
+	}
+	b[o] = '\0';
+	out->data = (char *)b;
+	out->len = o;
 }
 
 /* ISO-2022-JP.  web: the Encoding Standard decoder, state for state (the
@@ -4767,7 +6097,7 @@ static int cv_iso2022jp_dec(int web, uint16_t policy, const unsigned char *in, i
 		}
 	}
 end:
-	if (!web && st != ASC) {           /* RFC 1468: the text ends in ASCII */
+	if (!web && st != ASC && !(policy & HXCV_IGNORE)) {   /* RFC 1468: the text ends in ASCII */
 		if ((policy & HXCV_ILL_MASK) == HXCV_ILL_NULL) return -1;
 		if ((policy & HXCV_ILL_MASK) == HXCV_ILL_FFFD) cp[n++] = 0xfffd;
 	}
@@ -4891,10 +6221,11 @@ static int cv_utf7_dec(uint16_t policy, const unsigned char *in, int len, uint32
 
 /* Decode a charset into code points.  Returns the count, or -1 for a null
  * result.  cp has room for CV_MAXSEQ * len + 1 entries. */
-static int cv_decode(int f, uint16_t policy, const unsigned char *in, int len,
+static int cv_decode(int f, int var, uint16_t policy, const unsigned char *in, int len,
                      uint32_t *cp)
 {
 	int i, n = 0;
+	if (CV_PT(var)) return cv_pt_dec(var, policy, in, len, cp);
 	switch (f) {
 	case HXE_UTF8:
 		if ((policy & HXCV_ILL_MASK) == HXCV_ILL_NULL) {
@@ -4905,6 +6236,7 @@ static int cv_decode(int f, uint16_t policy, const unsigned char *in, int len,
 			uint32_t one;
 			int sl = cv_utf8_at(in, i, len, &one);
 			if (sl) { cp[n++] = one; i += sl; continue; }
+			if (policy & HXCV_IGNORE) { i++; continue; }
 			switch (policy & HXCV_ILL_MASK) {
 			case HXCV_ILL_LATIN1: cp[n++] = in[i]; break;
 			case HXCV_ILL_FFFD:   cp[n++] = 0xfffd; break;
@@ -4951,10 +6283,10 @@ static int cv_decode(int f, uint16_t policy, const unsigned char *in, int len,
 					continue;
 				}
 			}
-			cp[n++] = bad;
+			if (!(policy & HXCV_IGNORE)) cp[n++] = bad;
 		}
 #undef U16AT
-		if (len & 1) cp[n++] = sur == HXCV_SUR_Q ? 0x3f : 0xfffd;
+		if ((len & 1) && !(policy & HXCV_IGNORE)) cp[n++] = sur == HXCV_SUR_Q ? 0x3f : 0xfffd;
 		return n;
 	}
 	case HXE_KOI8R:
@@ -4969,6 +6301,7 @@ static int cv_decode(int f, uint16_t policy, const unsigned char *in, int len,
 		 * Unicode default character on its own.  Under "null", Windows'
 		 * strict decode: any byte or pair it rejects is a null result. */
 		int pg, gl, strict = (policy & HXCV_ILL_MASK) == HXCV_ILL_NULL;
+		int ign = (policy & HXCV_IGNORE) != 0;   /* drop what strict refuses */
 		if (hxe_reg[f].sb) {
 			/* a standard single-byte table: an undefined byte is ill-formed,
 			 * under the same tokens as UTF-8 */
@@ -4980,6 +6313,7 @@ static int cv_decode(int f, uint16_t policy, const unsigned char *in, int len,
 					for (k = 0; k < (int)(e & 7); k++) cp[n++] = hxt_sb_pool[(e >> 3) + k];
 					continue;
 				}
+				if (policy & HXCV_IGNORE) continue;
 				switch (policy & HXCV_ILL_MASK) {
 				case HXCV_ILL_NULL:   return -1;
 				case HXCV_ILL_LATIN1: cp[n++] = in[i]; break;
@@ -4992,27 +6326,33 @@ static int cv_decode(int f, uint16_t policy, const unsigned char *in, int len,
 		if (f == HXE_ISO2022JP || f == HXE_ISO2022JP_WEB)
 			return cv_iso2022jp_dec(f == HXE_ISO2022JP_WEB, policy, in, len, cp);
 		if (hxe_reg[f].mb)
-			return cv_mb_dec(f - HXE_MB_FIRST, policy, in, len, cp);
-		pg = cv_page(f);
+			return cv_mb_dec(HXE_MBIX(f), policy, in, len, cp);
+		pg = cv_row(f, var);
 		if (pg < 0) return -1;   /* not reachable: hx_convert_build refuses it */
 		gl = (policy & HXCV_GLYPHS) ? cv_gly(hxe_reg[f].cp) : -1;
 		for (i = 0; i < len; i++) {
 			int row = hxt_lead[pg][in[i]];
 			if (row < 0) {
-				if (strict && !(hxt_dec1_sbit[pg][in[i] >> 3] & (1 << (in[i] & 7))))
+				if ((strict || ign) && !(hxt_dec1_sbit[pg][in[i] >> 3] & (1 << (in[i] & 7)))) {
+					if (ign) continue;
 					return -1;
+				}
 				cp[n++] = gl >= 0 && (in[i] < 0x20 || in[i] == 0x7f)
 				        ? hxt_gly[gl][in[i] == 0x7f ? 32 : in[i]] : hxt_dec1[pg][in[i]];
 				continue;
 			}
 			if (i + 1 < len && in[i + 1] != 0) {
-				if (strict && !(hxt_dec2_sbit[row][in[i + 1] >> 3] & (1 << (in[i + 1] & 7))))
+				if ((strict || ign) && !(hxt_dec2_sbit[row][in[i + 1] >> 3] & (1 << (in[i + 1] & 7)))) {
+					if (ign) { i++; continue; }   /* the pair, one unit */
 					return -1;
+				}
 				cp[n++] = hxt_dec2[row][in[i + 1]];
 				i++;
 			} else {
 				if (strict) return -1;
-				cp[n++] = hxt_cpinfo[pg].udef;
+				if (!ign) cp[n++] = hxt_cpinfo[pg].udef;
+				/* XP: a lead byte and the NUL after it are one U+0000 */
+				if ((hxt_cpinfo[pg].flags & HXT_F_NULPAIR) && i + 1 < len) i++;
 			}
 		}
 		return n;
@@ -5413,13 +6753,14 @@ static int cv_iso2022jp_enc(int web, int fail, const uint32_t *cp, int n,
 	return 0;
 }
 
-static void cv_encode(int t, uint16_t policy, int premap, const uint32_t *cp, int n,
+static void cv_encode(int t, int var, uint16_t policy, int premap, const uint32_t *cp, int n,
                       hx_val *out, hx_arena *arena)
 {
 	int i, o = 0;
 	unsigned char *b;
 	int fail = (policy & HXCV_FAIL) != 0;
 	int cesu = (policy & HXCV_SUR_MASK) == HXCV_SUR_CESU;
+	if (CV_PT(var)) { cv_pt_enc(var, fail, (policy & HXCV_BESTFIT) != 0, cp, n, out, arena); return; }
 	switch (t) {
 	case HXE_UTF8:
 		b = (unsigned char *)hx_arena_alloc(arena, 4 * n + 1);
@@ -5587,16 +6928,18 @@ static void cv_encode(int t, uint16_t policy, int premap, const uint32_t *cp, in
 			return;
 		}
 		if (hxe_reg[t].mb) {
-			int m = t - HXE_MB_FIRST, k;
+			int m = HXE_MBIX(t), k;
 			b = (unsigned char *)hx_arena_alloc(arena, 4 * n + 1);
 			for (i = 0; i < n; i++) {
+				/* two code points one code stands for, longest match first */
+				if (i + 1 < n && (k = cv_mb_penc(m, cp[i], cp[i + 1], b + o)) > 0) { o += k; i++; continue; }
 				if ((k = cv_mb_enc1(m, cp[i], b + o)) > 0) { o += k; continue; }
 				if (fail) { cv_null(out, arena); return; }
 				b[o++] = '?';
 			}
 			break;
 		}
-		pg = cv_page(t);
+		pg = cv_row(t, var);
 		int oem = premap == HXPM_UPPER_OEM ? cv_oem(hxt_cpinfo[pg].cp) : -1;
 		b = (unsigned char *)hx_arena_alloc(arena, 4 * n + 1);
 		for (i = 0; i < n; i++) {
@@ -5744,14 +7087,46 @@ void hx_convert_run(const hx_inst *ip, const hx_val *in, hx_val *out,
 		return;
 	}
 	{
-		uint32_t *cp = (uint32_t *)hx_arena_alloc(arena, ((hxe_reg[f].sb ? CV_MAXSEQ : 1) * len + 1) *
+		uint32_t *cp = (uint32_t *)hx_arena_alloc(arena, ((CV_PT(ip->u.conv.fvar) ? HXT_PT_MAXSEQ :
+		                                             hxe_reg[f].sb ? CV_MAXSEQ : 1) * len + 1) *
 		                                            sizeof(uint32_t));
-		int n = cv_decode(f, policy, src, len, cp);
-		if (n < 0) { cv_null(out, arena); return; }
+		int n = cv_decode(f, ip->u.conv.fvar, policy, src, len, cp);
+		if (n < 0) { arena->pt_null |= CV_PT(ip->u.conv.fvar); cv_null(out, arena); return; }
 		if (pm >= HXPM_LOWER_FULL) n = cv_premap_var(pm, &cp, n, arena);
 		else if (pm && pm != HXPM_UPPER_OEM) cv_premap_chars(pm, cp, n);
-		cv_encode(t, policy, pm, cp, n, out, arena);
+		if (policy & HXCV_IGNORE) {
+			/* "ignore": a character the target cannot write strictly on its
+			 * own is dropped, and the rest written as under "fail".
+			 * ponytail: one probe encode per character; a per-target
+			 * mappability test if this is ever hot. */
+			int i, m = 0, pr = cv_has_pairs(t, ip->u.conv.tvar);
+			policy = (uint16_t)((policy & ~HXCV_IGNORE) | HXCV_FAIL);
+			for (i = 0; i < n; i++) {
+				hx_val one;
+				if (pr && i + 1 < n) {
+					/* a target that writes two code points as one code
+					 * (JIS X 0213): a pair it can write is kept whole */
+					cv_encode(t, ip->u.conv.tvar, policy, pm, &cp[i], 2, &one, arena);
+					if (one.len > 0) { cp[m++] = cp[i]; cp[m++] = cp[i + 1]; i++; continue; }
+				}
+				cv_encode(t, ip->u.conv.tvar, policy, pm, &cp[i], 1, &one, arena);
+				if (one.len > 0) cp[m++] = cp[i];
+			}
+			n = m;
+		}
+		cv_encode(t, ip->u.conv.tvar, policy, pm, cp, n, out, arena);
 	}
+}
+
+/* The target writes some two code points as one code (cv_mb_penc, hxt_pt_pair). */
+static int cv_has_pairs(int t, int tv)
+{
+	if (CV_PT(tv)) {
+		int k = tv - HXT_NVAR - 1;
+		return hxt_pt[k].ps < hxt_pt[k].pe || hxt_pt[k].bps < hxt_pt[k].bpe;
+	}
+	if (!hxe_reg[t].mb || t == HXE_ISO2022JP || t == HXE_ISO2022JP_WEB) return 0;
+	return hxt_mb_pstart[HXE_MBIX(t)] < hxt_mb_pstart[HXE_MBIX(t) + 1];
 }
 
 /* Build facts for hx -V.  They state what this build is and stand alone:
@@ -5769,6 +7144,8 @@ const char *hx_build_facts(void)
 	       "cp864_ibmgraph: IBMGRAPH.TXT\n"
 	       "shift_jis, euc_jp, iso2022jp: JIS X 0208, JIS X 0212, RFC 1468; "
 	       "euc_kr: KS X 1001; euc_jp_c1, euc_kr_c1: with C1, as glibc\n"
+	       "euc_jis_2004, shift_jis_2004: JIS X 0213:2004 (x0213.org); "
+	       "euctw: CNS 11643, as glibc and libiconv\n"
 	       "gb2312, gb18030: GB 18030-2022; *_web: WHATWG Encoding Standard\n"
 	       "utf32*, utf16, cesu8, utf7: Unicode, UTR #26, RFC 2152; "
 	       "gsm0338: 3GPP TS 23.038; t61: ITU-T T.61\n";
@@ -5798,13 +7175,68 @@ static void fn_conv_call(hx_func_entry *self, hx_val *args, int nargs,
  * constants; the compiler accepts only literals and loop variables there and
  * checks the names, so a lookup here cannot fail. */
 
-static int cv_arg_id(const hx_val *a)
+static int cv_arg_id(const hx_val *a, int *var)
 {
-	char nm[32];
-	int n = a->len < (int)sizeof nm - 1 ? a->len : (int)sizeof nm - 1;
-	memcpy(nm, a->data, n);
-	nm[n] = '\0';
-	return hx_conv_lookup(nm);
+	char err[8];
+	return cv_resolve((const char *)a->data, a->len, var, err, sizeof err);
+}
+
+/* valid(), encodes() and roundtrip() name their encodings at run time, as
+ * string arguments; resolving a name walks the whole registry, so each name
+ * (and each name pair's built instruction) is resolved once per arena --
+ * one VM, one thread, no lock -- and kept until hx_arena_free.  The keys
+ * are copies: an argument may live in the arena, which is reset per run. */
+struct hx_cv_memo { char *a, *b; int al, bl, id, var; hx_inst ab; };
+
+void hx_cv_memo_free(hx_arena *ar)
+{
+	int i;
+	for (i = 0; i < ar->ncvm; i++) { free(ar->cvm[i].a); free(ar->cvm[i].b); }
+	free(ar->cvm);
+	ar->cvm = NULL;
+	ar->ncvm = ar->capcvm = 0;
+}
+
+/* the entry for name a (b NULL: its id and variant) or the pair a -> b (the
+ * built instruction); fn names the caller for a build failure, which the
+ * compiler has ruled out, so it is fatal */
+static struct hx_cv_memo *cv_memo(hx_arena *ar, const hx_val *a, const hx_val *b,
+                                  const char *fn)
+{
+	struct hx_cv_memo *m;
+	int i, bl = b ? b->len : -1;
+	for (i = 0; i < ar->ncvm; i++) {
+		m = &ar->cvm[i];
+		if (m->al == a->len && m->bl == bl && !memcmp(m->a, a->data, a->len) &&
+		    (!b || !memcmp(m->b, b->data, bl)))
+			return m;
+	}
+	if (ar->ncvm == ar->capcvm) {
+		int cap = ar->capcvm ? ar->capcvm * 2 : 16;
+		struct hx_cv_memo *n = realloc(ar->cvm, cap * sizeof *n);
+		if (!n) { fprintf(stderr, "hx: %s:%d: out of memory\n", __FILE__, __LINE__); exit(1); }
+		ar->cvm = n;
+		ar->capcvm = cap;
+	}
+	m = &ar->cvm[ar->ncvm];
+	memset(m, 0, sizeof *m);
+	if (!(m->a = malloc(a->len + 1)) || (b && !(m->b = malloc(bl + 1)))) {
+		fprintf(stderr, "hx: %s:%d: out of memory\n", __FILE__, __LINE__);
+		exit(1);
+	}
+	memcpy(m->a, a->data, a->len); m->a[a->len] = '\0'; m->al = a->len;
+	m->bl = bl;
+	if (b) {
+		char err[512];
+		memcpy(m->b, b->data, bl); m->b[bl] = '\0';
+		if (hx_convert_build(m->a, m->b, NULL, 0, &m->ab, err, sizeof err) < 0) {
+			fprintf(stderr, "hx: %s:%d: %s(): %s\n", __FILE__, __LINE__, fn, err);
+			exit(1);
+		}
+	} else
+		m->id = cv_arg_id(a, &m->var);
+	ar->ncvm++;
+	return m;
 }
 
 /* x (not empty: fn_valid) is well-formed in f and decoding it substitutes
@@ -5818,9 +7250,13 @@ static int cv_arg_id(const hx_val *a)
  *               review/windows/cpdump3): no undefined byte, no invalid
  *               trail, and no lead byte at the end or before NUL;
  *   a transfer encoding: the strict decoder accepts it (section 18.3a). */
-static int cv_valid(int f, const unsigned char *in, int len, hx_arena *arena)
+static int cv_valid(int f, int var, const unsigned char *in, int len, hx_arena *arena)
 {
 	int i;
+	if (CV_PT(var)) {
+		uint32_t *scr = (uint32_t *)hx_arena_alloc(arena, (HXT_PT_MAXSEQ * len + 1) * sizeof(uint32_t));
+		return cv_decode(f, var, HXCV_ILL_NULL, in, len, scr) >= 0;
+	}
 	switch (f) {
 	case HXE_UTF8:
 		for (i = 0; i < len; ) {
@@ -5870,12 +7306,12 @@ static int cv_valid(int f, const unsigned char *in, int len, hx_arena *arena)
 		}
 		if (hxe_reg[f].mb || CV_IS_U32(f) || f == HXE_CESU8 || f == HXE_UTF7) {
 			uint32_t *scr = (uint32_t *)hx_arena_alloc(arena, (2 * len + 2) * sizeof(uint32_t));
-			return cv_decode(f, HXCV_ILL_NULL, in, len, scr) >= 0;
+			return cv_decode(f, var, HXCV_ILL_NULL, in, len, scr) >= 0;
 		}
 		{
 			/* Windows' strict decode accepts it (MB_ERR_INVALID_CHARS) */
 			uint32_t *scr = (uint32_t *)hx_arena_alloc(arena, (len + 1) * sizeof(uint32_t));   /* a cpNNN: one per byte */
-			return cv_decode(f, HXCV_ILL_NULL, in, len, scr) >= 0;
+			return cv_decode(f, var, HXCV_ILL_NULL, in, len, scr) >= 0;
 		}
 	}
 }
@@ -5883,37 +7319,30 @@ static int cv_valid(int f, const unsigned char *in, int len, hx_arena *arena)
 static void fn_valid(hx_func_entry *self, hx_val *args, int nargs,
                      hx_val *result, hx_arena *arena, uint8_t role)
 {
+	int var, f;
 	(void)self; (void)nargs; (void)role;
+	struct hx_cv_memo *m = cv_memo(arena, &args[1], NULL, "valid");
 	memset(result, 0, sizeof *result);
+	f = m->id;
+	var = m->var;
 	/* The empty string is not valid: it is also the null result of a failed
 	 * conversion (section 19.2), and a search must not keep that as a
 	 * reading.  (A ruling may make it valid; it is well-formed.) */
 	result->data = args[0].data && args[0].len > 0 &&
-	               cv_valid(cv_arg_id(&args[1]),
-	                        (const unsigned char *)args[0].data,
+	               cv_valid(f, var, (const unsigned char *)args[0].data,
 	                        args[0].len, arena) ? "1" : "";
 	result->len = (int)strlen(result->data);
 }
 
-/* convert(convert(x, a, b), b, a) == x, both with the default policies.
- * ponytail: the two instructions are rebuilt from the names on every call; a
- * per-instruction cache is the upgrade if a search program spends its time
- * here. */
+/* convert(convert(x, a, b), b, a) == x, both with the default policies;
+ * the two instructions come from the arena's memo (cv_memo). */
 static void fn_roundtrip(hx_func_entry *self, hx_val *args, int nargs,
                          hx_val *result, hx_arena *arena, uint8_t role)
 {
-	char a[32], b[32], err[160];
-	hx_inst ab, ba;
+	hx_inst ab = cv_memo(arena, &args[1], &args[2], "roundtrip")->ab;
+	hx_inst ba = cv_memo(arena, &args[2], &args[1], "roundtrip")->ab;
 	hx_val mid, back;
-	int la = args[1].len < 31 ? args[1].len : 31, lb = args[2].len < 31 ? args[2].len : 31;
 	(void)self; (void)nargs; (void)role;
-	memcpy(a, args[1].data, la); a[la] = '\0';
-	memcpy(b, args[2].data, lb); b[lb] = '\0';
-	if (hx_convert_build(a, b, NULL, 0, &ab, err, sizeof err) < 0 ||
-	    hx_convert_build(b, a, NULL, 0, &ba, err, sizeof err) < 0) {
-		fprintf(stderr, "hx: %s:%d: roundtrip(): %s\n", __FILE__, __LINE__, err);
-		exit(1);
-	}
 	hx_convert_run(&ab, &args[0], &mid, arena);
 	hx_convert_run(&ba, &mid, &back, arena);
 	memset(result, 0, sizeof *result);
@@ -5923,6 +7352,29 @@ static void fn_roundtrip(hx_func_entry *self, hx_val *args, int nargs,
 	               (back.len == (args[0].data ? args[0].len : 0) &&
 	                (back.len == 0 || memcmp(back.data, args[0].data, back.len) == 0))
 	               ? "1" : "";
+	result->len = (int)strlen(result->data);
+}
+
+/* encodes(x, a, b): convert(x, a, b) is not null -- the target wrote
+ * something for x, its own substitute included -- the encode counterpart
+ * of valid().  It never silences an emit(): only the program's convert()
+ * does (pt_null). */
+static void fn_encodes(hx_func_entry *self, hx_val *args, int nargs,
+                       hx_val *result, hx_arena *arena, uint8_t role)
+{
+	hx_inst ab = cv_memo(arena, &args[1], &args[2], "encodes")->ab;
+	hx_val out;
+	(void)self; (void)nargs; (void)role;
+	arena->pt_null = 0;
+	hx_convert_run(&ab, &args[0], &out, arena);
+	memset(result, 0, sizeof *result);
+	/* a producer's table: refused or not (it may write nothing, as FreeBSD
+	 * does for a character its CP pages lack, and that is output); any
+	 * other table writes something for every character it does not
+	 * refuse, so an empty result is the null one */
+	result->data = args[0].data && args[0].len > 0 && !arena->pt_null &&
+	               (out.len > 0 || CV_PT(ab.u.conv.tvar)) ? "1" : "";
+	arena->pt_null = 0;
 	result->len = (int)strlen(result->data);
 }
 
@@ -5991,6 +7443,8 @@ static const struct { const char *name; uint8_t groups; } hx_cs_rows[] = {
 	{ "utf16", CSG_UNICODE }, { "cesu8", CSG_UNICODE }, { "utf7", CSG_UNICODE },
 	{ "gsm0338", 0 }, { "t61", 0 },
 	{ "euc_jp_c1", CSG_CJK }, { "euc_kr_c1", CSG_CJK },
+	/* EUC-TW and JIS X 0213 (2026-12-17) */
+	{ "euctw", CSG_CJK }, { "euc_jis_2004", CSG_CJK }, { "shift_jis_2004", CSG_CJK },
 };
 #define HX_CS_NROWS ((int)(sizeof hx_cs_rows / sizeof hx_cs_rows[0]))
 
@@ -6011,6 +7465,162 @@ const char *const *hx_charsets(const char *group)
 			list[k][n++] = hx_cs_rows[i].name;
 	list[k][n] = NULL;
 	return list[k];
+}
+
+/* ---- charsets("family@producer/edition"): wildcards over the editions ----
+ * '*' for the family, the producer or the edition; "producers" (alone, or
+ * as the producer) is the group of the producers that hash the most
+ * passwords.  One name per distinct table, as family@producer/edition of
+ * the first edition (Windows', then manifest order) that has it, so a loop runs each table
+ * once; the program then emits each distinct value once (emit_dedup). */
+static const char *const cv_producers_group[] = {
+	"windows/10", "windows/xp", "libiconv", "glibc", "java", "python", "whatwg", NULL
+};
+
+/* edition e is in the pattern's producer (and edition) */
+static int cv_ed_match(int e, const char *p, int plen, const char *ed, int elen)
+{
+	int k;
+	if (plen == 1 && p[0] == '*') return !ed || (elen == 1 && ed[0] == '*') ||
+	                                      cv_edition(hxt_ed[e].prod, ed, elen) == e;
+	if (cv_name_eq(p, plen, "producers")) {
+		for (k = 0; cv_producers_group[k]; k++) {
+			const char *g = cv_producers_group[k], *sl = strchr(g, '/');
+			int gl = sl ? (int)(sl - g) : (int)strlen(g);
+			if ((int)strlen(hxt_ed[e].prod) == gl && memcmp(hxt_ed[e].prod, g, gl) == 0 &&
+			    (!sl || cv_edition(hxt_ed[e].prod, sl + 1, (int)strlen(sl + 1)) == e))
+				return 1;
+		}
+		return 0;
+	}
+	if (!cv_name_eq(p, plen, hxt_ed[e].prod)) return 0;
+	return !ed || (elen == 1 && ed[0] == '*') || cv_edition(hxt_ed[e].prod, ed, elen) == e;
+}
+
+char **hx_charsets_match(const char *pat, char *err, int errcap)
+{
+	const char *at = strchr(pat, '@'), *p, *ed;
+	int flen, plen, elen = 0, id, k, e, c, q, n = 0, cap = 0, any;
+	char **out = NULL;
+	struct { int id, var; } *seen = NULL;
+	int nseen = 0, r;
+
+	cv_fold_selfcheck();
+	if (!at && strcmp(pat, "producers") == 0) pat = "*@producers", at = pat + 1;
+	if (!at && strchr(pat, '#')) {
+		/* family#fp: the one table of that fingerprint, as the program
+		 * stores it (family#<16 hex digits>) */
+		char name[64], why[256];
+		int var;
+		if (!(id = cv_resolve(pat, (int)strlen(pat), &var, why, sizeof why))) {
+			snprintf(err, errcap, "charsets(): %s", why);
+			return NULL;
+		}
+		cv_canon_id(id, var, name, sizeof name);
+		if (!(out = malloc(2 * sizeof *out)) || !(out[0] = strdup(name))) {
+			fprintf(stderr, "hx: %s:%d: out of memory\n", __FILE__, __LINE__);
+			exit(1);
+		}
+		out[1] = NULL;
+		return out;
+	}
+	if (!at) {
+		snprintf(err, errcap, "charsets(\"%s\"): unknown group", pat);
+		return NULL;
+	}
+	flen = (int)(at - pat);
+	p = at + 1;
+	ed = strchr(p, '/');
+	plen = ed ? (int)(ed - p) : (int)strlen(p);
+	if (ed) elen = (int)strlen(++ed);
+	if (!(plen == 1 && p[0] == '*') && !cv_name_eq(p, plen, "producers")) {
+		for (k = 0; cv_prod[k]; k++)
+			if (cv_name_eq(p, plen, cv_prod[k])) break;
+		if (!cv_prod[k]) {
+			int o = snprintf(err, errcap, "charsets(\"%s\"): unknown producer '%.*s'; "
+			                 "producers: *, producers,", pat, plen, p);
+			for (k = 0; cv_prod[k] && o < errcap; k++)
+				o += snprintf(err + o, errcap - o, " %s", cv_prod[k]);
+			return NULL;
+		}
+		if (ed && !(elen == 1 && ed[0] == '*') && cv_edition(cv_prod[k], ed, elen) < 0 &&
+		    strcmp(cv_prod[k], "std")) {
+			int o = snprintf(err, errcap, "charsets(\"%s\"): %s has no edition '%s'; "
+			                 "editions: ", pat, cv_prod[k], ed);
+			if (o < errcap) cv_list_editions(cv_prod[k], -1, err, errcap);
+			return NULL;
+		}
+	}
+	if (!(flen == 1 && pat[0] == '*') && !cv_lookup_n(pat, flen)) {
+		snprintf(err, errcap, "charsets(\"%s\"): unknown encoding '%.*s'", pat, flen, pat);
+		return NULL;
+	}
+	for (id = 1; id < HXE_COUNT; id++) {
+		int pg;
+		if (hxe_reg[id].kind != HXE_KIND_CHARSET || hxe_reg[id].dec != CV_YES ||
+		    hxe_reg[id].enc != CV_YES)
+			continue;
+		if (!(flen == 1 && pat[0] == '*') && cv_lookup_n(pat, flen) != id) continue;
+		pg = hxe_reg[id].cp ? cv_page(id) : -1;
+		/* q -1: hx's own table; then each edition e's table of column c */
+		/* Windows' editions first, so a table Windows shares with a
+		 * producer, and the value it writes, carry Windows' name */
+		for (r = -1; r < 2 * HXT_NED * HXT_NFAM; r++) {
+			char name[64];
+			int var, j;
+			q = r < 0 ? -1 : r % (HXT_NED * HXT_NFAM);
+			if (r >= 0 && !strcmp(hxt_ed[q / HXT_NFAM].prod, "windows") !=
+			              (r < HXT_NED * HXT_NFAM))
+				continue;
+			e = q < 0 ? -1 : q / HXT_NFAM;
+			c = q < 0 ? 0 : q % HXT_NFAM;
+			if (e < 0) {
+				/* hx's own table of a family no producer edition has: any
+				 * producer, or std for a published standard's */
+				char tmp[64], why[8];
+				if (pg >= 0) continue;
+				if (!(plen == 1 && p[0] == '*') && !cv_name_eq(p, plen, "std")) continue;
+				snprintf(tmp, sizeof tmp, "%s@std", hxe_reg[id].name);
+				any = cv_resolve(tmp, (int)strlen(tmp), &var, why, sizeof why) != 0;
+				snprintf(name, sizeof name, any ? "%s@std" : "%s", hxe_reg[id].name);
+				var = 0;
+			} else {
+				if (cv_col_id(c) != id || hxt_edvar[e][c] < 0 ||
+				    !(flen == 1 && pat[0] == '*' ? 1 : c == cv_col(id, pat, flen)) ||
+				    !cv_ed_match(e, p, plen, ed, elen))
+					continue;
+				var = hxt_edvar[e][c];
+				snprintf(name, sizeof name, "%s@%s/%s", c < HXT_NCP ? hxe_reg[id].name : hxt_fam[c],
+				         hxt_ed[e].prod, hxt_ed[e].name);
+			}
+			for (j = 0; j < nseen; j++)
+				if (seen[j].id == id && seen[j].var == var) break;
+			if (j < nseen) continue;
+			if (n + 2 > cap) {
+				cap = cap ? cap * 2 : 64;
+				out = realloc(out, cap * sizeof *out);
+				seen = realloc(seen, cap * sizeof *seen);
+				if (!out || !seen) {
+					fprintf(stderr, "hx: %s:%d: out of memory\n", __FILE__, __LINE__);
+					exit(1);
+				}
+			}
+			seen[nseen].id = id;
+			seen[nseen++].var = var;
+			if (!(out[n++] = strdup(name))) {
+				fprintf(stderr, "hx: %s:%d: out of memory\n", __FILE__, __LINE__);
+				exit(1);
+			}
+		}
+	}
+	free(seen);
+	if (!n) {
+		snprintf(err, errcap, "charsets(\"%s\"): no table matches", pat);
+		free(out);
+		return NULL;
+	}
+	out[n] = NULL;
+	return out;
 }
 
 /* ---- lm_cpNNN: LM as Windows prepares it on a machine of that OEM page ----
@@ -6114,6 +7724,7 @@ static void fn_ucut(hx_func_entry *self, hx_val *args, int nargs,
 	int start = 0, len, b0, b1;
 	(void)self; (void)role;
 
+	INT_ARGS(1, nargs);
 	if (nargs >= 2) start = val_to_int(&args[1]);
 	if (start < 0) { start = n + start; if (start < 0) start = 0; }
 	if (start > n) start = n;
@@ -6270,6 +7881,9 @@ hx_func_entry hx_func_table[HX_MAX_FUNCS] = {
 	{ "sub",           fn_sub,            0, NULL, 0, ROLES_NONE,   ROLE_DEFAULT },
 	{ "mul",           fn_mul,            0, NULL, 0, ROLES_NONE,   ROLE_DEFAULT },
 	{ "mod",           fn_mod,            0, NULL, 0, ROLES_NONE,   ROLE_DEFAULT },
+	{ "chr",           fn_chr,            0, NULL, 0, ROLES_NONE,   ROLE_DEFAULT },
+	{ "uchr",          fn_uchr,           0, NULL, 0, ROLES_NONE,   ROLE_DEFAULT },
+	{ "uord",          fn_uord,           0, NULL, 0, ROLES_NONE,   ROLE_DEFAULT },
 	{ "phpass_encode", fn_conv_call,  0, NULL, 0, ROLES_NONE,   ROLE_DEFAULT },
 	{ "progress_encode", fn_progress_encode, 0, NULL, 0, ROLES_NONE, ROLE_DEFAULT },
 	{ "juniper_encode",  fn_juniper_encode,  0, NULL, 0, ROLES_NONE, ROLE_DEFAULT },
@@ -6352,6 +7966,7 @@ hx_func_entry hx_func_table[HX_MAX_FUNCS] = {
 	/* text programs (hx-functions.md 19.2): "1" or "" */
 	{ "valid",         fn_valid,          0, NULL, 0, ROLES_NONE,   ROLE_DEFAULT },
 	{ "roundtrip",     fn_roundtrip,      0, NULL, 0, ROLES_NONE,   ROLE_DEFAULT },
+	{ "encodes",       fn_encodes,        0, NULL, 0, ROLES_NONE,   ROLE_DEFAULT },
 	/* lm_cpNNN, one per OEM page with an upper_oem table (hxt_oem_cp) */
 #define LMOEM(n) { "lm_cp" #n, fn_lm_oem, 16, NULL, 0, ROLES_DIGEST, ROLE_HEX }
 	LMOEM(437), LMOEM(737), LMOEM(775), LMOEM(850), LMOEM(852), LMOEM(855),
@@ -6360,29 +7975,160 @@ hx_func_entry hx_func_table[HX_MAX_FUNCS] = {
 #undef LMOEM
 };
 
-/* Count initial static entries.  v1.527: KDF + crypt-family split into
- * an "mdxfind + hashpipe" set of 13 entries (bcrypt, phpass, scrypt,
- * argon2*, yescrypt, md5crypt, apr1, sha256crypt, sha512crypt, descrypt,
- * argon2-alias) and a hashpipe-only set of 6 entries (pomelo,
- * rc4_hmac_md5, aes128/256_cts_hmac_sha1, sm3crypt, gost12_512crypt).
- *
- *   tools/hx8_to_c (standalone, no HX_HAS_KDF): 7 + 42 + 21 + 5 + 16
- *   mdxfind        (standalone, HX_HAS_KDF):    7 + 42 + 21 + 13 + 5 + 16
- *   hashpipe       (non-standalone):            42 + 21 + 13 + 6 + 5 + 16
- * (5: siphash murmur3 pbkdf1_sha1 valid roundtrip; the last 16: lm_cp437 ...
- * lm_cp869)
- */
-#if defined(HX_STANDALONE) && defined(HX_HAS_KDF)
-int hx_func_count = 7 + 42 + 21 + 13 + 5 + 16;
-#elif defined(HX_STANDALONE)
-int hx_func_count = 7 + 42 + 21 + 5 + 16;
-#else
-int hx_func_count = 42 + 21 + 13 + 6 + 5 + 16;
-#endif
+/* The number of entries: the static ones are counted from the table, never
+ * written by hand -- a hand count that lagged a new entry left the table's
+ * last entries unreachable (and hx_func_register overwrote them). */
+int hx_func_count = -1;
+
+/* The argument count each static entry accepts, read from what its fn
+ * reads: a missing argument would be read as empty and an extra one
+ * ignored, either way a wrong digest with exit 0, so the compiler refuses
+ * any other count.  -1 = no upper bound.  Every static entry needs a row:
+ * func_count_init exits if one is missing.  The lm_cpNNN entries take 1,
+ * bridge entries (hashpipe/mdxfind types) take a value and an optional salt. */
+static const struct { const char *name; signed char lo, hi; } hx_arity_tab[] = {
+	{ "md5", 1, 1 },
+	{ "md4", 1, 1 },
+	{ "sha1", 1, 1 },
+	{ "sha256", 1, 1 },
+	{ "sha512", 1, 1 },
+	{ "hmac_sha1", 2, 2 },
+	{ "hmac_sha256", 2, 2 },
+	{ "hex", 1, 1 },
+	{ "upper", 1, 1 },
+	{ "lower", 1, 1 },
+	{ "cut", 1, 3 },
+	{ "pad", 2, 2 },
+	{ "trunc", 2, 2 },
+	{ "rev", 1, 1 },
+	{ "bswap32", 1, 1 },
+	{ "rotate", 2, 2 },
+	{ "cap", 1, 2 },
+	{ "rot13", 1, 1 },
+	{ "base64", 1, 1 },
+	{ "frombase64", 1, 1 },
+	{ "fromhex", 1, 1 },
+	{ "wperm", 2, -1 },
+	{ "add", 2, 2 },
+	{ "sub", 2, 2 },
+	{ "mul", 2, 2 },
+	{ "mod", 2, 2 },
+	{ "chr", 1, 3 },
+	{ "uchr", 1, 1 },
+	{ "uord", 1, 1 },
+	{ "phpass_encode", 1, 1 },
+	{ "progress_encode", 1, 1 },
+	{ "juniper_encode", 1, 1 },
+	{ "cisco_pix_encode", 1, 1 },
+	{ "cisco4_encode", 1, 1 },
+	{ "ebcdic", 1, 1 },
+	{ "racf_encrypt", 2, 2 },
+	{ "domino5", 1, 1 },
+	{ "lotus64_encode", 1, 1 },
+	{ "domino6", 2, 2 },
+	{ "oracle7", 2, 2 },
+	{ "axcrypt", 3, 3 },
+	{ "sap_bcode", 2, 2 },
+	{ "as400_des", 2, 2 },
+	{ "racf_kdfaes", 4, 4 },
+	{ "racf_kdfaes_phrase", 4, 4 },
+	{ "aes_unwrap", 2, 2 },
+	{ "besder_encode", 1, 1 },
+	{ "dahua_encode", 1, 1 },
+	{ "aes_ecb_encrypt", 2, 2 },
+	{ "aes_cbc_encrypt", 3, 3 },
+	{ "aes_cbc_decrypt", 3, 3 },
+	{ "des", 2, 2 },
+	{ "des_block", 2, 2 },
+	{ "des3", 2, 2 },
+	{ "sha512crypt_encode", 1, 1 },
+	{ "bcrypt_encode", 1, 1 },
+	{ "utf16le", 1, 1 },
+	{ "utf16be", 1, 1 },
+	{ "utf7", 1, 1 },
+	{ "zext16", 1, 1 },
+	{ "from_cp1252", 1, 1 },
+	{ "from_cp1251", 1, 1 },
+	{ "length", 1, 1 },
+	{ "ulength", 1, 1 },
+	{ "ucut", 1, 3 },
+	{ "utrunc", 2, 2 },
+	{ "xor", 2, 2 },
+	{ "emit", 1, 1 },
+	{ "and", 2, 2 },
+	{ "or", 2, 2 },
+	{ "pbkdf2_sha1", 2, 4 },
+	{ "pbkdf2_sha256", 2, 4 },
+	{ "pbkdf2_sha512", 2, 4 },
+	{ "pbkdf2_md5", 2, 4 },
+	{ "bcrypt", 2, 3 },
+	{ "scrypt", 2, 6 },
+	{ "argon2id", 2, 6 },
+	{ "argon2i", 2, 6 },
+	{ "argon2d", 2, 6 },
+	{ "yescrypt", 2, 2 },
+	{ "md5crypt", 2, 2 },
+	{ "apr1", 2, 2 },
+	{ "sha256crypt", 2, 3 },
+	{ "sha512crypt", 2, 3 },
+	{ "descrypt", 2, 2 },
+	{ "phpass", 2, 3 },
+	{ "argon2", 2, 6 },
+	{ "pomelo", 2, 4 },
+	{ "rc4_hmac_md5", 1, 2 },
+	{ "aes128_cts_hmac_sha1", 2, 2 },
+	{ "aes256_cts_hmac_sha1", 2, 2 },
+	{ "sm3crypt", 2, 3 },
+	{ "gost12_512crypt", 2, 3 },
+	{ "siphash", 2, 2 },
+	{ "murmur3", 1, 2 },
+	{ "pbkdf1_sha1", 2, 4 },
+	{ "valid", 2, 2 },
+	{ "roundtrip", 3, 3 },
+	{ "encodes", 3, 3 },
+};
+
+static int hx_static_count;          /* entries in the table as compiled */
+
+static int arity_row(const hx_func_entry *fe)
+{
+	int i;
+	for (i = 0; i < (int)(sizeof hx_arity_tab / sizeof hx_arity_tab[0]); i++)
+		if (strcmp(hx_arity_tab[i].name, fe->name) == 0) return i;
+	return -1;
+}
+
+void hx_func_arity(const hx_func_entry *fe, int *lo, int *hi)
+{
+	int r;
+	if (fe->fn == hx_bridge_hash) { *lo = 1; *hi = 2; return; }
+	if (fe->fn == fn_lm_oem)      { *lo = 1; *hi = 1; return; }
+	if (hx_func_count >= 0 && fe >= &hx_func_table[hx_static_count]) {
+		*lo = 1; *hi = -1;      /* a codegen tool's stand-in (hx8_to_c, hx_dedup_check) */
+		return;
+	}
+	r = arity_row(fe);
+	if (r < 0) {
+		fprintf(stderr, "%s:%d: hx: function %s has no argument count\n",
+		        __FILE__, __LINE__, fe->name);
+		exit(1);
+	}
+	*lo = hx_arity_tab[r].lo; *hi = hx_arity_tab[r].hi;
+}
+
+static void func_count_init(void)
+{
+	int i, lo, hi;
+	if (hx_func_count >= 0) return;
+	for (i = 0; i < HX_MAX_FUNCS && hx_func_table[i].name; i++)
+		hx_func_arity(&hx_func_table[i], &lo, &hi);   /* exits if a row is missing */
+	hx_static_count = hx_func_count = i;
+}
 
 hx_func_entry *hx_func_lookup(const char *name)
 {
 	int i;
+	func_count_init();
 	for (i = 0; i < hx_func_count; i++)
 		if (hx_func_table[i].name &&
 		    strcmp(hx_func_table[i].name, name) == 0)
@@ -6394,6 +8140,7 @@ void hx_func_register(const char *name, hx_hashfn fn, int max_out,
                        hx_bridge_fn bridge, int bridge_bytes,
                        uint8_t supported_roles, uint8_t default_role)
 {
+	func_count_init();
 	if (hx_func_count >= HX_MAX_FUNCS) {
 		fprintf(stderr, "hx: function registry full\n");
 		return;
@@ -6417,4 +8164,231 @@ void hx_func_register(const char *name, hx_hashfn fn, int max_out,
 	hx_func_table[hx_func_count].supported_roles = supported_roles;
 	hx_func_table[hx_func_count].default_role    = default_role;
 	hx_func_count++;
+}
+
+/* ---- hx -l: the tables, one line each ----
+ * canonical name, fingerprint (16 hex digits, "-" for a table that has
+ * none), charsets() groups, the other edition names of the same table, and
+ * every spelling that reaches it; tab-separated.  From the tables charsets()
+ * and Appendix C read: hxe_reg, hx_cs_rows, cv_d6, cv_iconv, cv_alias, and
+ * the editions of hx_conv_tables.h. */
+typedef struct { char *s; size_t n, cap; } cv_sb;
+
+static void cv_sb_put(cv_sb *b, const char *fmt, ...)
+{
+	va_list ap;
+	int k;
+	va_start(ap, fmt);
+	k = vsnprintf(NULL, 0, fmt, ap);
+	va_end(ap);
+	if (k < 0) { fprintf(stderr, "hx: %s:%d: vsnprintf failed\n", __FILE__, __LINE__); exit(1); }
+	if (b->n + k + 1 > b->cap) {
+		b->cap = (b->n + k + 1) * 2;
+		if (!(b->s = realloc(b->s, b->cap))) {
+			fprintf(stderr, "hx: %s:%d: out of memory\n", __FILE__, __LINE__);
+			exit(1);
+		}
+	}
+	va_start(ap, fmt);
+	vsnprintf(b->s + b->n, k + 1, fmt, ap);
+	va_end(ap);
+	b->n += k;
+}
+
+/* the name edition e gives table column c */
+static void cv_sb_edname(cv_sb *b, int id, int c, int e)
+{
+	cv_sb_put(b, "%s@%s/%s", c < HXT_NCP ? hxe_reg[id].name : hxt_fam[c], hxt_ed[e].prod,
+	          hxt_ed[e].name);
+}
+
+static void cv_list_one(cv_sb *b, int id, int var)
+{
+	int e, c, i, first = 1, skip = 1, any;
+	const char *fp = hxe_reg[id].kind == HXE_KIND_CHARSET ? cv_var_fp(id, var) : "";
+	/* canonical: hx's name for its own table, else the first edition's */
+	for (e = 0, c = 0; var && e < HXT_NED; e++) {
+		for (c = 0; c < HXT_NFAM; c++)
+			if (hxt_edvar[e][c] == var && cv_col_id(c) == id) break;
+		if (c < HXT_NFAM) break;
+	}
+	if (var) cv_sb_edname(b, id, c, e);
+	else cv_sb_put(b, "%s", hxe_reg[id].name);
+	cv_sb_put(b, "\t%.16s\t", *fp ? fp : "-");
+	/* groups: charsets() lists hx's own tables only */
+	for (i = 0, any = 0; !var && i < HX_CS_NROWS; i++)
+		if (strcmp(hx_cs_rows[i].name, hxe_reg[id].name) == 0) {
+			static const char *const gn[] = { "windows", "oem", "iso8859", "mac", "ebcdic",
+			                                  "cjk", "unicode" };
+			int k;
+			cv_sb_put(b, "all");
+			for (k = 0; k < 7; k++)
+				if (hx_cs_rows[i].groups & (1 << k)) cv_sb_put(b, ",%s", gn[k]);
+			any = 1;
+			break;
+		}
+	if (!any) cv_sb_put(b, "-");
+	cv_sb_put(b, "\t");
+	/* the other editions with this table */
+	for (e = 0; hxe_reg[id].kind == HXE_KIND_CHARSET && e < HXT_NED; e++)
+		for (c = 0; c < HXT_NFAM; c++) {
+			if (hxt_edvar[e][c] != var || cv_col_id(c) != id) continue;
+			if (var && skip) { skip = 0; continue; }   /* the canonical name */
+			if (!first) cv_sb_put(b, ",");
+			cv_sb_edname(b, id, c, e);
+			first = 0;
+		}
+	if (first) cv_sb_put(b, "-");
+	cv_sb_put(b, "\t");
+	/* spellings */
+	if (var) {
+		cv_sb_put(b, "%s#%.16s", hxe_reg[id].name, fp);
+		for (e = 0; e < HXT_NED; e++)
+			for (c = 0; c < HXT_NFAM; c++) {
+				const char *a = hxt_ed[e].alias;
+				if (hxt_edvar[e][c] != var || cv_col_id(c) != id) continue;
+				for (; strcmp(a, "-") && *a; a += *a == ',') {
+					int l = (int)strcspn(a, ",");
+					cv_sb_put(b, ",%s@%s/%.*s", c < HXT_NCP ? hxe_reg[id].name : hxt_fam[c],
+					          hxt_ed[e].prod, l, a);
+					a += l;
+				}
+			}
+	} else {
+		cv_sb_put(b, "%s", hxe_reg[id].name);
+		for (i = 0; i < 2; i++)
+			if (cv_lookup_n(cv_d6[i][1], (int)strlen(cv_d6[i][1])) == id) cv_sb_put(b, ",%s", cv_d6[i][0]);
+		for (i = 0; cv_iconv[i].name; i++)
+			if (strcmp(cv_iconv[i].hx, hxe_reg[id].name) == 0) cv_sb_put(b, ",%s", cv_iconv[i].name);
+	}
+	cv_sb_put(b, "\n");
+}
+
+/* a convert() alias function: its name, and what it stands for */
+static void cv_list_alias(cv_sb *b, const char *name)
+{
+	hx_inst ci;
+	char *d;
+	size_t cap = strlen(name) + 256;
+	if (!hx_convert_alias_inst(name, &ci)) {
+		fprintf(stderr, "hx: %s:%d: %s is not a convert() alias\n", __FILE__, __LINE__, name);
+		exit(1);
+	}
+	if (!(d = malloc(cap))) { fprintf(stderr, "hx: %s:%d: out of memory\n", __FILE__, __LINE__); exit(1); }
+	hx_convert_describe(&ci, d, (int)cap);
+	cv_sb_put(b, "%s\t-\tfunction\t-\t%s\n", name, d);
+	free(d);
+}
+
+/* every table of id: hx's own, then each edition table in manifest order */
+static void cv_list_id(cv_sb *b, int id)
+{
+	int e, c, k;
+	int *seen = calloc(HXT_NVAR + HXT_NPT + 2, sizeof *seen);
+	if (!seen) { fprintf(stderr, "hx: %s:%d: out of memory\n", __FILE__, __LINE__); exit(1); }
+	cv_list_one(b, id, 0);
+	for (e = 0; hxe_reg[id].kind == HXE_KIND_CHARSET && e < HXT_NED; e++)
+		for (c = 0; c < HXT_NFAM; c++) {
+			k = hxt_edvar[e][c];
+			if (k <= 0 || seen[k] || cv_col_id(c) != id) continue;
+			seen[k] = 1;
+			cv_list_one(b, id, k);
+		}
+	free(seen);
+}
+
+static void cv_list_flush(cv_sb *b, FILE *f)
+{
+	if (b->n && (fwrite(b->s, 1, b->n, f) != b->n || fflush(f) != 0)) {
+		fprintf(stderr, "hx: %s:%d: write failed: %s\n", __FILE__, __LINE__, strerror(errno));
+		exit(1);
+	}
+	free(b->s);
+}
+
+/* hx -l [arg]: 0, or 1 with the compile error on stderr */
+int hx_list(const char *arg, FILE *f)
+{
+	cv_sb b = { NULL, 0, 0 };
+	int id, var, i;
+	cv_fold_selfcheck();
+	if (!arg) {
+		for (id = 1; id < HXE_COUNT; id++)
+			if (hxe_reg[id].name) cv_list_id(&b, id);
+		for (i = 0; cv_alias[i].name; i++) cv_list_alias(&b, cv_alias[i].name);
+		for (id = 1; id < HXE_COUNT; id++) {
+			char *nm;
+			size_t cap;
+			if (!hxe_reg[id].name || !hxe_reg[id].cp) continue;
+			cap = strlen(hxe_reg[id].name) + sizeof "utf8_to__bestfit";
+			if (!(nm = malloc(cap))) {
+				fprintf(stderr, "hx: %s:%d: out of memory\n", __FILE__, __LINE__);
+				exit(1);
+			}
+			snprintf(nm, cap, "%s_to_utf8", hxe_reg[id].name);
+			cv_list_alias(&b, nm);
+			snprintf(nm, cap, "utf8_to_%s", hxe_reg[id].name);
+			cv_list_alias(&b, nm);
+			snprintf(nm, cap, "utf8_to_%s_bestfit", hxe_reg[id].name);
+			cv_list_alias(&b, nm);
+			free(nm);
+		}
+		cv_list_flush(&b, f);
+		return 0;
+	}
+	{
+		const char *const *g = hx_charsets(arg);
+		if (g) {
+			for (i = 0; g[i]; i++) cv_list_one(&b, hx_conv_lookup(g[i]), 0);
+			cv_list_flush(&b, f);
+			return 0;
+		}
+	}
+	if (strchr(arg, '*') || strchr(arg, '@') || strcmp(arg, "producers") == 0) {
+		size_t cap = strlen(arg) + 1024;
+		char *err = malloc(cap), **m;
+		if (!err) { fprintf(stderr, "hx: %s:%d: out of memory\n", __FILE__, __LINE__); exit(1); }
+		if ((m = hx_charsets_match(arg, err, (int)cap))) {
+			for (i = 0; m[i]; i++) {
+				id = hx_conv_resolve(m[i], &var);
+				if (!id) {
+					fprintf(stderr, "hx: %s:%d: charsets() gave %s, which does not resolve\n",
+					        __FILE__, __LINE__, m[i]);
+					exit(1);
+				}
+				cv_list_one(&b, id, var);
+				free(m[i]);
+			}
+			free(m);
+			free(err);
+			cv_list_flush(&b, f);
+			return 0;
+		}
+		if (strchr(arg, '*') || strcmp(arg, "producers") == 0) {
+			fprintf(stderr, "hx: %s\n", err);
+			free(err);
+			return 1;
+		}
+		free(err);
+	}
+	if (!(id = hx_conv_resolve(arg, &var))) {
+		hx_inst ci;
+		size_t cap = strlen(arg) + 4096;
+		if (hx_convert_alias_inst(arg, &ci)) {    /* a conversion function's name */
+			cv_list_alias(&b, arg);
+			cv_list_flush(&b, f);
+			return 0;
+		}
+		char *err = malloc(cap);
+		int o;
+		if (!err) { fprintf(stderr, "hx: %s:%d: out of memory\n", __FILE__, __LINE__); exit(1); }
+		o = snprintf(err, cap, "convert(): ");
+		hx_conv_unknown(arg, err + o, (int)cap - o);
+		fprintf(stderr, "hx: %s\n", err);
+		free(err);
+		return 1;
+	}
+	cv_list_one(&b, id, var);
+	cv_list_flush(&b, f);
+	return 0;
 }

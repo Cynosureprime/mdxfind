@@ -1332,7 +1332,7 @@ static void metal_bf_replay(struct jobg *g, uint32_t *hits, int nhits,
     sjob->found     = (unsigned int *)p_found;
 
     if (hits && nhits > 0) {
-        int stored = nhits > GPU_PACKED_MAX_HITS ? GPU_PACKED_MAX_HITS : nhits;
+        int stored = nhits;   /* every hit the collect returned */
         int hexlen = metal_gpu_hash_words(g->op) * 8;
         uint64_t mask_size = (gpu_dispatch_mask_size[0] > 0)
                            ? gpu_dispatch_mask_size[0] : 1ull;
@@ -2103,7 +2103,7 @@ st_resume:
             /* The self-test reads the raw hits and never replays them. */
             if (mtl_st_cur) {
                 st_dispatched = 1;
-                selftest_check(mtl_st_cur, hits, nhits, GPU_PACKED_MAX_HITS,
+                selftest_check(mtl_st_cur, hits, nhits, nhits,
                                "Metal", 0, NULL);
                 goto return_jobg;
             }
@@ -2139,9 +2139,7 @@ st_resume:
                  * Phase-5a MAKE_MD5PASS family ops, then bypass the
                  * standard replay via `goto return_jobg`. */
                 if (_proto_fired) {
-                    int _proto_stored = nhits;
-                    if (_proto_stored > GPU_PACKED_MAX_HITS)
-                        _proto_stored = GPU_PACKED_MAX_HITS;
+                    int _proto_stored = nhits;   /* all of them: no cap */
                     int _is_family =
                         gpu_codegen_kernelb_family_md5pass_eligible(g->op);
                     /* Auto-dispatcher (2026-05-31): the proto-fired
@@ -2488,8 +2486,7 @@ st_resume:
                 static __thread struct rule_workspace _ws;
                 static __thread char _tpass[MAXLINE + 64];
 
-                int stored = nhits;
-                if (stored > GPU_PACKED_MAX_HITS) stored = GPU_PACKED_MAX_HITS;
+                int stored = nhits;   /* every hit the dispatch returned */
                 /* hexlen = ASCII hex length of the digest =
                  * metal_gpu_hash_words(op) * 8 (each uint32 = 8 hex chars).
                  * MD5 (4 words) -> 32, SHA-1 (5 words) -> 40, SHA-224 (7) -> 56,
@@ -2838,6 +2835,18 @@ st_resume:
                         }
                         el_t = (int)plen - el_h;
                     }
+                    /* A placeholder entry: [len16][word][key][domain]
+                     * [head16][key16].  OpenCL twin gpujob_opencl.c. */
+                    int seg_kl = 0;
+                    if (gpu_seg_run) {
+                        if (pos + 6 + plen > g->packed_pos) continue;
+                        el_h = (int)(uint8_t)pword[plen]
+                             | ((int)(uint8_t)pword[plen + 1] << 8);
+                        seg_kl = (int)(uint8_t)pword[plen + 2]
+                               | ((int)(uint8_t)pword[plen + 3] << 8);
+                        if (el_h + seg_kl > (int)plen) continue;
+                        el_t = (int)plen - el_h;
+                    }
 
                     /* Map GPU rule index -> original Rules[] index.
                      * slot 0 = synthetic `:` no-rule pass: skip the applyrule
@@ -2981,6 +2990,18 @@ st_resume:
                      * lines 1555-1663 (WITHOUT the BF mask_idx_abs re-add —
                      * Phase 2b has no BF on Metal so mask_idx_abs ==
                      * mask_idx_local). */
+                    if (gpu_seg_run) {
+                        uint64_t _mi = (uint64_t)g->bf_mask_start
+                            + (uint64_t)widx * (uint64_t)g->bf_offset_per_word
+                            + (uint64_t)mask_idx;
+                        out_len = gpu_seg_replay(_mi, synthetic_job.line,
+                                      out_len, pword + el_h, seg_kl,
+                                      pword + el_h + seg_kl, el_t - seg_kl,
+                                      (int)sizeof(synthetic_job.line) - 1);
+                        if (out_len < 0) continue;
+                        synthetic_job.line[out_len] = 0;
+                        el_t = 0;           /* key and domain are placed */
+                    } else
                     if (b71_mask_active) {
                         int npre = gpu_mask_n_prepend;
                         int napp = gpu_mask_n_append;

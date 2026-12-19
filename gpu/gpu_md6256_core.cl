@@ -15,8 +15,8 @@
  * words = 1,664 main-loop steps per compression.
  *
  * MD6-256 = md6_hash(d=256, data, len*8). For lengths fitting one leaf block
- * (b=64 ulong = 512 bytes; the slab path's maxpasslen=511 covers all in-scope
- * inputs), this is a SINGLE compression call followed by digest extraction
+ * (b=64 ulong = 512 bytes), this is a SINGLE compression; longer inputs
+ * build the MD6 tree (md6core_pack_and_compress). Digest extraction is
  * from C[12..15] (last 4 ulong = 32 bytes = 256 bits).
  *
  * CPU reference (mdxfind.c JOB_MD6256 at lines 25836-25855):
@@ -162,69 +162,93 @@ static inline void md6core_compress_loop(ulong *A) {
     }
 }
 
-/* md6core_pack_and_compress: build the N[89] packed input from `data`
- * bytes of length `len`, run one compression, store the 4-ulong digest
- * (BE within each ulong, MD6's natural state output) into st->h[] as
- * 8 uint32 (BE pair-wise — the bswap to LE happens at digest_compare /
- * emit time).
+/* md6core_node: one MD6 compression.  A[25..88] already holds the 64-word
+ * block B; this fills Q, K, U and V, runs the loop, and leaves the 16-word
+ * chaining value C at A[1737..1752].
+ *   U = nodeID(ell, idx) = ell << 56 | idx         (md6_make_nodeID)
+ *   V = r << 48 | L << 40 | z << 36 | p << 20 | keylen << 12 | d
+ *       with r=104, L=64, keylen=0, d=256          (md6_make_control_word)
+ * z is 1 only for the very last compression; p is the count of pad bits. */
+static inline void md6core_node(ulong *A, int ell, int idx, int z, int p_bits)
+{
+    for (int i = 0; i < 15; i++) A[i] = MD6CORE_QC[i];   /* Q */
+    for (int i = 15; i < 23; i++) A[i] = 0;              /* K, unkeyed */
+    A[23] = ((ulong)ell << 56) | (ulong)idx;
+    A[24] = ((ulong)104 << 48) | ((ulong)64 << 40) | ((ulong)z << 36)
+          | ((ulong)p_bits << 20) | (ulong)256;
+    md6core_compress_loop(A);
+}
+
+/* 16 leaves is 8192 bytes, above every GPU candidate buffer (8177 under the
+ * OpenCL -8 walker, 2033 otherwise), so the clamp below never binds. */
+#define MD6CORE_MAX_LEAVES 16
+
+/* md6core_pack_and_compress: md6_hash(d=256, data, len*8), the whole MD6
+ * tree as md6_mode.c builds it with the default L=64, and the 256-bit
+ * digest stored as 8 LE uint32.
  *
- * Mirrors mdxfind.c:9361-9385 (host pack) + gpu_md6256unsalted.cl:99-185
- * (slab kernel pack + compress). The single-leaf single-compression path
- * is correct for any len <= 64*8 = 512 bytes (b=64 ulong leaf block). The
- * caller is responsible for clamping `len` to <= 512. */
+ * Level 1 holds one leaf per 512 bytes (b=64 words), the last leaf taking
+ * the remainder; leaf bytes are read as big-endian words, as
+ * md6_reverse_little_endian does.  Each level above packs up to 4 child
+ * chaining values (16 words each, NOT byte-reversed) into one node, padded
+ * with zero words.  The single node of the top level is the only
+ * compression with z=1, and an input of up to 512 bytes is that one leaf.
+ * This matches md6_update/md6_process/md6_final for a one-shot hash: a level
+ * is compressed when full and more input follows, and at the end every
+ * partial level is compressed upward to the root.
+ *
+ * Until 2026-12-12 this ran only the single leaf and cut len at 512, so any
+ * candidate over 512 bytes hashed as its first 512 bytes and was never
+ * found.  The chaining values are compressed in place in cv[]: node j of a
+ * level reads cv[64j..64j+63] into A before writing its result to
+ * cv[16j..16j+15], which is never ahead of what is still to be read. */
 static inline void md6core_pack_and_compress(uint *digest_words,
                                              const uchar *data, int len)
 {
-    /* Working array A[1753] = N[89] head + r*c=1664 trailing slots.
-     * 14,024 bytes on the kernel stack — same as slab kernel.
-     * KNOWN ACCEPTED RISK: gfx1201 priv_mem may bust HARD GATE (architect
-     * §6); compile-only ship per user OPTION A. */
+    /* Working array A[1753] = N[89] head + r*c=1664 trailing slots. */
     ulong A[1753];
+    ulong cv[MD6CORE_MAX_LEAVES * 16];
+    int nleaf, n, ell;
 
-    /* Clamp: leaf block holds b*w = 64 * 64 = 4096 bits = 512 bytes. */
-    if (len < 0)   len = 0;
-    if (len > 512) len = 512;
+    if (len < 0) len = 0;
+    if (len > MD6CORE_MAX_LEAVES * 512) len = MD6CORE_MAX_LEAVES * 512;
+    nleaf = (len + 511) >> 9;
+    if (nleaf == 0) nleaf = 1;
 
-    /* N[0..14] = Q (15 fixed constants). */
-    for (int i = 0; i < 15; i++) A[i] = MD6CORE_QC[i];
-    /* N[15..22] = K = 0 (8 ulong key, unused). */
-    for (int i = 15; i < 23; i++) A[i] = 0;
-    /* N[23] = U = nodeID(ell=1, i=0) = 1<<56. */
-    A[23] = (ulong)1 << 56;
-    /* N[24] = V = control_word(r=104, L=64, z=1, p=4096-len*8, keylen=0,
-     * d=256). Layout per md6_make_control_word at md6_compress.c:312:
-     *   r << 48, L << 40, z << 36, p << 20, keylen << 12, d. */
-    int p_bits = 64 * 64 - len * 8;
-    A[24] = ((ulong)104 << 48) | ((ulong)64 << 40) | ((ulong)1 << 36)
-          | ((ulong)p_bits << 20) | (ulong)256;
-
-    /* N[25..88] = B[64] data block — pack `data` bytes into LE ulong slots
-     * starting at byte offset 0 within B. The host's slab packer writes
-     * bytes via memcpy() into slot[200..200+len-1] which on a little-endian
-     * host translates to LE-packed ulong[]; the slab kernel then bswap64's
-     * to MD6's expected BE (per md6_reverse_little_endian at md6_mode.c:
-     * 822). We do the same here: build B as LE, then bswap64 in-place. */
-    for (int i = 25; i < 89; i++) A[i] = 0;
-    for (int i = 0; i < len; i++) {
-        int wi = 25 + (i >> 3);
-        int bi = (i & 7) << 3;
-        A[wi] |= (ulong)data[i] << bi;
+    for (int j = 0; j < nleaf; j++) {
+        int off = j << 9;
+        int nb = len - off;
+        if (nb > 512) nb = 512;
+        for (int i = 25; i < 89; i++) A[i] = 0;
+        for (int i = 0; i < nb; i++)
+            A[25 + (i >> 3)] |= (ulong)data[off + i] << ((i & 7) << 3);
+        for (int i = 25; i < 89; i++) A[i] = bswap64(A[i]);
+        md6core_node(A, 1, j, nleaf == 1, 4096 - nb * 8);
+        for (int i = 0; i < 16; i++) cv[j * 16 + i] = A[1737 + i];
     }
-    /* Convert B from LE byte order to BE — MD6 absorbs words in BE. */
-    for (int i = 25; i < 89; i++) A[i] = bswap64(A[i]);
 
-    /* Run main compression loop: 104 rounds × 16 steps. */
-    md6core_compress_loop(A);
+    n = nleaf;
+    ell = 1;
+    while (n > 1) {
+        int nn = (n + 3) >> 2;
+        ell++;
+        for (int j = 0; j < nn; j++) {
+            int nch = n - (j << 2);
+            if (nch > 4) nch = 4;
+            for (int i = 0; i < 64; i++)
+                A[25 + i] = (i < nch * 16) ? cv[j * 64 + i] : 0;
+            md6core_node(A, ell, j, nn == 1, 4096 - nch * 1024);
+            for (int i = 0; i < 16; i++) cv[j * 16 + i] = A[1737 + i];
+        }
+        n = nn;
+    }
 
-    /* Extract C[12..15] = A[1749..1752] (last 4 ulong = 256-bit digest).
-     * MD6 output is BE ulong; we expand to 8 uint32 LE for compact-table
-     * probe consistency (matches slab kernel's bswap64-then-split-to-uint
-     * pattern at gpu_md6256unsalted.cl:198-202). */
-    ulong C0 = A[1749], C1 = A[1750], C2 = A[1751], C3 = A[1752];
-    ulong s0 = bswap64(C0); digest_words[0] = (uint)s0; digest_words[1] = (uint)(s0 >> 32);
-    ulong s1 = bswap64(C1); digest_words[2] = (uint)s1; digest_words[3] = (uint)(s1 >> 32);
-    ulong s2 = bswap64(C2); digest_words[4] = (uint)s2; digest_words[5] = (uint)(s2 >> 32);
-    ulong s3 = bswap64(C3); digest_words[6] = (uint)s3; digest_words[7] = (uint)(s3 >> 32);
+    /* The digest is the last 4 words of the final C, A[1749..1752], each a
+     * big-endian ulong; expand to 8 LE uint32 for the compact-table probe. */
+    ulong s0 = bswap64(A[1749]); digest_words[0] = (uint)s0; digest_words[1] = (uint)(s0 >> 32);
+    ulong s1 = bswap64(A[1750]); digest_words[2] = (uint)s1; digest_words[3] = (uint)(s1 >> 32);
+    ulong s2 = bswap64(A[1751]); digest_words[4] = (uint)s2; digest_words[5] = (uint)(s2 >> 32);
+    ulong s3 = bswap64(A[1752]); digest_words[6] = (uint)s3; digest_words[7] = (uint)(s3 >> 32);
 }
 
 /* Per-lane state struct: 32-byte MD6-256 digest exposed as 8 LE uint32.

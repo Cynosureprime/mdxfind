@@ -155,6 +155,35 @@
 #define WOFF_HEAD(raw, wlen)    ((WOFF_HEAD_RAW(raw) == 0u) ? (wlen) \
                                   : (int)(WOFF_HEAD_RAW(raw) - 1u))
 
+/* A (word, rule) pair whose candidate could pass GPU_RULE_CPU_LIMIT (2000)
+ * bytes at any step is the CPU's, not the device's: the host runs it with its
+ * own engine, to MAXLINE, and this kernel must not hash it -- a buffer clamp
+ * here would hash it shortened and it would never be found.  The candidate
+ * never exceeds G * hlen + (literals + mask + dots) + tlen, and the host
+ * stores G and budget = 2000 - the middle term per rule.  procjob makes the
+ * same test (gpu_rule_to_cpu / c23_memb, mdxfind.c), so each pair is hashed
+ * exactly once.
+ *
+ * Where the numbers live: the rule program BEGINS with a table, before any
+ * bytecode (every rule_offset points past it), of 4-byte entries
+ * [G][budget lo][budget hi][0].  Entry 0 is the whole program's -- the largest
+ * G of any rule, 0 when some rule is unbounded, and the smallest budget -- and
+ * entry 1 + rule_idx is that rule's, G == 0 meaning every pair of the rule is
+ * the CPU's.  A separate table, not a header beside each rule, so the bytecode
+ * the walker reads stays exactly as compact as before.
+ *
+ * WORD_ALL_GPU: a word that passes entry 0 passes every rule -- every normal
+ * word -- and needs no per-rule look.  RULE_TO_CPU: the per-rule test.  Never
+ * evaluate it for the synthetic no-rule entry. */
+#define WORD_ALL_GPU(prog, hlen, tlen)                                       \
+    ((prog)[0] != 0 &&                                                       \
+     (int)(prog)[0] * (hlen) + (tlen) <=                                     \
+     ((int)(prog)[1] | ((int)(prog)[2] << 8)))
+#define RULE_TO_CPU(prog, ridx, hlen, tlen)                                  \
+    ((prog)[4u + 4u * (ridx)] == 0 ||                                        \
+     (int)(prog)[4u + 4u * (ridx)] * (hlen) + (tlen) >                       \
+     ((int)(prog)[5u + 4u * (ridx)] | ((int)(prog)[6u + 4u * (ridx)] << 8)))
+
 typedef struct {
     ulong compact_mask;       /*  0: hash table mask */
     ulong mask_start;         /*  8: mask keyspace offset */

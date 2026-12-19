@@ -179,6 +179,8 @@
 #define RULE_OP_DIV_INSERT  0xc1
 #define RULE_OP_CHR_ADD     0xc0
 #define RULE_OP_REPLACE_NTH 0x8a
+#define RULE_OP_INSERT_STRING 0x8b
+#define RULE_INSERT_STRING_END 0xff
 
 /* Rule-walker scratch in ELEMENTS; host injects -D RULE_BUF_MAX from
  * GPU_RULES_WALKER_BUF_ELEMS (gpujob.h).  Fallback only.  LIMIT is MAX-15
@@ -388,6 +390,28 @@ static int apply_rule_thread(device const uchar *prog, thread uchar *buf, int le
                     if (nth-- == 0) { buf[j] = to; break; }
                 }
                 k += 4;
+                break;
+            }
+            case RULE_OP_INSERT_STRING: {
+                /* hashcat 8.1.0 `AN"STR"`: op, position, length, then STR.
+                 * Insert STR at position arg1-1, or append when the position
+                 * is RULE_INSERT_STRING_END (`z`); position == length appends
+                 * and a position past the end is a no-op, as for `i`.  Mirrors
+                 * ruleproc.c RULE_OP_INSERT_STRING (slow path): clamped at
+                 * RULE_BUF_LIMIT, which the CPU-route bound keeps out of reach. */
+                int p1 = (int)prog[k + 1];
+                int x = (int)prog[k + 2];
+                int pos = (p1 == RULE_INSERT_STRING_END) ? len : p1 - 1;
+                if (pos >= 0 && pos <= len) {
+                    int n = x;
+                    if (len + n > RULE_BUF_LIMIT) n = RULE_BUF_LIMIT - len;
+                    if (n > 0) {
+                        for (int j = len - 1; j >= pos; j--) buf[j + n] = buf[j];
+                        for (int j = 0; j < n; j++) buf[pos + j] = prog[k + 3 + j];
+                        len += n;
+                    }
+                }
+                k += 3 + x;
                 break;
             }
             case RULE_OP_INC: {
@@ -1275,6 +1299,17 @@ void cand_rules_phase0(device uchar         *payload,
 #endif
     uint rpos = rule_offset[rule_idx];
     int is_no_rule = (rule_program[rpos] == 0);
+    /* GPU_RULE_CPU_LIMIT: a pair that could outgrow 2000 bytes is the CPU's;
+     * it emits no slot, as a rejection does.  Same head/tail split as the
+     * template, so the host's test agrees.  See RULE_TO_CPU in
+     * metal_common.metal. */
+    {
+        int ka_hlen = WOFF_HEAD(word_offset[word_idx], wlen);
+        if (ka_hlen > wlen) ka_hlen = wlen;
+        if (!is_no_rule &&
+            !WORD_ALL_GPU(rule_program, ka_hlen, wlen - ka_hlen) &&
+            RULE_TO_CPU(rule_program, rule_idx, ka_hlen, wlen - ka_hlen)) KA_SKIP;
+    }
 #ifdef GPU_U32_WALKER_PRESENT
     /* The second half of rule_offset holds the UTF-32 stream offset plus the
      * two capability bits, based at params.num_masks -- 0 on every byte-mode

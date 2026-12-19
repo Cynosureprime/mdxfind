@@ -2128,7 +2128,10 @@ U32_SI int apply_rule32(U32_GLOBAL const uint *prog,
                 for (j = 0; j < len; j++) {
                     uint ch = buf[j];
                     if (u32_class_match(cb, ch)) { z = 0; continue; }
-                    if (u32_lower(ch, turkish, ct) != ch) { z = 1; continue; }
+                    /* john's e?C, as the byte engine and applyrule32 run it:
+                     * the first character after a separator is uppercased,
+                     * every later one lowercased.  An uppercase letter inside
+                     * a word is lowered, not kept. */
                     if (!z) { buf[j] = u32_upper(ch, turkish, ct); z = 1; }
                     else buf[j] = u32_lower(ch, turkish, ct);
                 }

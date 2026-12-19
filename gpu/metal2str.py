@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Convert .metal kernel source to C string header for embedding.
 
-$Revision: 1.2 $
+$Revision: 1.3 $
 $Log: metal2str.py,v $
+Revision 1.3  2026/12/13 04:20:07  dlr
+Mask placeholders, phase 3: ?w/?W/?q patterns run on the GPU. gpu_mask_seg.inc is the one segment-assembly body for OpenCL and Metal (inlined into the template _str.h by cl2str.py/metal2str.py); a 2-byte head field; GPU candidates up to 1024 bytes (GPU_CAND_MAX, per-op gpu_cand_max), longer ones and rule growth past 2000 bytes per entry to the CPU; per-entry -k key skip on the CPU; hit replay through mask_ph_render; a device overflow counter that is fatal if nonzero. Under -E a pattern with ?q goes to the builder, with the key in the local part.
+
 Revision 1.2  2026/09/14 19:28:58  dlr
 Same keyword split as cl2str.py, for the same reason and verified the same way: the generated header round-trips to the source byte-identically.
 
@@ -27,17 +30,23 @@ Both paths embed identical Metal source; the only difference is whether the
 Metal driver JITs at process start (JIT path) or loads pre-compiled AIR
 linked into a metallib (offline path).
 """
-import sys, os, glob
+import sys, os, glob, re
 
 # RCS keywords, and why this exists.
 #
-# A hand-authored kernel source MUST carry the $Revision: 1.2 $ / $Log: metal2str.py,v $
-# A hand-authored kernel source MUST carry the $Revision$ / Revision 1.2  2026/09/14 19:28:58  dlr
-# A hand-authored kernel source MUST carry the $Revision$ / Same keyword split as cl2str.py, for the same reason and verified the same way: the generated header round-trips to the source byte-identically.
-# A hand-authored kernel source MUST carry the $Revision$ / stanza, and
+# A hand-authored kernel source MUST carry the $Revision: 1.3 $ / $Log: metal2str.py,v $
+# A hand-authored kernel source MUST carry the $Revision: 1.2 $ / Revision 1.3  2026/12/13 04:20:07  dlr
+# A hand-authored kernel source MUST carry the $Revision: 1.2 $ / Mask placeholders, phase 3: ?w/?W/?q patterns run on the GPU. gpu_mask_seg.inc is the one segment-assembly body for OpenCL and Metal (inlined into the template _str.h by cl2str.py/metal2str.py); a 2-byte head field; GPU candidates up to 1024 bytes (GPU_CAND_MAX, per-op gpu_cand_max), longer ones and rule growth past 2000 bytes per entry to the CPU; per-entry -k key skip on the CPU; hit replay through mask_ph_render; a device overflow counter that is fatal if nonzero. Under -E a pattern with ?q goes to the builder, with the key in the local part.
+# A hand-authored kernel source MUST carry the $Revision: 1.2 $ /
+# A hand-authored kernel source MUST carry the $Revision: 1.3 $ / Revision 1.2  2026/09/14 19:28:58  dlr
+# A hand-authored kernel source MUST carry the $Revision: 1.3 $ / Same keyword split as cl2str.py, for the same reason and verified the same way: the generated header round-trips to the source byte-identically.
+# A hand-authored kernel source MUST carry the $Revision: 1.3 $ / stanza, and
 # this script copies the source verbatim into a C string literal.  RCS then
 # expands those keywords INSIDE THE LITERAL when the generated header is
 # checked in, and a multi-line $Log: metal2str.py,v $
+# checked in, and a multi-line Revision 1.3  2026/12/13 04:20:07  dlr
+# checked in, and a multi-line Mask placeholders, phase 3: ?w/?W/?q patterns run on the GPU. gpu_mask_seg.inc is the one segment-assembly body for OpenCL and Metal (inlined into the template _str.h by cl2str.py/metal2str.py); a 2-byte head field; GPU candidates up to 1024 bytes (GPU_CAND_MAX, per-op gpu_cand_max), longer ones and rule growth past 2000 bytes per entry to the CPU; per-entry -k key skip on the CPU; hit replay through mask_ph_render; a device overflow counter that is fatal if nonzero. Under -E a pattern with ?q goes to the builder, with the key in the local part.
+# checked in, and a multi-line
 # checked in, and a multi-line Revision 1.2  2026/09/14 19:28:58  dlr
 # checked in, and a multi-line Same keyword split as cl2str.py, for the same reason and verified the same way: the generated header round-trips to the source byte-identically.
 # checked in, and a multi-line expansion drops the closing quote off the
@@ -72,6 +81,19 @@ def defang_rcs(escaped):
 def convert(src, dst):
     with open(src, 'r') as f:
         lines = f.readlines()
+    # `#include "name.inc"` is inlined from the source's own directory: the
+    # JIT compiles one string and has no include path.  gpu_mask_seg.inc is
+    # shared this way by the OpenCL and Metal templates.
+    inc = re.compile(r'^\s*#include\s+"([^"/]+\.inc)"\s*$')
+    out_lines = []
+    for line in lines:
+        m = inc.match(line)
+        if m:
+            with open(os.path.join(os.path.dirname(os.path.abspath(src)), m.group(1))) as f:
+                out_lines.extend(f.readlines())
+        else:
+            out_lines.append(line)
+    lines = out_lines
 
     varname = os.path.basename(dst).replace('.h', '').replace('-', '_')
 

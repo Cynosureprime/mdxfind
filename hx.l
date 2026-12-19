@@ -51,6 +51,7 @@ extern int hx_diag_count;   /* defined in hx.c */
  /* ---- literals ---- */
 "-"[0-9]+           { yylval.num = strtol(yytext, NULL, 10); return NUMBER; }
 [0-9]+              { yylval.num = strtol(yytext, NULL, 10); return NUMBER; }
+"-"?0[xX][0-9a-fA-F]+ { yylval.num = strtoll(yytext, NULL, 16); return NUMBER; }
 
 \"([^\"\n\\]|\\.)*\" {
                       /* strip quotes, handle backslash escapes */

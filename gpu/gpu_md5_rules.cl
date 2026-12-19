@@ -112,6 +112,8 @@
 #define RULE_OP_DIV_INSERT  0xc1
 #define RULE_OP_CHR_ADD     0xc0
 #define RULE_OP_REPLACE_NTH 0x8a
+#define RULE_OP_INSERT_STRING 0x8b
+#define RULE_INSERT_STRING_END 0xff
 
 /* Rule-walker scratch, in ELEMENTS not bytes.
  *
@@ -129,12 +131,10 @@
  * RULE_BUF_LIMIT is 15 BELOW the allocation, not 1: it covers a NUL and the
  * n+1 boundary conditions in the per-op bounds checks.
  *
- * Exceeding the limit is DEFINED behaviour, not an error -- the rule does what
- * it can, stops, and whatever was generated becomes the candidate.  The CPU
- * engine does the same at MAXLINE.  The two limits differ, so GPU and CPU
- * candidates diverge above this one; `-G none` is the answer when CPU-exact
- * output is required.  Nothing is checked about what a rule can PRODUCE; the
- * only length check anywhere is the input-word gate.
+ * The clamps below never fire on a pair the device keeps: every pair whose
+ * candidate could pass GPU_RULE_CPU_LIMIT (2000, below this limit) is skipped
+ * by the kernel and run by the CPU -- see RULE_TO_CPU in gpu_common.cl and
+ * gpujob.h.  They stay as a bound on the buffer, not as a semantics.
  */
 #ifndef RULE_BUF_MAX
 #define RULE_BUF_MAX   2048
@@ -1167,6 +1167,28 @@ static int apply_rule(__global const uchar *prog, uchar *buf, int len)
                     if (nth-- == 0) { buf[j] = to; break; }
                 }
                 k += 4;
+                break;
+            }
+            case RULE_OP_INSERT_STRING: {
+                /* hashcat 8.1.0 `AN"STR"`: op, position, length, then STR.
+                 * Insert STR at position arg1-1, or append when the position
+                 * is RULE_INSERT_STRING_END (`z`); position == length appends
+                 * and a position past the end is a no-op, as for `i`.  Mirrors
+                 * ruleproc.c RULE_OP_INSERT_STRING (slow path): clamped at
+                 * RULE_BUF_LIMIT, which the CPU-route bound keeps out of reach. */
+                int p1 = (int)prog[k + 1];
+                int x = (int)prog[k + 2];
+                int pos = (p1 == RULE_INSERT_STRING_END) ? len : p1 - 1;
+                if (pos >= 0 && pos <= len) {
+                    int n = x;
+                    if (len + n > RULE_BUF_LIMIT) n = RULE_BUF_LIMIT - len;
+                    if (n > 0) {
+                        for (int j = len - 1; j >= pos; j--) buf[j + n] = buf[j];
+                        for (int j = 0; j < n; j++) buf[pos + j] = prog[k + 3 + j];
+                        len += n;
+                    }
+                }
+                k += 3 + x;
                 break;
             }
             case RULE_OP_DIV_INSERT: {

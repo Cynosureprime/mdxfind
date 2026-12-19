@@ -228,10 +228,10 @@ int Neon;
 #define bswap_64(x) __builtin_bswap64(x)
 #endif
 
-char *Version = "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.709 2026/12/09 18:58:09 dlr Exp dlr $";
+char *Version = "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.716 2026/12/19 03:35:37 dlr Exp dlr $";
 
 /* Parse the RCS revision out of Version[] for use as the GPU kernel cache
- * version stamp. Layout: "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.709 2026/12/09 18:58:09 dlr Exp dlr $".
+ * version stamp. Layout: "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.716 2026/12/19 03:35:37 dlr Exp dlr $".
  * Returns a pointer to a static buffer; safe to call multiple times. */
 __attribute__((unused)) const char *mdxfind_rev_string(void) {
     static char rev[32] = {0};
@@ -249,6 +249,27 @@ __attribute__((unused)) const char *mdxfind_rev_string(void) {
 }
 /*
  * $Log: mdxfind.c,v $
+ * Revision 1.716  2026/12/19 03:35:37  dlr
+ * gpu_seg_run is defined in every configuration, not only OPENCL_GPU/METAL_GPU: gpu/gpu_u32_host.c reads it and is compiled into every build, including the FreeBSD one, whose Makefile compiles that object without the GPU define, so the 1.715 release build failed there with an undeclared identifier. A CPU-only build reads 0. gpu_u32_host.h declares it.
+ *
+ * Revision 1.715  2026/12/19 03:01:40  dlr
+ * -a applies the rule to the dotless local part of the whole word. tline was filled from the raw word before the dot strip, and orig_len then cut it at the dotless length, so from 1.645 -a -r u on Fr.edS@gmail.com ruled "Fr.ed" and lost the S. The local is now copied from job->line after the strip. Verified on Linux x86_64, -G none: -a -r u on Fr.edS@gmail.com gives FREDS@gmail.com and every dot placement of it.
+ *
+ * Revision 1.714  2026/12/13 06:21:50  dlr
+ * -E and -a with mask placeholders run on the GPU. The entry carries the domain after the word and key; segment 0xFC places it after the pattern and before a plain -k key, the CPU order, and ?q stays in the local part. The pack site splits at @ like procjob (-a packs the local part without dots; the dot allowance rides the program). The admit gate takes -k for placeholder runs under -E/-a; the per-key CPU filters count the domain. Placeholder runs get the GPU self-test on the first GPU pair.
+ *
+ * Revision 1.713  2026/12/13 04:20:16  dlr
+ * Mask placeholders, phase 3: ?w/?W/?q patterns run on the GPU. gpu_mask_seg.inc is the one segment-assembly body for OpenCL and Metal (inlined into the template _str.h by cl2str.py/metal2str.py); a 2-byte head field; GPU candidates up to 1024 bytes (GPU_CAND_MAX, per-op gpu_cand_max), longer ones and rule growth past 2000 bytes per entry to the CPU; per-entry -k key skip on the CPU; hit replay through mask_ph_render; a device overflow counter that is fatal if nonzero. Under -E a pattern with ?q goes to the builder, with the key in the local part.
+ *
+ * Revision 1.712  2026/12/13 02:05:25  dlr
+ * Mask placeholders, phase 2: the CPU builder. mask_ph_render builds any ?w/?W/?q pattern (one pair per plain pattern), computing the exact length first; a candidate over MAXLINE is not built but counted and reported at the end of the run. ?W gives the bytes rule t gives, after the rule (UTF-32 engine under -8). ?q is the -k key, repeated keys are the same key, mask outer and key inner. A run with a builder pattern runs on the CPU. -E reserves room for the longest side over all pairs; each Mask line prints once.
+ *
+ * Revision 1.711  2026/12/13 01:35:22  dlr
+ * Mask placeholders, phase 1: ?w, ?W and ?q parse in -n/-N masks (radix 1, refused in brute force and without -k for ?q). With a placeholder in either option the pattern is the -N text then the -n text. A pattern with one ?w, no ?W, and ?q absent or last is rewritten to the equivalent -N/-n/-k run; any other placeholder pattern is not yet supported. A -n/-N mask over the 16 positions per side the GPU takes runs on the CPU instead of exiting: the GPU is turned off for an unquantified mask, and oversize quantified pairs are CPU-only while the others stay on the GPU. -N and -n setup share mask_opt_side().
+ *
+ * Revision 1.710  2026/12/12 23:57:39  dlr
+ * GPU rules: a word/rule pair whose candidate could pass 2000 bytes at any step is skipped on the device and run by the CPU, so no candidate is hashed shortened. gpu_rule_peak_bound / rule32_peak_bound give each rule a length bound (G*head + A, A including literals, the longest mask and -a dots); the bounds ride in a table at the front of the rule program; procjob runs the CPU-route pairs (C2.3 per-word membership copy, per-key filter under -k).
+ *
  * Revision 1.709  2026/12/09 18:58:09  dlr
  * Release revision. mdxmain.c 1.40: a slow GPU-capable hash type run with no GPU in use spreads a short wordlist over every CPU thread. ruleproc.c 1.55: under -8, an inline # comment in an -R base rule no longer comments out the multiplier rule.
  *
@@ -5409,6 +5430,81 @@ extern int gpu_u32_membership_prefilter(const unsigned char *byte_prog,
                                         const uint32_t *byte_offs, int n_rules);
 #endif
 
+/* Placeholder runs on the GPU: see GPU_CAND_MAX in gpujob.h.  gpu_seg_run is
+ * defined in every configuration: gpu/gpu_u32_host.c reads it and is compiled
+ * into CPU-only builds too, where it stays 0. */
+int gpu_seg_run = 0;
+#if defined(OPENCL_GPU) || defined(METAL_GPU)
+unsigned char gpu_seg_prog[256];
+const struct MaskExp *gpu_seg_exp = NULL;
+
+/* The longest placeholder candidate op's device route builds.  The
+ * MAKE_MD5PASS family runs through codegen kernel B, which has no segment
+ * form, so it builds none: every candidate of those types is the CPU's. */
+int gpu_cand_max(int op)
+{
+  return gpu_codegen_kernelb_family_md5pass_eligible(op) ? 0 : GPU_CAND_MAX;
+}
+
+void gpu_seg_ovf_check(unsigned int n, int dev, const char *backend,
+                       const char *file, int line)
+{
+  char hn[256] = "unknown";
+  if (!n) return;
+  mdx_gethostname(hn, sizeof(hn));
+  fprintf(stderr, "FATAL: %s:%d %s GPU[%d] on %s: %u placeholder candidate%s "
+          "longer than the host's bound allowed (cap %d); the device and "
+          "procjob disagree on which candidates are the GPU's\n",
+          file, line, backend, dev, hn, n, n == 1 ? "" : "s", GPU_CAND_MAX);
+  exit(1);
+}
+
+/* Hit replay of a placeholder run: line holds the rule's output (wl bytes,
+ * under -a already dotted); rebuild the candidate for mask index idx and key
+ * in place, as procjob builds it (mask_ph_render, the -E/-a domain, then the
+ * -k key when there is no ?q).  Returns the length, or -1 when it exceeds
+ * cap.  ?W is ASCII here: -8 with ?W never reaches the device
+ * (mask_pair_cpu_only). */
+int gpu_seg_replay(unsigned long long idx, char *line, int wl,
+                   const char *key, int kl, const char *dom, int dl, int cap)
+{
+  static __thread char *rb = NULL;   /* digits | toggled word | candidate */
+  const struct MaskExp *e = gpu_seg_exp;
+  char *dg, *tg, *out;
+  long long L;
+  int i;
+  if (!e || !e->ph || wl < 0 || wl > MAXLINE) return -1;
+  if (!rb && !(rb = malloc(MAX_MASK_POS + 2 * (size_t)MAXLINE + 64))) {
+    fprintf(stderr, "FATAL: %s:%d out of memory for the placeholder replay\n",
+            __FILE__, __LINE__);
+    exit(1);
+  }
+  dg = rb; tg = dg + MAX_MASK_POS; out = tg + MAXLINE;
+  mask_expand_into(idx, e->pat, e->len, dg);
+  for (i = 0; i < wl; i++) {
+    char c = line[i];
+    tg[i] = ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) ? c ^ 0x20 : c;
+  }
+  L = mask_ph_render(e->pat, e->len, e->ph, dg, line, wl, tg, wl, key, kl,
+                     out, cap);
+  if (L < 0) return -1;
+  if (dl > 0) {
+    if (L + dl > cap) return -1;
+    memcpy(out + L, dom, dl);
+    L += dl;
+  }
+  if (!e->ph->nQ && Keys) {
+    if (L + kl > cap) return -1;
+    memcpy(out + L, key, kl);
+    L += kl;
+  }
+  memcpy(line, out, (size_t)L);
+  return (int)L;
+}
+#endif
+
+unsigned int  *gpu_rule_cpu_bound = NULL;   /* see GPU_RULE_CPU_LIMIT, gpujob.h */
+int gpu_rule_cpu_gmax = 0, gpu_rule_cpu_bmin = -1;
 unsigned char *gpu_rule_membership = NULL;  /* membership[i]==1 if rule i is GPU-eligible.
                                               Indexed by original Rules[] order (0..Numrules-1).
                                               Synthetic `:` does NOT appear here (no Rules[] entry).
@@ -11141,6 +11237,9 @@ int              MaskLen;
 int              MaskPrepend;
 unsigned long long MaskTotal;
 unsigned long long MaskChunkSize;
+int              MaskPhRun = 0;
+atomic_ullong    MaskPhOverlong, MaskPhLongest;
+int              MaskReserveLen = 0;
 
 /* The AMD-portable 1-D NDRange ceiling, shared by every producer that sizes a
  * GPU dispatch.  Raising it above 2^31 was tried in BF Phase 1.7 and rejected
@@ -11265,10 +11364,12 @@ static int parse_char_class(const char *p, struct MaskClass *mc) {
  * feedback_external_failures_are_fatal.md: external/input failures must
  * never silently degrade. */
 /* q == NULL refuses a quantifier; otherwise q[i] receives position i's
- * repeat range ({1,1} when it has none) and *nquant how many carry one. */
+ * repeat range ({1,1} when it has none) and *nquant how many carry one.
+ * allow_ph admits the word placeholders ?w ?W ?q (MASK_PH_*, radix 1); only
+ * -n and -N have a word to place, so every other mask refuses them. */
 int parse_mask_quant(const char *s, struct MaskPos *pattern, int *len_out,
                      unsigned long long *total_out, struct MaskQuant *q,
-                     int *nquant) {
+                     int *nquant, int allow_ph) {
     const char *orig = s;
     int plen = 0, nq = 0;
     unsigned long long total = 1;
@@ -11285,6 +11386,21 @@ int parse_mask_quant(const char *s, struct MaskPos *pattern, int *len_out,
                 case 'b': classid = MASK_CLASS_b; s++; break;
                 case 'h': classid = MASK_CLASS_h; s++; break;
                 case 'H': classid = MASK_CLASS_H; s++; break;
+                case 'w': case 'W': case 'q':
+                    if (!allow_ph) {
+                        fprintf(stderr, "?w, ?W and ?q need a word list; a "
+                                "brute-force mask has none. Give a word list "
+                                "with -n/-N instead.\n");
+                        return -1;
+                    }
+                    pattern[plen].classid = *s == 'w' ? MASK_PH_WORD
+                                          : *s == 'W' ? MASK_PH_TOGGLE
+                                          : MASK_PH_KEY;
+                    pattern[plen].literal = 0;
+                    if (q) { q[plen].lo = 1; q[plen].hi = 1; }
+                    plen++;
+                    s++;
+                    continue;
                 case '?': /* literal ? */
                     pattern[plen].classid = MASK_LITERAL;
                     pattern[plen].literal = '?';
@@ -11431,7 +11547,25 @@ int parse_mask_quant(const char *s, struct MaskPos *pattern, int *len_out,
 
 int parse_mask_into(const char *s, struct MaskPos *pattern, int *len_out,
                            unsigned long long *total_out) {
-    return parse_mask_quant(s, pattern, len_out, total_out, NULL, NULL);
+    return parse_mask_quant(s, pattern, len_out, total_out, NULL, NULL, 0);
+}
+
+/* Length of the mask token at s, in the syntax parse_mask_quant reads: ?x,
+ * ?[...], ?{...} or one literal byte.  *ph is 'w', 'W' or 'q' for a word
+ * placeholder, else 0, so a w inside ?[...] is never taken for one. */
+int mask_tok(const char *s, int *ph) {
+    static struct MaskClass scratch;    /* option parsing is single-threaded */
+    const char *e;
+    *ph = 0;
+    if (s[0] != '?' || !s[1]) return 1;
+    switch (s[1]) {
+        case 'w': case 'W': case 'q': *ph = s[1]; return 2;
+        case '[': return 2 + parse_char_class(s + 2, &scratch);
+        case '{':
+            e = strchr(s, '}');
+            return e ? (int)(e - s) + 1 : (int)strlen(s);
+        default: return 2;
+    }
 }
 
 /* Write a parsed mask back as mask text, for the run's own report: the
@@ -11447,6 +11581,9 @@ int mask_render(const struct MaskPos *p, int len, char *buf, int bufsz)
         if (c == MASK_LITERAL) {
             if (p[i].literal == '?') MR_PUT('?');
             MR_PUT(p[i].literal);
+        } else if (c < 0) {
+            MR_PUT('?');
+            MR_PUT(c == MASK_PH_WORD ? 'w' : c == MASK_PH_TOGGLE ? 'W' : 'q');
         } else if (c >= 0 && c < MASK_CUSTOM_0) {
             MR_PUT('?'); MR_PUT(letters[c]);
         } else {
@@ -11524,6 +11661,7 @@ int mask_expand_list(const struct MaskPos *pattern, int len,
         e = &v[n];
         e->pat = pool + (size_t)n * MAX_MASK_POS;
         e->len = 0;
+        e->ph = NULL;
         for (i = 0; i < len; i++)
             for (k = 0; k < cnt[i]; k++)
                 e->pat[e->len++] = pattern[i];
@@ -11534,7 +11672,7 @@ int mask_expand_list(const struct MaskPos *pattern, int len,
             int j;
             suf[e->len] = u128_of(1);
             for (j = e->len - 1; j >= 0; j--) {
-                unsigned long long kc = e->pat[j].classid == MASK_LITERAL ? 1ULL
+                unsigned long long kc = e->pat[j].classid < 0 ? 1ULL
                     : (unsigned long long)MaskClasses[e->pat[j].classid].count;
                 if (u128_mul64(suf[j + 1], kc, &suf[j])) {
                     fprintf(stderr, "FATAL: %s:%d an expanded mask has more "
@@ -11556,7 +11694,7 @@ int mask_expand_list(const struct MaskPos *pattern, int len,
                                            u128_lo(suf[j]) > MASK_PART_MAX); j++) ;
                 pre = u128_of(1);
                 for (k = 0; k < j; k++)
-                    if (u128_mul64(pre, e->pat[k].classid == MASK_LITERAL ? 1ULL
+                    if (u128_mul64(pre, e->pat[k].classid < 0 ? 1ULL
                             : (unsigned long long)MaskClasses[e->pat[k].classid].count,
                             &pre) || !u128_fits64(pre)) {
                         fprintf(stderr, "FATAL: %s:%d an expanded mask needs "
@@ -11588,6 +11726,42 @@ int mask_expand_list(const struct MaskPos *pattern, int len,
     *out = v;
     *sum_out = sum;
     return n;
+}
+
+/* Build one placeholder candidate into out: a class or literal position
+ * takes its byte from digits (mask_expand_into over the same pattern), ?w the
+ * word, ?W the toggled word, ?q the key.  The length is computed first; over
+ * cap nothing is written and -length is returned, so a candidate is never
+ * cut short.  The one builder for every site that makes these candidates. */
+long long mask_ph_render(const struct MaskPos *seg, int nseg,
+                         const struct MaskPh *ph, const char *digits,
+                         const char *w, int wl, const char *wt, int wtl,
+                         const char *key, int kl, char *out, long long cap)
+{
+    long long L = (long long)ph->F + (long long)ph->nW * wl
+                + (long long)ph->nWt * wtl + (long long)ph->nQ * kl;
+    char *d = out;
+    int i;
+    if (L > cap) return -L;
+    for (i = 0; i < nseg; i++) {
+        switch (seg[i].classid) {
+        case MASK_PH_WORD:   memcpy(d, w, wl); d += wl; break;
+        case MASK_PH_TOGGLE: memcpy(d, wt, wtl); d += wtl; break;
+        case MASK_PH_KEY:    memcpy(d, key, kl); d += kl; break;
+        default:             *d++ = digits[i]; break;
+        }
+    }
+    return L;
+}
+
+/* A placeholder candidate over MAXLINE: counted, the longest kept, for the
+ * end-of-run report.  Rare, so atomics are cheap enough. */
+void mask_ph_overlong(long long want, unsigned long long n)
+{
+    unsigned long long w = (unsigned long long)want, cur;
+    atomic_fetch_add(&MaskPhOverlong, n);
+    cur = atomic_load(&MaskPhLongest);
+    while (w > cur && !atomic_compare_exchange_weak(&MaskPhLongest, &cur, w)) ;
 }
 
 /* Legacy wrapper for code that still uses the global MaskPattern */
@@ -15306,6 +15480,24 @@ static void selftest_build(const int *ops, int nops, int nbf)
   int prelen = 0, applen = 0, i, w, saved_maxiter = Maxiter;
   int saved_precheck = Precheck_maxlen;
   uint32_t r = 0x5eed1234u;
+  /* A placeholder run: the test words go through the pair the device holds
+   * first (gpu_seg_exp, set by mdxmain.c before this runs), as the entries
+   * procjob packs, with the run's first key; mask index 0. */
+  const struct MaskExp *phe = NULL;
+  char *phbuf = NULL;               /* digits | local | toggled local */
+  const char *phkey = NULL;
+  int phkl = 0;
+#if defined(OPENCL_GPU) || defined(METAL_GPU)
+  if (MaskPhRun && gpu_seg_run && gpu_seg_exp && gpu_seg_exp->ph) {
+    phe = gpu_seg_exp;
+    if (Keys && Keycount) { phkl = (unsigned char)Keys[0]; phkey = Keys + 1; }
+    if (!(phbuf = malloc(MAX_MASK_POS + 2 * 256))) {
+      fprintf(stderr, "FATAL %s:%d: out of memory for the GPU self-test\n", __FILE__, __LINE__);
+      exit(1);
+    }
+    mask_expand_into(0, phe->pat, phe->len, phbuf);
+  }
+#endif
 
   if (nops <= 0) return;
   plain = malloc(MAXLINE + 16);
@@ -15375,6 +15567,35 @@ static void selftest_build(const int *ops, int nops, int nbf)
     Selftest_cap_over = 0;
     for (w = 0; w < (nbf ? nbf : SELFTEST_WORDS); w++) {
       int plen;
+#if defined(OPENCL_GPU) || defined(METAL_GPU)
+      if (phe && !nbf) {
+        /* Built as procjob builds it: the pattern from the local part (-a
+         * without its dots), then the domain, then a -k run's key.  A word
+         * whose candidate the device would not take is left out of the
+         * test, exactly as the pack site leaves it out of a batch. */
+        char *lw = phbuf + MAX_MASK_POS, *tg = lw + 256;
+        int head = (Email || EmailLocal) ? SELFTEST_LOCAL : lens[w];
+        int ll = 0, dl = lens[w] - head, x;
+        long long L;
+        for (x = 0; x < head; x++)
+          if (!Email || words[w][x] != '.') lw[ll++] = words[w][x];
+        for (x = 0; x < ll; x++) {
+          char c = lw[x];
+          tg[x] = ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) ? c ^ 0x20 : c;
+        }
+        st->wlen[w] = 0;
+        if (!mask_ph_gpu(phe->ph, mask_ph_nq(phe->ph), ll, phkl, dl,
+                         gpu_cand_max(op)))
+          continue;
+        L = mask_ph_render(phe->pat, phe->len, phe->ph, phbuf, lw, ll, tg, ll,
+                           phkey, phkl, plain, MAXLINE);
+        if (L < 0) continue;
+        memcpy(plain + L, words[w] + head, dl);
+        L += dl;
+        if (!phe->ph->nQ && phkey) { memcpy(plain + L, phkey, phkl); L += phkl; }
+        plen = (int)L;
+      } else
+#endif
       if (nbf) {
         plen = mask_expand_into((unsigned long long)w, MaskAppendPattern,
                                 MaskAppendLen, plain);
@@ -15403,7 +15624,9 @@ static void selftest_build(const int *ops, int nops, int nbf)
       continue;
     }
     if (st->nexp == 0) {
-      Selftest_why[op] = "its CPU code matches by string, not through the compact table";
+      Selftest_why[op] = phe ? "no test word's placeholder candidate is the device's, or "
+                               "its CPU code matches by string"
+                             : "its CPU code matches by string, not through the compact table";
       free(st->key); free(st->hashsalt); free(st);
       continue;
     }
@@ -15416,6 +15639,28 @@ static void selftest_build(const int *ops, int nops, int nbf)
       st->packed_pos = 2;
       st->nwords = 1;
       st->nbf = (uint32_t)nbf;
+    } else if (phe) {
+      /* Placeholder entries, [len16][local][key][domain][head16][key16]
+       * (gpujob.h GPU_CAND_MAX), for the words captured above. */
+      st->nwords = 0;
+      for (w = 0; w < SELFTEST_WORDS; w++) {
+        int head = (Email || EmailLocal) ? SELFTEST_LOCAL : lens[w];
+        int dl = lens[w] - head, ll = 0, t, x;
+        char *e;
+        if (!st->wlen[w]) continue;
+        st->woff[st->nwords++] = st->packed_pos;
+        e = st->packed + st->packed_pos + 2;
+        for (x = 0; x < head; x++)
+          if (!Email || words[w][x] != '.') e[ll++] = words[w][x];
+        if (phkl) memcpy(e + ll, phkey, phkl);
+        memcpy(e + ll + phkl, words[w] + head, dl);
+        t = ll + phkl + dl;
+        st->packed[st->packed_pos]     = (char)(t & 0xff);
+        st->packed[st->packed_pos + 1] = (char)(t >> 8);
+        e[t] = (char)ll; e[t + 1] = 0;
+        e[t + 2] = (char)phkl; e[t + 3] = 0;
+        st->packed_pos += 6 + t;
+      }
     } else {
       for (w = 0; w < SELFTEST_WORDS; w++) {
         st->woff[w] = st->packed_pos;
@@ -15455,6 +15700,7 @@ static void selftest_build(const int *ops, int nops, int nbf)
   Precheck_maxlen = saved_precheck;
   free(plain);
   free(keybuf);
+  free(phbuf);
 }
 
 /* Stop further GPU self-tests. A quantified -N/-n run changes the device's
@@ -15621,6 +15867,24 @@ int selftest_check(const struct selftest_op *st, const uint32_t *hits, int nhits
 }
 #endif /* GPU_ENABLED */
 
+/* ?W: the word with exactly the bytes rule t gives it -- ASCII letters
+ * XOR 0x20, or under -8 the UTF-32 engine when the word would take it.
+ * Returns the length, or -1 when t cannot run on the word. */
+static int mask_ph_toggle(const char *w, int wl, char *out)
+{
+  int x;
+  if (Utf32Rules && pick_engine(Word_enc, 1, 1) > 0) {
+    int nv = 1, r = applyrule_u32("t", w, wl, out, MAXLINE,
+                                  Utf32Locale == U32LOC_TR ? 1 : 0, &nv);
+    if (r != -2) return r < 0 ? -1 : r;
+  }
+  for (x = 0; x < wl; x++) {
+    char c = w[x];
+    out[x] = ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) ? c ^ 0x20 : c;
+  }
+  return wl;
+}
+
 MDXALIGN void procjob(void *dummy) {
 /* The confirm thread serves its own queue; every other worker the main one. */
 int confirm_q = (dummy == (void *)&Confirm_queue_tag);
@@ -15690,6 +15954,11 @@ char *linebuf, *linebuf2, *tsalt, *tline, *XMLline, *Origline;
 char *ukey;            /* stored user key during UJSLF/UJSLN walks */
 int Uklen = 0;         /* decoded length of the user in tsalt */
 char *rule_base;       /* Phase 4: cached rule output for mid-mask-cycle restore */
+/* ?w ?W ?q patterns: the digits of the current mask index, the word and its
+ * toggle, kept while the key loop places them (heap, one set per thread). */
+char *ph_digits = NULL, *ph_word = NULL, *ph_tog = NULL;
+int ph_wl = 0, ph_wtl = 0;
+long long ph_skip = 0;
 /* Phase 2 dot-insertion scratch.  A buffer of its own, not a borrowed one:
  * the first attempt used tline, which is the RULE ENGINE'S INPUT, filled once
  * per word and re-read by every apply -- so the dotted output fed straight
@@ -15750,6 +16019,11 @@ tsalt = malloc_lock(MAXLINE,memreason);
 ukey = malloc_lock(MAXLINE,memreason);
 tline = malloc_lock(MAXLINE + 16,memreason);
 rule_base = malloc_lock(MAXLINE + 16,memreason);  /* Phase 4 rules+masks restore */
+if (MaskPhRun) {
+  ph_digits = malloc_lock(MAX_MASK_POS + 16,memreason);
+  ph_word = malloc_lock(MAXLINE + 16,memreason);
+  ph_tog = malloc_lock(MAXLINE + 16,memreason);
+}
 email_buf = malloc_lock(MAXLINE + 16,memreason);  /* Phase 2 -a dot insertion */
 XMLline = malloc_lock(MAXLINE + 16,memreason);
 Origline = malloc_lock(MAXLINE + 16,memreason);
@@ -16210,7 +16484,7 @@ while (1) {
    * and the GPU was handed base 0 at the pack site.  Guarded on a mask being
    * configured because numeric mode carries Numbers in the same field. */
   const unsigned long long mask_base =
-      (MaskLen || MaskPrependLen || MaskAppendLen)
+      (MaskLen || MaskPrependLen || MaskAppendLen || MaskPhRun)
       ? (unsigned long long)job->MaskIndex : 0ULL;
   /* This job's masks. A quantified -n/-N run gives every job its pair, and
    * the globals then hold only the longest lengths (for reservations and
@@ -16218,11 +16492,19 @@ while (1) {
   const struct MaskPos *JPrePat = MaskPrependPattern, *JAppPat = MaskAppendPattern;
   int JPreLen = MaskPrependLen, JAppLen = MaskAppendLen;
   unsigned long long JAppTot = MaskAppendTotal;
+  const struct MaskPh *JPh = NULL;      /* a ?w ?W ?q pattern, on the append side */
   if (job->mpair) {
     JPrePat = job->mpair->pre->pat; JPreLen = job->mpair->pre->len;
     JAppPat = job->mpair->app->pat; JAppLen = job->mpair->app->len;
     JAppTot = job->mpair->app->total;
+    JPh = job->mpair->app->ph;
   }
+#if defined(OPENCL_GPU) || defined(METAL_GPU)
+  /* A placeholder pair on the GPU: its key copies and this type's longest
+   * device candidate (gpujob.h GPU_CAND_MAX). */
+  int ph_nq = JPh ? mask_ph_nq(JPh) : 0;
+  int ph_cap = JPh ? gpu_cand_max(job->op) : 0;
+#endif
   if (saltsnap && TYPESALT(job->op) && !TYPEDONE(job->op)) {
     if (Typehashsalt[job->op] && (job->op == JOB_MD5_MD5SALTMD5PASS ||
         job->op == JOB_SHA1_MD5_MD5SALTMD5PASS ||
@@ -16340,6 +16622,14 @@ while (1) {
      * compiles none of this, GPU_ENABLED being undefined there, so a scope
      * error in the GPU pack path cannot fail it. */
     int k_gpu_ok = 0, k_nk = 1;
+    /* A placeholder pair: 0 no (word, key) of this word reached the device,
+     * 1 some did, 2 all did.  Only 2 lets the CPU skip a whole rule or the
+     * no-rule pass; 1 and 2 filter its key walk (mask_ph_gpu). */
+    int ph_packed = 0;
+    /* ...and its word as the device gets it: under -E/-a the local part (-a
+     * without its dots, ph_lbuf) and the domain, as procjob splits them. */
+    const char *ph_lw = NULL, *ph_dm = NULL;
+    int ph_ll = 0, ph_dl = 0;
     int word_packed_by_rules_engine = 0;  /* Set by the C2.2 hook below when this word's
                                            * original bytes get packed into my_jobg_rules.
                                            * The legacy chokepoint then knows the kernel
@@ -17117,9 +17407,11 @@ while (1) {
         /* -k is served as of row 6, but only in the shape the pack site can
          * tag: a bounded key list and no -E/-a.  The per-WORD half of the test
          * (a word short enough for the 8-bit head_len field) lives at the pack
-         * site, which is the only place the length is known. */
+         * site, which is the only place the length is known.  A placeholder
+         * pair is served under -E/-a too: its entry carries the key and the
+         * domain in their own fields, no head tag. */
         (!Keys || (Keycount >= 1 && Keycount <= 16 &&
-                   !Email && !EmailLocal && !NoMetal)) &&
+                   (JPh || (!Email && !EmailLocal)) && !NoMetal)) &&
         !Printall &&
         (Numrules == 0 || currule != NULL) &&
         /* B6 salt-axis (2026-05-06): for salted ops require a non-empty
@@ -17649,6 +17941,44 @@ while (1) {
         }
         k_nk = email_too_cheap ? 0
              : (Keys ? (k_gpu_ok ? (int)Keycount : 0) : 1);
+        /* A placeholder run's kernels read every entry as a placeholder
+         * entry, so a job with no placeholder pair (brute force) packs
+         * nothing: the CPU makes all of it. */
+        if (gpu_seg_run && !JPh) k_nk = 0;
+        if (JPh) {
+          /* One entry per (word, key) whose no-rule candidate fits. */
+          const unsigned char *_kc = (const unsigned char *)Keys;
+          long _nk = Keys ? Keycount : 1, _i;
+          int _n = 0;
+          k_gpu_ok = 0;
+          ph_lw = cur; ph_ll = len; ph_dm = NULL; ph_dl = 0;
+          if (Email || EmailLocal) {
+            /* procjob's -E / -a split: the local part ends at the first '@',
+             * the domain is the rest, '@' included; -a drops the local's
+             * dots (the device sweeps them back in). */
+            static __thread char *ph_lbuf = NULL;   /* heap, one per thread */
+            const char *_at = memchr(cur, '@', len);
+            int _h = _at ? (int)(_at - cur) : len, _x;
+            ph_dm = cur + _h; ph_dl = len - _h; ph_ll = _h;
+            if (Email) {
+              if (!ph_lbuf && !(ph_lbuf = malloc(MAXLINE + 16))) {
+                fprintf(stderr, "FATAL: %s:%d out of memory for the -a local part\n",
+                        __FILE__, __LINE__);
+                exit(1);
+              }
+              for (_x = 0, ph_ll = 0; _x < _h; _x++)
+                if (cur[_x] != '.') ph_lbuf[ph_ll++] = cur[_x];
+              ph_lw = ph_lbuf;
+            }
+          }
+          for (_i = 0; _i < _nk && !email_too_cheap; _i++) {
+            int _kl = _kc ? _kc[0] : 0;
+            if (_kc) _kc += _kl + 1;
+            if (mask_ph_gpu(JPh, ph_nq, ph_ll, _kl, ph_dl, ph_cap)) _n++;
+          }
+          k_nk = _n;
+          ph_packed = _n == 0 ? 0 : (_n == _nk ? 2 : 1);
+        }
         /* Reserve room for ALL of this word's entries in ONE test.  The
          * emission loop must not need a flush part way through a key set: that
          * would split one word's keys across two dispatches while the CPU
@@ -17656,7 +17986,7 @@ while (1) {
         if (k_nk > 0 &&
            ((int)my_jobg_rules->packed_count + k_nk > max_words_lanes ||
             my_jobg_rules->packed_pos
-              + (uint32_t)k_nk * (uint32_t)(2 + len + Keymaxlen)
+              + (uint32_t)k_nk * (uint32_t)((JPh ? 6 : 2) + len + Keymaxlen)
               > my_jobg_rules->packed_buf_size ||
             /* width change: dispatch what we have, this word seeds the next */
             (Email && my_jobg_rules->packed_count > 0 &&
@@ -17719,6 +18049,33 @@ while (1) {
          *
          * k_nk is 1 whenever -k is absent or not eligible, so every other run
          * emits exactly one entry and is byte-for-byte unchanged. */
+        if (JPh) {
+          /* Placeholder entry: [len16][word][key][domain][head16][key16],
+           * head16 the word's length, key16 the key's (gpujob.h
+           * GPU_CAND_MAX).  No head tag in word_offset. */
+          const unsigned char *_kc = (const unsigned char *)Keys;
+          long _nk = Keys ? Keycount : 1, _i;
+          for (_i = 0; _i < _nk && k_nk > 0; _i++) {
+            int _kl = _kc ? _kc[0] : 0, _t;
+            const unsigned char *_kb = _kc ? _kc + 1 : NULL;
+            char *_pb = my_jobg_rules->packed_buf;
+            uint32_t _p = my_jobg_rules->packed_pos;
+            if (_kc) _kc += _kl + 1;
+            if (!mask_ph_gpu(JPh, ph_nq, ph_ll, _kl, ph_dl, ph_cap)) continue;
+            _t = ph_ll + _kl + ph_dl;
+            my_jobg_rules->word_offset[my_jobg_rules->packed_count++] = _p;
+            _pb[_p]     = (char)(_t & 0xff);
+            _pb[_p + 1] = (char)((_t >> 8) & 0xff);
+            memcpy(_pb + _p + 2, ph_lw, ph_ll);
+            if (_kl) memcpy(_pb + _p + 2 + ph_ll, _kb, (size_t)_kl);
+            if (ph_dl) memcpy(_pb + _p + 2 + ph_ll + _kl, ph_dm, (size_t)ph_dl);
+            _pb[_p + 2 + _t] = (char)(ph_ll & 0xff);
+            _pb[_p + 3 + _t] = (char)((ph_ll >> 8) & 0xff);
+            _pb[_p + 4 + _t] = (char)(_kl & 0xff);
+            _pb[_p + 5 + _t] = 0;
+            my_jobg_rules->packed_pos = _p + 6 + (uint32_t)_t;
+          }
+        } else
         { const unsigned char *_kcur = (k_nk > 1 || k_gpu_ok)
                                        ? (const unsigned char *)Keys : NULL;
           int _ki;
@@ -17847,7 +18204,7 @@ while (1) {
         /* k_nk == 0 means -k is active and this word could not be tagged, so
          * nothing was emitted and the word belongs entirely to the CPU. */
         if (k_nk > 0)
-        word_packed_by_rules_engine = 1;  /* legacy chokepoint will skip pass0==0 below */
+        word_packed_by_rules_engine = JPh ? (ph_packed == 2) : 1;  /* legacy chokepoint will skip pass0==0 below */
         /* All rules are GPU-eligible (gpu_legacy_slot_unused) AND this
          * word packed successfully — the kernel will compute every
          * (word, rule) pair via the synthetic `:` and the user rules.
@@ -17904,7 +18261,7 @@ while (1) {
         /* k_nk > 0 is REQUIRED: a word the pack site declined -- too cheap to
          * dispatch, or untaggable -- was never sent anywhere, so skipping the
          * CPU's dot walk for it would drop its candidates entirely. */
-        if (k_nk > 0 && gpu_legacy_slot_unused &&
+        if (k_nk > 0 && gpu_legacy_slot_unused && (!JPh || ph_packed == 2) &&
             (job->MaskCount || EMAIL_DOTS > 1ULL) &&
             MaskPrependLen >= 0 && MaskPrependLen <= 32 &&
             MaskAppendLen  >= 0 && MaskAppendLen  <= 32 &&
@@ -18066,6 +18423,15 @@ while (1) {
       len = orig_len = nl;
       cur = job->line;
       cur[len] = 0;
+      /* The rule input must be the DOTLESS local too.  tline was filled from
+       * the raw word above, before this strip, and orig_len now cuts it at
+       * the dotless length: from 1.645 on, `-a -r u` on Fr.edS@gmail.com
+       * applied the rule to "Fr.ed" and lost the S.  The -E split can reuse
+       * tline because its local is a prefix of the word; this one is not.
+       * Unconditional: tline is ours for the whole word, and the branch-free
+       * form leaves the hot loop's code generation alone. */
+      fastcopy(tline, job->line, nl);
+      tline[nl] = 0;
       /* The walker drains every rule from job->line in one pass, which cannot
        * interleave with a per-iteration dot rewrite and the rule_base
        * accounting it depends on.  -a has always run without it; giving it the
@@ -18081,7 +18447,42 @@ while (1) {
  * stash (set by the rule-advance block below on each new rule) handles
  * mid-mask-cycle restoration. Without rules, this preserves the original word
  * across mask iterations for prepend-mask cases. */
-if ((JPreLen > 0 || (job->flags & JOBFLAG_PREPEND)) && job->MaskCount && !currule) {
+#if defined(OPENCL_GPU) || defined(METAL_GPU)
+/* GPU_RULE_CPU_LIMIT, once per word.  C2.3 reads its rule-membership table
+ * through c23_memb.  For a word that passes for the largest G and the smallest
+ * budget of any device rule -- every normal word -- that IS
+ * gpu_rule_membership, and C2.3 costs exactly what it did before.  For any
+ * other word it is a per-thread copy with the rules whose pair is the CPU's
+ * cleared, built here once per word, so the CPU runs those pairs and C2.3
+ * still does no per-rule arithmetic.  A per-rule test inside C2.3 measured
+ * +4% host CPU on a 1,000-rule run.  orig_len and el_tail are fixed for the
+ * word from here on. */
+const unsigned char *c23_memb = gpu_rule_membership;
+if (gpu_rule_membership && gpu_rule_cpu_bound && (JPh ||
+    !(gpu_rule_cpu_bmin >= 0 &&
+      (long)orig_len * gpu_rule_cpu_gmax + (EL_ACTIVE ? el_tail : 0) <= gpu_rule_cpu_bmin))) {
+  static __thread unsigned char *c23_word_memb = NULL;   /* heap, one per thread */
+  int _t = EL_ACTIVE ? el_tail : 0;
+  if (!c23_word_memb) {
+    c23_word_memb = malloc(Numrules ? Numrules : 1);
+    if (!c23_word_memb) {
+      fprintf(stderr, "FATAL %s:%d: out of memory for the per-word rule table (%u rules)\n",
+              __FILE__, __LINE__, Numrules);
+      exit(1);
+    }
+  }
+  /* A placeholder pair: the rule is skipped whole only when its candidate
+   * fits with the longest key; shorter keys are filtered one by one in the
+   * key walk. */
+  for (unsigned _r = 0; _r < Numrules; _r++)
+    c23_word_memb[_r] = gpu_rule_membership[_r] &&
+        (JPh ? mask_ph_rule_gpu((int)_r, JPh, ph_nq, orig_len,
+                                Keys ? Keymaxlen : 0, _t, ph_cap)
+             : !gpu_rule_to_cpu((int)_r, orig_len, _t));
+  c23_memb = c23_word_memb;
+}
+#endif
+if ((JPreLen > 0 || JPh || (job->flags & JOBFLAG_PREPEND)) && job->MaskCount && !currule) {
   memcpy(job->prefix, job->line, orig_len);
   job->prefix[orig_len] = 0;
 }
@@ -18125,7 +18526,7 @@ len = orig_len;
 /* For mask with prepend, restore the original word each iteration.
  * Phase 4: only when no rules. With rules active, the rule-advance block
  * below handles restoration via rule_base. */
-if ((JPreLen > 0 || (job->flags & JOBFLAG_PREPEND)) && job->MaskCount && !currule && number_iter > 0) {
+if ((JPreLen > 0 || JPh || (job->flags & JOBFLAG_PREPEND)) && job->MaskCount && !currule && number_iter > 0) {
   memcpy(job->line, job->prefix, orig_len);
   job->line[orig_len] = 0;
 }
@@ -18211,13 +18612,14 @@ if ((JPreLen > 0 || (job->flags & JOBFLAG_PREPEND)) && job->MaskCount && !currul
        * 2026-09-11.) */
       if (gpu_rule_membership && word_packed_by_rules_engine &&
           (job->Ruleindex - 1) < (int)Numrules &&
-          gpu_rule_membership[job->Ruleindex - 1] &&
+          c23_memb[job->Ruleindex - 1] &&   /* see c23_memb: GPU_RULE_CPU_LIMIT */
           gpu_rule_count > 0 && gpu_rules_cover(job->op) &&
           b71_mask_skip_ok &&
           /* -E and -a are both served as of phase 4; see the admit gate
            * above.  Neither appears here, because the kernel covers the
-           * (rule, mask, dot) cross product for every word it was handed. */
-          !Keys && !Printall) {
+           * (rule, mask, dot) cross product for every word it was handed.
+           * A placeholder pair packs its keys itself (ph_packed). */
+          (!Keys || JPh) && !Printall) {
         /* Maxiter>1 path: kernel iterates internally (md5_rules_phase0);
          * see gate at top of word loop for full rationale. */
         /* Rule is GPU-eligible: advance currule past it and skip CPU applyrule. */
@@ -18241,7 +18643,7 @@ if ((JPreLen > 0 || (job->flags & JOBFLAG_PREPEND)) && job->MaskCount && !currul
        * stops", so the bytes sacrificed are GENERATED output, never the
        * operator's SUPPLIED domain.  MAX_MASK_POS is 256 per side on the CPU. */
       len = mdx_apply(job->Ruleindex, tline, orig_len, cur,
-                      EmailLocal ? MAXLINE - el_tail - MaskPrependLen - MaskAppendLen
+                      EmailLocal ? MAXLINE - el_tail - MaskReserveLen
                                  : MAXLINE,
                       currule + 2, rule_ws);
       job->len = job->clen = len;
@@ -18337,7 +18739,23 @@ if (job->flags & JOBFLAG_NUMBERS) {
      * over MAX_MASK_POS_GPU_SIDE never gets here with the GPU active: the
      * upload site in mdxmain.c exits (checklist 96, 2026-11-15).
      * RCS history retains the prior block (mdxfind.c rev 1.420). */
-    if (JPreLen > 0 && JAppLen > 0) {
+    if (JPh) {
+      /* A ?w ?W ?q pattern places the word -- the rule's output, dotted --
+       * itself; with ?q the candidate is built per key in the key loop. */
+      memcpy(ph_word, job->line, len);
+      ph_wl = len;
+      if (JPh->nWt && (ph_wtl = mask_ph_toggle(ph_word, len, ph_tog)) < 0)
+        ph_skip = -1;                   /* rule t cannot run: no candidate */
+      mask_expand_into(job->MaskIndex, JAppPat, JAppLen, ph_digits);
+      if (!JPh->nQ && !ph_skip) {
+        long long L = mask_ph_render(JAppPat, JAppLen, JPh, ph_digits,
+                                     ph_word, ph_wl, ph_tog, ph_wtl, NULL, 0,
+                                     job->line,
+                                     MAXLINE - (EL_ACTIVE ? el_tail : 0));
+        if (L < 0) ph_skip = -L + (EL_ACTIVE ? el_tail : 0);
+        else len = (int)L;
+      }
+    } else if (JPreLen > 0 && JAppLen > 0) {
       /* Dual mask: decompose combined index into prepend and append indices */
       unsigned long long idx = job->MaskIndex;
       unsigned long long append_idx = idx % JAppTot;
@@ -18387,6 +18805,16 @@ if (job->flags & JOBFLAG_NUMBERS) {
    * product would be a diagonal rather than a rectangle. */
   if (EMAIL_DOTS == 1ULL || ((number_iter + 1) % EMAIL_DOTS) == 0)
     job->MaskIndex++;
+  if (ph_skip) {
+    /* Not built: over MAXLINE (counted, once per key a -k run would have
+     * appended, the longest with the longest key), or ?W with no toggle. */
+    if (ph_skip > 0) {
+      if (Keys && Keycount) mask_ph_overlong(ph_skip + Keymaxlen, Keycount);
+      else mask_ph_overlong(ph_skip, 1);
+    }
+    ph_skip = 0;
+    goto ph_next;
+  }
 }
 /* -E: rejoin the domain.  This is the LAST mangling step and it has to be:
  * rule_base caches job->line for the mid-mask-cycle restore and job->prefix
@@ -18423,6 +18851,26 @@ pass_len1 = pass_len = len;
  * which is a candidate -k never asks for. */
 #if defined(OPENCL_GPU) || defined(METAL_GPU)
 curkey = keys_packed_by_gpu ? Keys_end : Keys;
+/* ...unless the device skipped some of this rule's (word, key) pairs because
+ * the candidate could pass GPU_RULE_CPU_LIMIT (gpujob.h).  Then walk the keys
+ * and hash only those: the kernel's tail is the key, so the test per key is
+ * the kernel's own.  Never on the no-rule pass, which the kernel never skips. */
+int gpu_key_filter = 0;
+if (keys_packed_by_gpu && !was_pass0_zero && job->Ruleindex > 0 &&
+    gpu_rule_cpu_bound && gpu_rule_membership &&
+    gpu_rule_membership[job->Ruleindex - 1] &&
+    gpu_rule_to_cpu(job->Ruleindex - 1, orig_len, Keymaxlen)) {
+  curkey = Keys;
+  gpu_key_filter = 1;
+}
+/* A placeholder pair: skip each key whose candidates the device made --
+ * the no-rule pass, or a device rule whose bound fits with this key. */
+int ph_key_filter = JPh && ph_packed && !(job->flags & JOBFLAG_CONFIRM);
+int ph_rule_dev = job->Ruleindex > 0 &&
+    gpu_rule_membership && gpu_rule_cpu_bound &&
+    (job->Ruleindex - 1) < (int)Numrules &&
+    gpu_rule_membership[job->Ruleindex - 1] &&
+    gpu_rule_count > 0 && gpu_rules_cover(job->op);
 #else
 curkey = Keys;
 #endif
@@ -18435,6 +18883,43 @@ do {
     cur = job->line;
     len = pass_len1;
     if (*curkey == 0 && curkey[1] == 0) break;
+#if defined(OPENCL_GPU) || defined(METAL_GPU)
+    if (gpu_key_filter &&
+        !gpu_rule_to_cpu(job->Ruleindex - 1, orig_len, *curkey & 0xff)) {
+      curkey += (*curkey & 0xff) + 1;   /* the device hashed this one */
+      continue;
+    }
+    if (ph_key_filter) {
+      int _kl = *curkey & 0xff;
+      int _dl = EL_ACTIVE ? el_tail : 0;
+      if (mask_ph_gpu(JPh, ph_nq, orig_len, _kl, _dl, ph_cap) &&
+          (job->Ruleindex == 0 ||
+           (ph_rule_dev && mask_ph_rule_gpu(job->Ruleindex - 1, JPh, ph_nq,
+                                            orig_len, _kl, _dl, ph_cap)))) {
+        curkey += _kl + 1;              /* the device made these */
+        continue;
+      }
+    }
+#endif
+    if (JPh && (JPh->nQ || pass_len1 + (*curkey & 0xff) > MAXLINE)) {
+      /* ?q places the key in the pattern, then -E's domain follows; a key
+       * appended to a pattern without ?q must still fit, never be cut. */
+      int kl = *curkey & 0xff, t = EL_ACTIVE ? el_tail : 0;
+      long long L = JPh->nQ
+          ? mask_ph_render(JAppPat, JAppLen, JPh, ph_digits, ph_word, ph_wl,
+                           ph_tog, ph_wtl, curkey + 1, kl, job->line,
+                           MAXLINE - t)
+          : -(long long)(pass_len1 + kl);
+      curkey += kl + 1;
+      if (L < 0) { mask_ph_overlong(-L + (JPh->nQ ? t : 0), 1); continue; }
+      if (JPh->nQ && t > 0) {
+        memcpy(job->line + L, Origline + el_head, (size_t)t);
+        L += t;
+      }
+      len = (int)L;
+      cur[len] = 0;
+      pass_len = len;
+    } else {
     s = &job->line[pass_len1];
     for (y = (unsigned int) ((*curkey++) & 0xff); y; y--) {
       if (len < MAXLINE) {
@@ -18446,6 +18931,7 @@ do {
     }
     cur[len] = 0;
     pass_len = len;
+    }
   }
 
   do {
@@ -47300,6 +47786,7 @@ gpu_packed_done: ;
 #endif
           } while (job->flags & JOBFLAG_HEX);
         } while (curkey);
+ph_next: ;
       /* Phase 2: one bound for all three axes.  It must equal the gate's
        * loop_bound exactly -- the comment there has said so since Phase 4 and
        * the two are still two copies, so a change to either belongs in both.

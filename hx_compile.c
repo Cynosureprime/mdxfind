@@ -38,6 +38,7 @@ typedef struct {
 	int      has_emit;      /* set if emit() is called */
 	int      uses_groups;   /* set if a loop iterates charsets() */
 	int      text_loop;     /* set if a for ... in loop was unrolled */
+	int      emit_dedup;    /* set if a loop iterates producer editions */
 
 	/* for cs in (...): the loop variables in scope and their current
 	 * encoding names, innermost last (hx-functions.md 19.1) */
@@ -389,6 +390,17 @@ static void emit_call(compile_ctx *c, const char *fname, int nargs)
 	push(c);
 }
 
+/* valid(x, cs) can run on cs: cs decodes.  valid() reads only the strict
+ * decode (hx_func.c cv_valid), so a producer table whose default decode is
+ * a lenient one hx does not carry is checked under "null". */
+static int valid_build(const char *cs, hx_inst *t, char *err, int cap)
+{
+	static const char *const null_tok[] = { "null" };
+	const char *to = hx_conv_kind(hx_conv_lookup(cs)) == HXE_KIND_CHARSET ? "utf8" : "raw";
+	if (hx_convert_build(cs, to, NULL, 0, t, err, cap) >= 0) return 0;
+	return strstr(err, "give \"null\"") ? hx_convert_build(cs, to, null_tok, 1, t, err, cap) : -1;
+}
+
 /* An encoding-name argument of valid() or roundtrip(): its name, or a
  * compile error. */
 static const char *enc_arg(compile_ctx *c, hx_node *node, int i)
@@ -401,9 +413,21 @@ static const char *enc_arg(compile_ctx *c, hx_node *node, int i)
 		hx_compile_die();
 	}
 	if (!hx_conv_lookup(v)) {
-		fprintf(stderr, "hx:%d: %s(): unknown encoding '%s'\n", node->line,
-		        node->u.call.name, v);
+		char why[256];
+		hx_conv_unknown(v, why, sizeof why);
+		fprintf(stderr, "hx:%d: %s(): %s\n", node->line, node->u.call.name, why);
 		hx_compile_die();
+	}
+	/* push the registry's spelling, so valid(x, "WINDOWS-1252") is the
+	 * program valid(x, "cp1252") is, and a producer edition's table as
+	 * family#fingerprint, so two names of one table are one program; gbk and
+	 * big5 are pushed as written, as they always were */
+	if (strcmp(v, "gbk") && strcmp(v, "big5")) {
+		char canon[96];
+		int k;
+		hx_conv_canon(v, canon, sizeof canon);
+		k = add_string(c, canon, (int)strlen(canon));   /* may move c->strings */
+		v = c->strings[k];
 	}
 	return v;
 }
@@ -441,8 +465,7 @@ static void compile_text_call(compile_ctx *c, hx_node *node)
 		}
 		cs = enc_arg(c, node, 1);
 		/* it must be decodable: utf7 and lowbyte16 are encode-only */
-		if (hx_convert_build(cs, hx_conv_kind(hx_conv_lookup(cs)) == HXE_KIND_CHARSET
-		                         ? "utf8" : "raw", NULL, 0, &t, err, sizeof err) < 0) {
+		if (valid_build(cs, &t, err, sizeof err) < 0) {
 			const char *e = strncmp(err, "convert(): ", 11) == 0 ? err + 11 : err;
 			fprintf(stderr, "hx:%d: valid(): %s\n", node->line, e);
 			hx_compile_die();
@@ -450,6 +473,22 @@ static void compile_text_call(compile_ctx *c, hx_node *node)
 		compile_node(c, node->u.call.args[0]);
 		push_const(c, cs);
 		emit_call(c, "valid", 2);
+		return;
+	}
+	if (strcmp(fname, "encodes") == 0) {
+		const char *a, *b;
+		if (n != 3) {
+			fprintf(stderr, "hx:%d: encodes() takes a value and two "
+			        "encodings\n", node->line);
+			hx_compile_die();
+		}
+		a = enc_arg(c, node, 1);
+		b = enc_arg(c, node, 2);
+		check_pair("encodes", a, b, node->line);
+		compile_node(c, node->u.call.args[0]);
+		push_const(c, a);
+		push_const(c, b);
+		emit_call(c, "encodes", 3);
 		return;
 	}
 	if (strcmp(fname, "roundtrip") == 0) {
@@ -489,6 +528,195 @@ static void compile_text_call(compile_ctx *c, hx_node *node)
 	}
 }
 
+/* hx -b sets this: a charsets() loop lists each table it leaves out */
+int hx_compile_list_left_out;
+
+/* An encoding argument of a convert(), valid() or roundtrip() while loop
+ * variable v is bound to name: name, a literal, an enclosing loop's value,
+ * or NULL when it cannot be known here (an inner loop's variable). */
+static const char *lv_arg(compile_ctx *c, const hx_node *a, const char *v,
+                          const char *name)
+{
+	if (a->type == HX_VARIABLE && strcmp(a->u.varname, v) == 0) return name;
+	return const_string(c, a);
+}
+
+/* valid() and roundtrip() check an encoding by its registry spelling, as
+ * enc_arg() pushes it; NULL if it is not a name hx knows */
+static const char *lv_canon(const char *s, char *buf, int cap)
+{
+	if (!hx_conv_lookup(s)) return NULL;
+	if (strcmp(s, "gbk") == 0 || strcmp(s, "big5") == 0) return s;
+	hx_conv_canon(s, buf, cap);
+	return buf;
+}
+
+/*
+ * Would compiling n with loop variable v bound to the table `name` fail in
+ * one of the conversions v takes part in?  The checks are the compiler's own
+ * (compile_convert, compile_text_call), so a table is left out of a
+ * charsets() loop only when compiling the body with it is an error.  1 and
+ * the error in why, or 0.  A conversion whose other arguments cannot be known
+ * yet, or that is malformed whatever the table, is not decided here: the
+ * compile reports it.
+ */
+static int lv_fails(compile_ctx *c, const hx_node *n, const char *v,
+                    const char *name, char *why, int cap)
+{
+	hx_inst t;
+	char err[256];
+	int i;
+
+	if (!n) return 0;
+	switch (n->type) {
+	case HX_CONCAT:
+		return lv_fails(c, n->u.concat.left, v, name, why, cap) ||
+		       lv_fails(c, n->u.concat.right, v, name, why, cap);
+	case HX_ASSIGN:
+		return lv_fails(c, n->u.assign.expr, v, name, why, cap);
+	case HX_FOR:
+		return lv_fails(c, n->u.forloop.from, v, name, why, cap) ||
+		       lv_fails(c, n->u.forloop.to, v, name, why, cap) ||
+		       lv_fails(c, n->u.forloop.body, v, name, why, cap);
+	case HX_IF:
+		return lv_fails(c, n->u.ifstmt.cond, v, name, why, cap) ||
+		       lv_fails(c, n->u.ifstmt.then_body, v, name, why, cap) ||
+		       lv_fails(c, n->u.ifstmt.else_body, v, name, why, cap);
+	case HX_BLOCK:
+		for (i = 0; i < n->u.block.nstmts; i++)
+			if (lv_fails(c, n->u.block.stmts[i], v, name, why, cap)) return 1;
+		return 0;
+	case HX_BINOP:
+		return lv_fails(c, n->u.binop.left, v, name, why, cap) ||
+		       lv_fails(c, n->u.binop.right, v, name, why, cap);
+	case HX_ITER:
+		for (i = 0; i < n->u.iter.nargs; i++)
+			if (lv_fails(c, n->u.iter.args[i], v, name, why, cap)) return 1;
+		return 0;
+	case HX_FUNCALL:
+		break;
+	default:
+		return 0;
+	}
+	for (i = 0; i < n->u.call.nargs; i++)
+		if (lv_fails(c, n->u.call.args[i], v, name, why, cap)) return 1;
+	if (strcmp(n->u.call.name, "convert") == 0 && n->u.call.nargs >= 3 &&
+	    n->u.call.nargs - 1 <= 16) {
+		const char *a, *b, *tok[16];
+		int k;
+		for (k = 1; k <= 2; k++)
+			if (n->u.call.args[k]->type == HX_VARIABLE &&
+			    strcmp(n->u.call.args[k]->u.varname, v) == 0) break;
+		if (k > 2) return 0;
+		a = lv_arg(c, n->u.call.args[1], v, name);
+		b = lv_arg(c, n->u.call.args[2], v, name);
+		if (!a || !b) return 0;
+		for (k = 3; k < n->u.call.nargs; k++) {
+			const hx_node *x = n->u.call.args[k];
+			if (x->type != HX_LITERAL || memchr(x->u.literal.str, '\0', x->u.literal.len))
+				return 0;
+			tok[k - 3] = x->u.literal.str;
+		}
+		if (hx_convert_build(a, b, tok, n->u.call.nargs - 3, &t, err, sizeof err) < 0) {
+			snprintf(why, cap, "%s", strncmp(err, "convert(): ", 11) ? err : err + 11);
+			return 1;
+		}
+		return 0;
+	}
+	if (strcmp(n->u.call.name, "valid") == 0 && n->u.call.nargs == 2) {
+		char cb[96];
+		const char *cs;
+		if (n->u.call.args[1]->type != HX_VARIABLE ||
+		    strcmp(n->u.call.args[1]->u.varname, v) != 0 ||
+		    !(cs = lv_canon(name, cb, sizeof cb)))
+			return 0;
+		if (valid_build(cs, &t, err, sizeof err) < 0) {
+			snprintf(why, cap, "valid(): %s", strncmp(err, "convert(): ", 11) ? err : err + 11);
+			return 1;
+		}
+		return 0;
+	}
+	if ((strcmp(n->u.call.name, "roundtrip") == 0 ||
+	     strcmp(n->u.call.name, "encodes") == 0) && n->u.call.nargs == 3) {
+		int rt = strcmp(n->u.call.name, "roundtrip") == 0;
+		char ca[96], cb[96];
+		const char *a, *b;
+		int k;
+		for (k = 1; k <= 2; k++)
+			if (n->u.call.args[k]->type == HX_VARIABLE &&
+			    strcmp(n->u.call.args[k]->u.varname, v) == 0) break;
+		if (k > 2) return 0;
+		const char *oa, *ob, *m;
+		oa = a = lv_arg(c, n->u.call.args[1], v, name);
+		ob = b = lv_arg(c, n->u.call.args[2], v, name);
+		if (!a || !b || !(a = lv_canon(a, ca, sizeof ca)) || !(b = lv_canon(b, cb, sizeof cb)))
+			return 0;
+		if (hx_convert_build(a, b, NULL, 0, &t, err, sizeof err) < 0 ||
+		    (rt && hx_convert_build(b, a, NULL, 0, &t, err, sizeof err) < 0)) {
+			/* the note names the table as the loop does, not by the
+			 * canonical name the check was built from */
+			char named[sizeof err];
+			const char *from = NULL, *to = NULL;
+			m = strncmp(err, "convert(): ", 11) ? err : err + 11;
+			if (strstr(m, a)) from = a, to = oa;
+			else if (strstr(m, b)) from = b, to = ob;
+			if (from) {
+				const char *at = strstr(m, from);
+				snprintf(named, sizeof named, "%.*s%s%s", (int)(at - m), m, to,
+				         at + strlen(from));
+				m = named;
+			}
+			snprintf(why, cap, "%s(): %s", n->u.call.name, m);
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/*
+ * A charsets() loop, by group or pattern, runs over the tables that can do
+ * its body's conversions (section 19.1): a table that cannot -- a producer's
+ * table asked for "bestfit", Windows 95 asked for a strict encode -- is left
+ * out, with one note on stderr (hx -b lists them all).  If none is left it is
+ * a compile error.  A list of names, or a single name, keeps the error.
+ * Returns a malloc'd NULL-terminated array of pointers into names.
+ */
+static const char **lv_keep(compile_ctx *c, hx_node *node, const char *pat,
+                            const char *const *names)
+{
+	const char *v = node->u.forloop.varname, **keep;
+	char why[320], first[320] = "";
+	int i, n = 0, nk = 0;
+
+	for (n = 0; names[n]; n++) ;
+	if (!(keep = malloc((n + 1) * sizeof *keep))) {
+		fprintf(stderr, "hx: %s:%d: out of memory\n", __FILE__, __LINE__);
+		exit(1);
+	}
+	for (i = 0; i < n; i++) {
+		if (!lv_fails(c, node->u.forloop.body, v, names[i], why, sizeof why)) {
+			keep[nk++] = names[i];
+			continue;
+		}
+		if (!first[0]) snprintf(first, sizeof first, "%s", why);
+		if (hx_compile_list_left_out)
+			fprintf(stderr, "hx:%d: charsets(\"%s\"): left out %s: %s\n",
+			        node->u.forloop.in->line, pat, names[i], why);
+	}
+	keep[nk] = NULL;
+	if (!nk) {
+		fprintf(stderr, "hx:%d: charsets(\"%s\"): none of its %d tables can do "
+		        "this loop's conversions (e.g. %s)\n", node->u.forloop.in->line, pat, n, first);
+		hx_compile_die();
+	}
+	if (nk < n)
+		fprintf(stderr, "hx:%d: charsets(\"%s\"): %d of %d tables left out, "
+		        "as they cannot do this loop's conversions (e.g. %s)%s\n",
+		        node->u.forloop.in->line, pat, n - nk, n, first,
+		        hx_compile_list_left_out ? "" : "; hx -b lists them");
+	return keep;
+}
+
 /*
  * for v in ("a", "b", ...) { body }, for v in charsets("group") { body }:
  * the body is compiled once per name with v bound to it (section 19.1).
@@ -499,6 +727,8 @@ static void compile_forin(compile_ctx *c, hx_node *node)
 	const char *v = node->u.forloop.varname;
 	const char *const *names;
 	const char *one[64];
+	const char **keep = NULL;
+	char **matched = NULL;
 	int i, n = 0;
 
 	if (loop_value(c, v)) {
@@ -526,8 +756,9 @@ static void compile_forin(compile_ctx *c, hx_node *node)
 				hx_compile_die();
 			}
 			if (!hx_conv_lookup(a->u.literal.str)) {
-				fprintf(stderr, "hx:%d: for %s in (...): unknown encoding "
-				        "'%s'\n", node->line, v, a->u.literal.str);
+				char why[256];
+				hx_conv_unknown(a->u.literal.str, why, sizeof why);
+				fprintf(stderr, "hx:%d: for %s in (...): %s\n", node->line, v, why);
 				hx_compile_die();
 			}
 			one[n++] = a->u.literal.str;
@@ -548,22 +779,49 @@ static void compile_forin(compile_ctx *c, hx_node *node)
 			        "literal\n", node->line);
 			hx_compile_die();
 		}
-		if (!(names = hx_charsets(g->u.literal.str))) {
+		if (strchr(g->u.literal.str, '@') || strchr(g->u.literal.str, '#') ||
+		    strcmp(g->u.literal.str, "producers") == 0) {
+			/* producer editions: one name per distinct table, and each
+			 * distinct value emitted once */
+			char err[512];
+			if (!(matched = hx_charsets_match(g->u.literal.str, err, sizeof err))) {
+				fprintf(stderr, "hx:%d: %s\n", node->line, err);
+				hx_compile_die();
+			}
+			names = (const char *const *)matched;
+		} else if (!(names = hx_charsets(g->u.literal.str))) {
 			fprintf(stderr, "hx:%d: charsets(): unknown group '%s' (all, "
-			        "windows, oem, iso8859, mac, ebcdic, cjk, unicode)\n",
+			        "windows, oem, iso8859, mac, ebcdic, cjk, unicode, producers, "
+			        "family@producer/edition with *, or family#fingerprint)\n",
 			        node->line, g->u.literal.str);
 			hx_compile_die();
 		}
 		c->uses_groups = 1;
+		c->emit_dedup = 1;	/* every charsets() loop: each distinct value once */
+		keep = lv_keep(c, node, g->u.literal.str, names);
+		names = (const char *const *)keep;
 	}
 	c->text_loop = 1;
 	c->lv_name[c->nlv] = v;
 	c->nlv++;
 	for (i = 0; names[i]; i++) {
 		c->lv_val[c->nlv - 1] = names[i];
+		if (keep) {
+			/* each iteration of a charsets() loop begins by clearing a
+			 * refusal the one before left (an emit() it never reached) */
+			hx_inst it;
+			memset(&it, 0, sizeof it);
+			it.op = OP_ITER;
+			emit(c, it);
+		}
 		compile_body(c, node->u.forloop.body);
 	}
 	c->nlv--;
+	free(keep);
+	if (matched) {
+		for (i = 0; matched[i]; i++) free(matched[i]);
+		free(matched);
+	}
 }
 
 /*
@@ -682,6 +940,7 @@ static void compile_node(compile_ctx *c, hx_node *node)
 		}
 		if (strcmp(node->u.call.name, "valid") == 0 ||
 		    strcmp(node->u.call.name, "roundtrip") == 0 ||
+		    strcmp(node->u.call.name, "encodes") == 0 ||
 		    (strcmp(node->u.call.name, "emit") == 0 && node->u.call.nargs > 1)) {
 			compile_text_call(c, node);
 			break;
@@ -709,6 +968,22 @@ static void compile_node(compile_ctx *c, hx_node *node)
 			hx_compile_die();
 		}
 		validate_role(fe, role, node->u.call.name, node->line);
+		{
+			int lo, hi, n = node->u.call.nargs;
+			hx_func_arity(fe, &lo, &hi);
+			if (n < lo || (hi >= 0 && n > hi)) {
+				if (hi == lo)
+					fprintf(stderr, "hx:%d: %s() takes %d argument%s, not %d\n",
+					        node->line, node->u.call.name, lo, lo == 1 ? "" : "s", n);
+				else if (hi < 0)
+					fprintf(stderr, "hx:%d: %s() takes at least %d argument%s, not %d\n",
+					        node->line, node->u.call.name, lo, lo == 1 ? "" : "s", n);
+				else
+					fprintf(stderr, "hx:%d: %s() takes %d to %d arguments, not %d\n",
+					        node->line, node->u.call.name, lo, hi, n);
+				hx_compile_die();
+			}
+		}
 
 		if (alias_convert(fe->name, node->u.call.nargs, role, &inst)) {
 			emit(c, inst);
@@ -732,6 +1007,7 @@ static void compile_node(compile_ctx *c, hx_node *node)
 		if (strcmp(node->u.iter.name, "convert") == 0 ||
 		    strcmp(node->u.iter.name, "valid") == 0 ||
 		    strcmp(node->u.iter.name, "roundtrip") == 0 ||
+		    strcmp(node->u.iter.name, "encodes") == 0 ||
 		    strcmp(node->u.iter.name, "charsets") == 0) {
 			fprintf(stderr, "hx:%d: %s() cannot be repeated with ^; "
 			        "nest the calls\n", node->line, node->u.iter.name);
@@ -754,6 +1030,23 @@ static void compile_node(compile_ctx *c, hx_node *node)
 			}
 			if (fe)
 				validate_role(fe, role, node->u.iter.name, node->line);
+			if (fe)
+			{
+				int lo, hi, n = node->u.iter.nargs;
+				hx_func_arity(fe, &lo, &hi);
+				if (n < lo || (hi >= 0 && n > hi)) {
+					if (hi == lo)
+						fprintf(stderr, "hx:%d: %s() takes %d argument%s, not %d\n",
+						        node->line, node->u.iter.name, lo, lo == 1 ? "" : "s", n);
+					else if (hi < 0)
+						fprintf(stderr, "hx:%d: %s() takes at least %d argument%s, not %d\n",
+						        node->line, node->u.iter.name, lo, lo == 1 ? "" : "s", n);
+					else
+						fprintf(stderr, "hx:%d: %s() takes %d to %d arguments, not %d\n",
+						        node->line, node->u.iter.name, lo, hi, n);
+					hx_compile_die();
+				}
+			}
 			if (is_conv) {
 				/* the same loop shape, with the conversion in
 				 * place of both calls (all aliases take one
@@ -1057,6 +1350,7 @@ hx_program *hx_compile(hx_node *ast)
 	prog->has_emit  = ctx.has_emit;
 	prog->text_loop = ctx.text_loop;
 	prog->uses_groups = ctx.uses_groups;
+	prog->emit_dedup = ctx.emit_dedup;
 
 	return prog;
 }
@@ -1116,7 +1410,7 @@ static void dump_code(hx_program *prog, hx_inst *code, int ncode)
 		"PUSH_VAR", "PUSH_STR", "PUSH_INT", "STORE",
 		"CALL", "CONCAT", "HALT", "JUMP",
 		"INC", "JUMP_LE", "JUMP_LT", "JUMP_GT", "JUMP_GE",
-		"JUMP_EQ", "JUMP_NE", "DUP", "POP", "CONVERT"
+		"JUMP_EQ", "JUMP_NE", "DUP", "POP", "CONVERT", "ITER"
 	};
 
 	for (i = 0; i < ncode; i++) {
@@ -1152,8 +1446,12 @@ static void dump_code(hx_program *prog, hx_inst *code, int ncode)
 		}
 		case OP_CONVERT: {
 			char d[128];
+			char q[256];
 			hx_convert_describe(ip, d, sizeof d);
 			fprintf(stderr, " convert %s", d);
+			/* the producer and edition of every cpNNN table */
+			if (hx_convert_qualified(ip, q, sizeof q))
+				fprintf(stderr, " = %s", q);
 			break;
 		}
 		case OP_JUMP:

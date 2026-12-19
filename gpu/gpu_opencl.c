@@ -198,7 +198,8 @@ struct gpu_device {
     cl_mem b_hits, b_hit_count;
     cl_mem b_hexhashes, b_hexlens, b_params;
     size_t hexhash_cap, hexlens_cap;
-    uint32_t *h_hits;    /* host-side hit buffer */
+    uint32_t *h_hits;    /* host-side hit buffer, grown by ocl_hits_reserve */
+    size_t    h_hits_cap;/* records h_hits (and gpu_dispatch_hit_salt) hold */
 
     /* Memo B Phase B7.1-B7.5/B7.8: multi-position prepend+append mask
      * charsets for the template_phase0 kernel. Sized for up to
@@ -234,6 +235,7 @@ struct gpu_device {
      * 8192 (32*256) bytes at B7.8; the kernel's sentinel-allocation in
      * dispatch also grew to match. */
     cl_mem b_template_mask_charsets;
+    cl_mem b_seg_ovf;          /* placeholder overflow counter (gpu_mask_seg.inc) */
     /* B7.2-B7.5/B7.8: per-position charset sizes. 32 uints (B7.8 lift
      * from 16); only the first (n_prepend + n_append) entries are valid.
      * Bound as the 16th kernel arg to template_phase0; the kernel reads
@@ -2418,6 +2420,7 @@ static int init_device(int di, cl_device_id dev_id) {
     d->b_hit_count = clCreateBuffer(d->ctx, CL_MEM_READ_WRITE | CL_MEM_ALLOC_HOST_PTR,
                                      sizeof(uint32_t), NULL, &err);
     d->h_hits = (uint32_t *)malloc_lock(GPU_PACKED_MAX_HITS * GPU_HIT_STRIDE * sizeof(uint32_t),"device_init");
+    d->h_hits_cap = GPU_PACKED_MAX_HITS;
     d->b_params = dev_buf(d, sizeof(OCLParams), CL_MEM_READ_ONLY);
 
     /* Dummy overflow buffers (replaced when overflow is loaded).
@@ -4341,6 +4344,10 @@ int gpu_opencl_set_mask(const uint8_t *sizes, const uint8_t tables[][256],
                 b7_sizes[i] = gpu_mask_wire_size(sizes[i]); /* 0 means 256 */
             }
         }
+        /* A placeholder run: the pair's segment program rides the last row
+         * (gpu/gpu_mask_seg.inc SEG_ROW). */
+        if (gpu_seg_run)
+            memcpy(b7_charsets + 63 * 256, gpu_seg_prog, 256);
         for (int i = 0; i < num_gpu_devs; i++) {
             struct gpu_device *d = &gpu_devs[i];
             if (d->device_disabled) continue;   /* its context is not usable */
@@ -8816,34 +8823,58 @@ static void gpu_opencl_proto_bind_mask_args(struct gpu_device *d, int dev_idx,
     }
 }
 
-/* Read the B3 overflow flag kernel B sets at payload offset 100 when its hit
- * buffer is full.  The OpenCL hit buffer is already GPU_PACKED_MAX_HITS, the
- * most a batch may return (the Metal twin re-dispatches up to that bound and
- * FATALs past it), so a set flag means hits this batch cannot hold: FATAL
- * rather than the old silent drop. */
-static void gpu_opencl_proto_check_ovr(struct gpu_device *d, int dev_idx,
-                                       int op, const char *where)
+/* Make room for `need` hit records in d->h_hits, and in the device's
+ * gpu_dispatch_hit_salt array (indexed by the same hit ordinal), keeping what
+ * is there.  A dispatch call collects every hit of its batch, re-running the
+ * kernel each time the device hit buffer fills, so the host side has no upper
+ * bound: a found hash is never dropped for want of room.  Failure is FATAL. */
+static void ocl_hits_reserve(struct gpu_device *d, int dev_idx, size_t need)
 {
-    uint32_t ovr = 0;
+    size_t cap = d->h_hits_cap ? d->h_hits_cap : (size_t)GPU_PACKED_MAX_HITS;
+    uint32_t *nh;
+    if (need <= d->h_hits_cap) return;
+    while (cap < need) cap *= 2;
+    nh = (uint32_t *)realloc(d->h_hits, cap * GPU_HIT_STRIDE * sizeof(uint32_t));
+    if (nh == NULL)
+        GPU_FATAL("h_hits realloc(%zu records) failed on dev %d", cap, dev_idx);
+    d->h_hits = nh;
+    if (gpu_dispatch_hit_salt[dev_idx]) {
+        uint32_t *ns = (uint32_t *)realloc(gpu_dispatch_hit_salt[dev_idx],
+                                           cap * sizeof(uint32_t));
+        if (ns == NULL)
+            GPU_FATAL("hit_salt realloc(%zu) failed on dev %d", cap, dev_idx);
+        gpu_dispatch_hit_salt[dev_idx] = ns;
+    }
+    d->h_hits_cap = cap;
+}
+
+/* Kernel B sets the B3 overflow flag (payload offset 100) when its hit buffer
+ * is full, and the hits it could not store cleared their dedup bits
+ * (EMIT_HIT_*_DEDUP_OR_OVERFLOW), so running the SAME kernel B again emits
+ * exactly those.  Call only after this run's hits have been read: returns 1
+ * having reset the hit counter and the flag for that re-run, 0 when the run
+ * was complete.  Was a FATAL once a batch passed GPU_PACKED_MAX_HITS. */
+static int gpu_opencl_proto_take_ovr(struct gpu_device *d, int dev_idx,
+                                     int op, const char *where)
+{
+    uint32_t ovr[2] = { 0u, 0xFFFFFFFFu };
+    uint32_t zero32 = 0u;
     cl_int err = clEnqueueReadBuffer(d->queue, d->b_dispatch_payload, CL_TRUE,
-                                     100, sizeof(ovr), &ovr, 0, NULL, NULL);
-    char hn[256];
-    if (err != CL_SUCCESS) {
-        mdx_gethostname(hn, sizeof(hn));
-        fprintf(stderr,
-            "FATAL: %s:%d OpenCL GPU[%d]: %s kernel B overflow-flag read "
-            "failed (err=%d, op=%d) on %s\n",
-            __FILE__, __LINE__, dev_idx, where, err, op, hn);
-        exit(1);
-    }
-    if (ovr != 0u) {
-        mdx_gethostname(hn, sizeof(hn));
-        fprintf(stderr,
-            "FATAL: %s:%d OpenCL GPU[%d]: %s kernel B hits exceed %d in one "
-            "batch (op=%d) on %s\n",
-            __FILE__, __LINE__, dev_idx, where, (int)GPU_PACKED_MAX_HITS, op, hn);
-        exit(1);
-    }
+                                     100, sizeof(ovr[0]), &ovr[0], 0, NULL, NULL);
+    if (err != CL_SUCCESS)
+        GPU_FATAL("%s kernel B overflow-flag read err=%d (op=%d) on dev %d",
+                  where, err, op, dev_idx);
+    if (ovr[0] == 0u) return 0;
+    ovr[0] = 0u;
+    err = clEnqueueWriteBuffer(d->queue, d->b_dispatch_payload, CL_TRUE,
+                               100, sizeof(ovr), ovr, 0, NULL, NULL);
+    if (err == CL_SUCCESS)
+        err = clEnqueueWriteBuffer(d->queue, d->b_hit_count, CL_TRUE,
+                                   0, sizeof(zero32), &zero32, 0, NULL, NULL);
+    if (err != CL_SUCCESS)
+        GPU_FATAL("%s kernel B overflow re-run reset err=%d (op=%d) on dev %d",
+                  where, err, op, dev_idx);
+    return 1;
 }
 
 /* RULE-AXIS CHUNKING (Option A, 2026-05-29) — multi-chunk proto dispatch.
@@ -9039,8 +9070,8 @@ static uint32_t *gpu_opencl_kernelb_dispatch_proto_chunked(
     }
 
     /* --- C. Accumulation arena sizing (lazy, grown to caps) ------------ *
-     * Up to GPU_PACKED_MAX_HITS hits, each up to gpu_opencl_proto_slot_bytes();
-     * the arena grows on demand. */
+     * GPU_PACKED_MAX_HITS hit offsets to start, each record up to
+     * gpu_opencl_proto_slot_bytes(); the offsets and the arena grow on demand. */
     {
         size_t off_cap_need = (size_t)GPU_PACKED_MAX_HITS;
         if (!d->h_proto_resolved_off || off_cap_need > d->h_proto_resolved_off_cap) {
@@ -9069,9 +9100,8 @@ static uint32_t *gpu_opencl_kernelb_dispatch_proto_chunked(
     }
 
     /* The accumulated rewritten hit records (entry[0] = global ordinal G).
-     * We write directly into d->h_hits as we go, capped at GPU_PACKED_MAX_HITS. */
+     * We write directly into d->h_hits as we go (ocl_hits_reserve grows it). */
     uint32_t G = 0;                 /* global hit ordinal */
-    int warned_90 = 0;
     cl_kernel ka = d->kern_kernel_a_rules;
     cl_kernel kb = gpu_opencl_kernelb_codegen_kernel_for(d, dev_idx, op);
     const uint32_t wg_size = 64u;
@@ -9297,7 +9327,10 @@ static uint32_t *gpu_opencl_kernelb_dispatch_proto_chunked(
             }
 
             /* Bind + enqueue kernel B (identical 16-arg signature + grid to the
-             * single-dispatch path). b_hashes_shown is NOT re-zeroed here. */
+             * single-dispatch path). b_hashes_shown is NOT re-zeroed here.
+             * kbc_redispatch: kernel B again over the same kernel-A output
+             * after its hit buffer filled (gpu_opencl_proto_take_ovr). */
+        kbc_redispatch:
             /* hx codegen is unconditional; the MDXFIND_HX_CODEGEN=0 opt-out and
              * its FATAL diagnostic were removed 2026-09-16. */
             {
@@ -9366,9 +9399,11 @@ static uint32_t *gpu_opencl_kernelb_dispatch_proto_chunked(
                     __FILE__, __LINE__, dev_idx, hostname, c, err);
                 exit(1);
             }
+            /* The kernel stores at most max_hits (the device buffer); the
+             * count runs on past it on overflow, and the rest come from the
+             * kernel B re-run below. */
             if (hcount > (uint32_t)GPU_PACKED_MAX_HITS)
                 hcount = (uint32_t)GPU_PACKED_MAX_HITS;
-            gpu_opencl_proto_check_ovr(d, dev_idx, op, "chunked");
 
             /* Phase 1 (UNCOMMITTED) per-chunk stage timing. The b_hit_count
              * CL_TRUE readback above has drained the queue (in-order, no
@@ -9445,25 +9480,22 @@ static uint32_t *gpu_opencl_kernelb_dispatch_proto_chunked(
                     uint32_t *he = chunk_hits + (size_t)hi * GPU_HIT_STRIDE;
                     uint32_t slot = he[0];
 
-                    /* Was `break`: every later hit of the batch was dropped
-                     * with nothing printed (2026-11-14, as the Metal twin). */
-                    if (G >= (uint32_t)GPU_PACKED_MAX_HITS) {
-                        fprintf(stderr,
-                            "FATAL: %s:%d GPU[%d] on %s: chunked proto hits "
-                            "exceed %d in one batch (chunk=%zu op=%d)\n",
-                            __FILE__, __LINE__, dev_idx, hostname,
-                            (int)GPU_PACKED_MAX_HITS, c, op);
-                        exit(1);
+                    /* Was a FATAL past GPU_PACKED_MAX_HITS (before that a
+                     * silent `break`): both arrays grow now, without bound. */
+                    if (G == 0xFFFFFFFFu)
+                        GPU_FATAL("chunked proto hit ordinal overflows uint32 "
+                                  "(chunk=%zu op=%d) on dev %d", c, op, dev_idx);
+                    if ((size_t)G >= d->h_proto_resolved_off_cap) {
+                        size_t nc = d->h_proto_resolved_off_cap * 2u;
+                        uint32_t *no = (uint32_t *)realloc(
+                            d->h_proto_resolved_off, nc * sizeof(uint32_t));
+                        if (!no)
+                            GPU_FATAL("chunked h_proto_resolved_off realloc(%zu) "
+                                      "failed on dev %d", nc, dev_idx);
+                        d->h_proto_resolved_off = no;
+                        d->h_proto_resolved_off_cap = nc;
                     }
-                    if (!warned_90 &&
-                        G >= (uint32_t)((double)GPU_PACKED_MAX_HITS * 0.9)) {
-                        warned_90 = 1;
-                        fprintf(stderr,
-                            "WARN: %s:%d GPU[%d] on %s: chunked proto accumulated "
-                            "hits at 90%% of GPU_PACKED_MAX_HITS (%u/%d)\n",
-                            __FILE__, __LINE__, dev_idx, hostname,
-                            G, GPU_PACKED_MAX_HITS);
-                    }
+                    ocl_hits_reserve(d, dev_idx, (size_t)G + 1u);
 
                     /* A hit whose slot cannot be resolved is a hit the replay
                      * would drop with nothing printed; the CPU skipped the
@@ -9550,6 +9582,9 @@ static uint32_t *gpu_opencl_kernelb_dispatch_proto_chunked(
                             wpos, rec_bytes, err);
                         exit(1);
                     }
+                    if (arena_off > 0xFFFFFFFFu)
+                        GPU_FATAL("chunked resolved arena offset %zu overflows "
+                                  "uint32 (op=%d) on dev %d", arena_off, op, dev_idx);
                     d->h_proto_resolved_buf_used += rec_bytes;
                     d->h_proto_resolved_off[G] = (uint32_t)arena_off;
 
@@ -9562,6 +9597,11 @@ static uint32_t *gpu_opencl_kernelb_dispatch_proto_chunked(
                 }
                 free(chunk_hits);
             }
+
+            /* Hit buffer full: re-run kernel B for the hits it could not
+             * store (the resolved ones above keep their dedup bits). */
+            if (gpu_opencl_proto_take_ovr(d, dev_idx, op, "chunked"))
+                goto kbc_redispatch;
 
             sub_start += this_count;   /* advance past this (sub)span */
         } /* while sub_start */
@@ -10328,7 +10368,16 @@ uint32_t *gpu_opencl_kernelb_dispatch_proto(int dev_idx,
      * path though slightly wasteful on lanes; acceptable for prototype.
      * N_salts=0 is guarded upstream at gpujob_opencl.c:1005-1009.
      *
-     * FIFO in same queue guarantees kernel A data is visible. */
+     * FIFO in same queue guarantees kernel A data is visible.
+     *
+     * kb_redispatch: kernel B again over the same kernel-A output after its
+     * hit buffer filled; the hits append at kb_have (step 9). */
+    uint32_t kb_have = 0;
+kb_redispatch:
+    if (_kb_ev_b && p_clReleaseEvent) {
+        p_clReleaseEvent(_kb_ev_b);
+        _kb_ev_b = NULL;
+    }
     {
         /* wg_size mirrors the -DKERNELB_WG_SIZE=64 build_opt passed to
          * gpu_kernel_cache_build_program_ex above. If the dispatcher
@@ -10395,15 +10444,20 @@ uint32_t *gpu_opencl_kernelb_dispatch_proto(int dev_idx,
             exit(1);
         }
 
+        /* At most max_hits (the device buffer) are stored; the count runs
+         * on past it on overflow and the re-run below brings the rest. */
         if (hcount > (uint32_t)GPU_PACKED_MAX_HITS)
             hcount = (uint32_t)GPU_PACKED_MAX_HITS;
-        gpu_opencl_proto_check_ovr(d, dev_idx, op, "single");
 
         if (hcount > 0) {
+            if ((uint64_t)kb_have + hcount > 0xFFFFFFFFull)
+                GPU_FATAL("proto hit count overflows uint32 (op=%d) on dev %d",
+                          op, dev_idx);
+            ocl_hits_reserve(d, dev_idx, (size_t)kb_have + hcount);
             err = clEnqueueReadBuffer(d->queue, d->b_hits, CL_TRUE,
                                       0,
                                       (size_t)hcount * GPU_HIT_STRIDE * sizeof(uint32_t),
-                                      d->h_hits,
+                                      d->h_hits + (size_t)kb_have * GPU_HIT_STRIDE,
                                       0, NULL, NULL);
             if (err != CL_SUCCESS) {
                 fprintf(stderr,
@@ -10431,7 +10485,7 @@ uint32_t *gpu_opencl_kernelb_dispatch_proto(int dev_idx,
              * (2026-11-14). */
             if (d->h_proto_index_readback &&
                 d->h_proto_packed_readback) {
-                for (uint32_t _hi = 0; _hi < hcount; _hi++) {
+                for (uint32_t _hi = kb_have; _hi < kb_have + hcount; _hi++) {
                     uint32_t _slot = d->h_hits[(size_t)_hi * GPU_HIT_STRIDE + 0];
                     size_t _idx_off = (size_t)_slot * sizeof(uint32_t);
                     if (_slot >= actual_slots
@@ -10497,8 +10551,16 @@ uint32_t *gpu_opencl_kernelb_dispatch_proto(int dev_idx,
                     ((uint32_t *)d->h_proto_index_readback)[_slot] = _wpos;
                 }
             }
+            kb_have += hcount;
         }
-        *nhits_out = (int)hcount;
+        /* Hit buffer full: re-run kernel B for the hits it could not store
+         * (the ones read above keep their dedup bits). */
+        if (gpu_opencl_proto_take_ovr(d, dev_idx, op, "single"))
+            goto kb_redispatch;
+        if (kb_have > 0x7FFFFFFFu)
+            GPU_FATAL("proto hit count %u exceeds the int return (op=%d) on dev %d",
+                      kb_have, op, dev_idx);
+        *nhits_out = (int)kb_have;
     }
 
     /* --- 10. Per-stage profiling readback (Phase 5, 2026-05-20) ---
@@ -11090,17 +11152,10 @@ uint32_t *gpu_opencl_dispatch_md5_rules(int dev_idx,
         d->h_dispatch_payload_cap = payload_size;
     }
 
-    /* B3 max_hits override: MDXFIND_MAX_HITS_OVERRIDE=N forces a small cap
-     * on the GPU's hit emission to deterministically trigger overflow
-     * for synthetic dense-hit testing. Default uses GPU_PACKED_MAX_HITS
-     * (1M slots). The override is per-dispatch (read every call); cached
-     * after first read. The HOST h_hits buffer is still sized for the
-     * full GPU_PACKED_MAX_HITS so accumulating re-issue hits up to that
-     * cap works without grow. */
+    /* Device hit buffer capacity per kernel run (b_hits holds
+     * GPU_PACKED_MAX_HITS records).  A run that fills it is re-run for the
+     * remainder (B3 overflow loop below); the host buffer grows. */
     uint32_t b3_max_hits_cap = GPU_PACKED_MAX_HITS;
-    /* The cap is GPU_PACKED_MAX_HITS. MDXFIND_MAX_HITS_OVERRIDE used to lower
-     * it so the B3 cursor-restart protocol could be exercised at a small
-     * threshold; that is a test fixture's job, not a shipped knob. */
 
     /* Memo B Phase B7.1-B7.5/B7.8: derive mask_size for the third
      * dispatch axis. The B7.5-eligible configuration is (n_prepend in
@@ -11178,7 +11233,13 @@ uint32_t *gpu_opencl_dispatch_md5_rules(int dev_idx,
             const char *w = packed_words + off + 2;
             uint32_t h = wl, j;
             if (off + 2u + wl > packed_size) continue;
-            for (j = 0; j < wl; j++) if (w[j] == '@') { h = j; break; }
+            /* A placeholder entry carries its local part's length
+             * (head16, the dotless local): its key may hold an '@'. */
+            if (gpu_seg_run && off + 4u + wl <= packed_size)
+                h = (uint32_t)(uint8_t)packed_words[off + 2 + wl]
+                  | ((uint32_t)(uint8_t)packed_words[off + 3 + wl] << 8);
+            else
+                for (j = 0; j < wl; j++) if (w[j] == '@') { h = j; break; }
             if (h > dot_w) dot_w = h;
         }
         /* GPU_EMAIL_DOT_WIDTH_MAX (gpujob.h), not WOFF_DOT_WIDTH_MAX: the
@@ -12434,7 +12495,15 @@ uint32_t *gpu_opencl_dispatch_md5_rules(int dev_idx,
         cl_kernel base = (bfalgo == 1) ? d->kern_template_phase0_sha1
                        : (bfalgo == 2) ? d->kern_template_phase0_sha256
                        : d->kern_template_phase0;
-        if (!is_salted_pack && !gpu_u32_active() && bf_num_masks > 0u &&
+        /* BF chunk test is mask_offset_per_word, NOT bf_num_masks: a chunked
+         * wordlist -n/-N job sets bf_num_masks too (mdxfind.c "range travels
+         * for ANY chunked job"), and the lean kernel ignores rules, -E/-a/-k
+         * and truncates words at 255 bytes -- so a wordlist mask job on it
+         * hashed word+mask for every rule lane and the replay labelled it with
+         * the lane's rule.  bf_offset_per_word is nonzero only on a BF chunk
+         * (mdxmain.c BF producer, mdxfind.c self-test nbf); every other jobg
+         * resets it to 0. */
+        if (!is_salted_pack && !gpu_u32_active() && mask_offset_per_word > 0u &&
             bfalgo >= 0 && kern == base)
         {
             if (gpu_opencl_bruteforce_compile(d, dev_idx, bfalgo) != 0 ||
@@ -12846,6 +12915,21 @@ uint32_t *gpu_opencl_dispatch_md5_rules(int dev_idx,
         if (gpu_u32_active()) {
             SETARG(kern, a++, sizeof(cl_mem), &d->b_u32_case_tab);
         }
+        /* A placeholder run: seg_ovf is the template's last argument
+         * (GPU_TEMPLATE_HAS_SEGS), zeroed once and read after each dispatch. */
+        if (gpu_seg_run) {
+            if (!d->b_seg_ovf) {
+                cl_uint zero = 0;
+                cl_int serr;
+                d->b_seg_ovf = clCreateBuffer(d->ctx,
+                    CL_MEM_READ_WRITE | CL_MEM_COPY_HOST_PTR,
+                    sizeof(cl_uint), &zero, &serr);
+                if (serr != CL_SUCCESS || !d->b_seg_ovf)
+                    GPU_FATAL("placeholder overflow counter alloc err=%d on dev %d",
+                              serr, dev_idx);
+            }
+            SETARG(kern, a++, sizeof(cl_mem), &d->b_seg_ovf);
+        }
 #undef SETARG
     }
 
@@ -13022,32 +13106,18 @@ uint32_t *gpu_opencl_dispatch_md5_rules(int dev_idx,
     }
     size_t global = ((total + local - 1) / local) * local;
 
-    /* B3 cursor-restart loop (Memo B §2). On a non-overflow dispatch the
-     * loop body runs exactly once -- identical to the pre-B3 single-shot
-     * path. On overflow, the lane CAS-mins its gid into the payload's
-     * overflow_first_word slot and signals overflow_first_set; the host
-     * reads those back, advances input_cursor_start + rule_cursor_start
-     * past the overflow point, resets the hit/overflow state, re-issues
-     * the SAME packed buffer (no need to re-pack words), and accumulates
-     * the next batch of hits into d->h_hits beyond the current count.
-     *
-     * Aggregate hit cap is GPU_PACKED_MAX_HITS (host buffer size); if
-     * the workload genuinely produces more cracks than that, the excess
-     * is dropped with a warning -- B3 minimal scope; back-pressure ladder
-     * (grow/split/drain) is a follow-up phase per Memo B §2.
-     *
-     * Safety cap on re-issue count: 64. With max_hits=1M and 16K-word
-     * dispatches at ~93K hits/avg, overflow is rare in practice and a
-     * single re-issue almost always finishes. The cap guards against a
-     * pathological cursor-stall bug (e.g., cursor failed to advance). */
+    /* B3 overflow loop (Memo B §2). On a non-overflow dispatch the loop
+     * body runs exactly once.  When the device hit buffer fills, the kernel
+     * sets overflow_first_set and every unstored hit clears its dedup bit;
+     * the host appends the stored hits to d->h_hits (grown by
+     * ocl_hits_reserve, no upper bound), resets hit_count and the flag, and
+     * re-runs the SAME packed buffer, until a run completes without
+     * overflow.  No hit is dropped. */
     uint32_t total_hits = 0;
     cl_event kern_event = NULL;
     int last_dispatch_kern_us_emitted = 0;
-    const int MAX_REISSUES = 64;
-    /* Tracks reissues across the FINAL salt_page only — the warning
-     * block at the function tail only uses this for the warn copy. The
-     * inner loop below resets this on each salt_page so the per-page
-     * MAX_REISSUES safety cap remains meaningful. */
+    /* Tracks re-runs across the FINAL salt_page only, for the INFO line
+     * at the function tail; reset on each salt_page. */
     int reissue_count = 0;
 
     /* B6 salt-axis (2026-05-06; §13.4 row 27): outer salt-page loop.
@@ -13064,11 +13134,7 @@ uint32_t *gpu_opencl_dispatch_md5_rules(int dev_idx,
      * (B3 inner loop) resets per page so the safety cap stays
      * meaningful per-page.
      *
-     * Hit aggregation cap: GPU_PACKED_MAX_HITS host buffer size still
-     * applies in aggregate across all pages; excess drops with the
-     * existing approach/overflow warnings. For 10K-salt class workloads
-     * with ~10K cracks/page (typical), 10 pages * 10K = 100K hits, well
-     * below GPU_PACKED_MAX_HITS=262144. */
+     * The host buffer grows across pages as needed (ocl_hits_reserve). */
 
     /* Dynsize prototype (2026-05-09): wall-time measurement around the
      * salt-page outer loop. Used as the feedback signal in lieu of
@@ -13219,10 +13285,7 @@ uint32_t *gpu_opencl_dispatch_md5_rules(int dev_idx,
             }
         }
 
-        /* Reset per-page reissue counter — keeps MAX_REISSUES safety
-         * cap meaningful per-page. The function-scope reissue_count
-         * (declared above) is the value visible to the warn block at
-         * function-tail. */
+        /* Reset the per-page re-run counter (reported at function tail). */
         reissue_count = 0;
 
     for (;;) {
@@ -13284,6 +13347,15 @@ uint32_t *gpu_opencl_dispatch_md5_rules(int dev_idx,
                 GPU_FATAL("md5_rules hit-count read err=%d on dev %d "
                           "(reissue=%d)", rerr, dev_idx, reissue_count);
         }
+        if (gpu_seg_run) {
+            cl_uint ovf = 0;
+            cl_int rerr = clEnqueueReadBuffer(d->queue, d->b_seg_ovf, CL_TRUE,
+                0, sizeof(ovf), &ovf, 0, NULL, NULL);
+            if (rerr != CL_SUCCESS)
+                GPU_FATAL("placeholder overflow counter read err=%d on dev %d",
+                          rerr, dev_idx);
+            gpu_seg_ovf_check(ovf, dev_idx, "OpenCL", __FILE__, __LINE__);
+        }
 
         /* Cap raw_nhits at the per-dispatch GPU buffer cap. The kernel's
          * EMIT_HIT_4_OR_OVERFLOW macro short-circuits writes once a slot
@@ -13293,14 +13365,24 @@ uint32_t *gpu_opencl_dispatch_md5_rules(int dev_idx,
         uint32_t emitted = (raw_nhits > b3_max_hits_cap)
                            ? b3_max_hits_cap : raw_nhits;
 
-        /* Append this dispatch's hits to d->h_hits[total_hits..]. The host
-         * h_hits buffer is sized for GPU_PACKED_MAX_HITS slots; cap if we'd
-         * overflow it. */
+        /* A count past the device buffer with no overflow flag is a kernel
+         * that dropped hits without saying so: nothing can re-run them. */
+        if (raw_nhits > b3_max_hits_cap && ovr_state[0] == 0)
+            GPU_FATAL("md5_rules kernel counted %u hits for a %u-hit buffer "
+                      "without signalling overflow on dev %d (op=%d); %u lost",
+                      raw_nhits, b3_max_hits_cap, dev_idx, op,
+                      raw_nhits - b3_max_hits_cap);
+
+        /* Append this dispatch's hits to d->h_hits[total_hits..]; the host
+         * buffer grows to take them all (was capped at GPU_PACKED_MAX_HITS
+         * for the whole call, the rest dropped). */
         if (emitted > 0) {
-            uint32_t room = (total_hits < GPU_PACKED_MAX_HITS)
-                            ? (GPU_PACKED_MAX_HITS - total_hits) : 0;
-            uint32_t to_read = (emitted > room) ? room : emitted;
-            if (to_read > 0) {
+            uint32_t to_read = emitted;
+            if ((uint64_t)total_hits + to_read > 0x7FFFFFFFull)
+                GPU_FATAL("md5_rules hit total exceeds the int return on dev %d "
+                          "(op=%d)", dev_idx, op);
+            ocl_hits_reserve(d, dev_idx, (size_t)total_hits + to_read);
+            {
                 /* Use kern_event as wait_list (out-of-order safety, see
                  * pre-B3 comment about mmt -i 1 cracks loss). */
                 cl_int rerr = clEnqueueReadBuffer(d->queue, d->b_hits, CL_TRUE,
@@ -13340,7 +13422,7 @@ uint32_t *gpu_opencl_dispatch_md5_rules(int dev_idx,
                      * mask.  X alone fits, because the kernel's X * nspp did. */
                     if (!gpu_dispatch_hit_salt[dev_idx])
                         gpu_dispatch_hit_salt[dev_idx] = (uint32_t *)malloc_lock(
-                            GPU_PACKED_MAX_HITS * sizeof(uint32_t), "hit_salt");
+                            d->h_hits_cap * sizeof(uint32_t), "hit_salt");
                     uint32_t *hsalt = gpu_dispatch_hit_salt[dev_idx];
                     for (uint32_t hi = 0; hi < to_read; hi++) {
                         uint32_t *entry = &d->h_hits[
@@ -13391,85 +13473,21 @@ uint32_t *gpu_opencl_dispatch_md5_rules(int dev_idx,
          * dispatch consumed all remaining lanes -- we're done. */
         if (ovr_state[0] == 0) break;
 
-        /* Overflow occurred. Advance cursor past the overflow point and
-         * re-issue. */
-        if (++reissue_count > MAX_REISSUES) {
-            static __thread int _stall_seen = 0;
-            if ((_stall_seen++ & 0x3F) == 0) {
-                fprintf(stderr,
-                    "WARN: rules-engine cursor-restart loop hit %d re-issues "
-                    "on dev=%d without completing -- giving up to avoid "
-                    "infinite loop. Hits accumulated: %u. Workload may have "
-                    "extreme density; consider raising GPU_PACKED_MAX_HITS "
-                    "or reducing batch size.\n",
-                    MAX_REISSUES, dev_idx, total_hits);
-            }
-            break;
-        }
-
-        uint32_t ovr_gid = ovr_state[1];
-        if (ovr_gid == 0xFFFFFFFFu) {
-            /* Sentinel never overwritten: kernel said overflow_first_set
-             * but no lane CAS-min'd the gid. This shouldn't happen --
-             * either both fields are set together by the EMIT_HIT macro,
-             * or neither is. Treat as a bug; bail out to avoid stall. */
-            fprintf(stderr,
-                "WARN: rules-engine overflow signaled but ovr_gid is "
-                "sentinel on dev=%d; bailing out (hits=%u)\n",
-                dev_idx, total_hits);
-            break;
-        }
-        uint32_t cursor_word = ovr_gid % (uint32_t)num_words;
-        uint32_t cursor_rule = ovr_gid / (uint32_t)num_words;
-
-        /* Sanity: cursor must advance. The kernel records the FIRST
-         * overflow lane in lex-(rule,word) order, so on re-issue the
-         * cursor monotonically increases. If it doesn't, we'd loop. */
+        /* Overflow: the device hit buffer filled.  Every hit the kernel could
+         * not store cleared its dedup bit (EMIT_HIT_*_DEDUP_OR_OVERFLOW) and
+         * the stored ones keep theirs, so running the SAME dispatch again
+         * delivers exactly the remainder; each re-run stores up to
+         * b3_max_hits_cap new hits, so the loop ends.  The cursor is NOT
+         * advanced: the (rule, word) cursor this used to derive from the
+         * first overflowing gid ignored the mask and salt axes of the gid,
+         * so it skipped lanes whose hits had not been stored. */
+        ++reissue_count;
+        if (emitted == 0)
+            GPU_FATAL("md5_rules overflow with no hit stored on dev %d "
+                      "(op=%d raw=%u re-run=%d): cannot make progress",
+                      dev_idx, op, raw_nhits, reissue_count);
         {
             OCLParams *pparams = (OCLParams *)d->h_dispatch_payload;
-            uint32_t prev_rule = pparams->rule_cursor_start;
-            uint32_t prev_word = pparams->input_cursor_start;
-            int advanced = (cursor_rule > prev_rule) ||
-                           (cursor_rule == prev_rule && cursor_word > prev_word);
-            if (!advanced && reissue_count > 1) {
-                /* Reissue 1 starts from cursor=(0,0); cursor at any
-                 * non-zero point is monotonic advance. Reissue >=2 must
-                 * advance again -- if not, the cursor stalled. */
-                fprintf(stderr,
-                    "WARN: rules-engine cursor stalled at "
-                    "(rule=%u, word=%u) on dev=%d after %d re-issues; "
-                    "bailing out (hits=%u)\n",
-                    cursor_rule, cursor_word, dev_idx, reissue_count,
-                    total_hits);
-                break;
-            }
-        }
-
-        /* Per-thread "saw overflow" suppression-bounded warning. */
-        {
-            static __thread uint32_t _ovr_warn_seen = 0;
-            if ((_ovr_warn_seen++ & 0x3F) == 0) {
-                fprintf(stderr,
-                    "INFO: rules-engine hit-buffer overflow dev=%d "
-                    "at gid=%u (rule=%u, word=%u); re-issuing with "
-                    "cursor advanced. hits_so_far=%u, max_hits=%u "
-                    "[overflow #%u]\n",
-                    dev_idx, ovr_gid, cursor_rule, cursor_word,
-                    total_hits, b3_max_hits_cap, _ovr_warn_seen);
-            }
-        }
-
-        /* Update the params + hit_count slice in host staging memory and
-         * re-write only the first 132 bytes of b_dispatch_payload (params
-         * + hit_count). word_offset[] and packed_words[] are unchanged
-         * on the device; no need to retransmit them. This is the key
-         * efficiency property of the cursor-restart protocol. */
-        {
-            OCLParams *pparams = (OCLParams *)d->h_dispatch_payload;
-            pparams->input_cursor_start = cursor_word;
-            pparams->rule_cursor_start  = cursor_rule;
-            /* inner_iter (BF Phase 1.8, was output_cursor_start) preserved
-             * across cursor restart. */
             pparams->overflow_first_set  = 0;
             pparams->overflow_first_word = 0xFFFFFFFFu;
             uint32_t *phit = (uint32_t *)((unsigned char *)d->h_dispatch_payload + 128);
@@ -13478,7 +13496,7 @@ uint32_t *gpu_opencl_dispatch_md5_rules(int dev_idx,
         cl_int werr = clEnqueueWriteBuffer(d->queue, d->b_dispatch_payload,
             CL_TRUE, 0, 132, d->h_dispatch_payload, 0, NULL, NULL);
         if (werr != CL_SUCCESS) {
-            GPU_FATAL("md5_rules cursor re-write err=%d on dev %d "
+            GPU_FATAL("md5_rules overflow re-run write err=%d on dev %d "
                       "(reissue=%d)", werr, dev_idx, reissue_count);
         }
     } /* end inner B3 cursor-restart loop */
@@ -13722,29 +13740,17 @@ uint32_t *gpu_opencl_dispatch_md5_rules(int dev_idx,
 
     *nhits_out = total_hits;
 
-    /* Approach + overflow warnings: report against the GPU-side cap, not
-     * the per-dispatch (possibly-overridden) cap. The "approach" warning
-     * uses the FIRST dispatch's raw_nhits since that's the metric users
-     * tune against. After cursor-restart, total_hits reflects the
-     * aggregate across all re-issues. */
+    /* Overflow note: the device hit buffer filled and the kernel was
+     * re-run for the rest (rate-limited; total_hits covers every re-run). */
     {
         static __thread uint32_t _ovr_seen = 0;
-        static __thread uint32_t _approach_seen = 0;
         if (reissue_count > 0) {
             if ((_ovr_seen++ & 0x3F) == 0) {
                 fprintf(stderr,
-                    "INFO: rules-engine cursor-restart completed dev=%d: "
-                    "%d re-issue(s), %u total hits aggregated [overflow "
+                    "INFO: rules-engine hit buffer full dev=%d: "
+                    "%d re-run(s), %u total hits collected [overflow "
                     "#%u]\n",
                     dev_idx, reissue_count, total_hits, _ovr_seen);
-            }
-        } else if (total_hits >= (b3_max_hits_cap * 9 / 10)) {
-            if ((_approach_seen++ & 0x3F) == 0) {
-                fprintf(stderr,
-                    "WARN: rules-engine hit-buffer at %u/%u (%.0f%%) on dev=%d "
-                    "[approach #%u]. Cap is approaching.\n",
-                    total_hits, (unsigned)b3_max_hits_cap,
-                    100.0 * total_hits / b3_max_hits_cap, dev_idx, _approach_seen);
             }
         }
     }

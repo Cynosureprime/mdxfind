@@ -4,8 +4,23 @@
  * The hash engine, procjob and everything it calls, is in mdxfind.c; what
  * the two share is declared in mdxint.h.
  *
- * $Revision: 1.40 $
+ * $Revision: 1.45 $
  * $Log: mdxmain.c,v $
+ * Revision 1.45  2026/12/13 06:21:51  dlr
+ * -E and -a with mask placeholders run on the GPU. The entry carries the domain after the word and key; segment 0xFC places it after the pattern and before a plain -k key, the CPU order, and ?q stays in the local part. The pack site splits at @ like procjob (-a packs the local part without dots; the dot allowance rides the program). The admit gate takes -k for placeholder runs under -E/-a; the per-key CPU filters count the domain. Placeholder runs get the GPU self-test on the first GPU pair.
+ *
+ * Revision 1.44  2026/12/13 04:20:17  dlr
+ * Mask placeholders, phase 3: ?w/?W/?q patterns run on the GPU. gpu_mask_seg.inc is the one segment-assembly body for OpenCL and Metal (inlined into the template _str.h by cl2str.py/metal2str.py); a 2-byte head field; GPU candidates up to 1024 bytes (GPU_CAND_MAX, per-op gpu_cand_max), longer ones and rule growth past 2000 bytes per entry to the CPU; per-entry -k key skip on the CPU; hit replay through mask_ph_render; a device overflow counter that is fatal if nonzero. Under -E a pattern with ?q goes to the builder, with the key in the local part.
+ *
+ * Revision 1.43  2026/12/13 02:05:26  dlr
+ * Mask placeholders, phase 2: the CPU builder. mask_ph_render builds any ?w/?W/?q pattern (one pair per plain pattern), computing the exact length first; a candidate over MAXLINE is not built but counted and reported at the end of the run. ?W gives the bytes rule t gives, after the rule (UTF-32 engine under -8). ?q is the -k key, repeated keys are the same key, mask outer and key inner. A run with a builder pattern runs on the CPU. -E reserves room for the longest side over all pairs; each Mask line prints once.
+ *
+ * Revision 1.42  2026/12/13 01:35:22  dlr
+ * Mask placeholders, phase 1: ?w, ?W and ?q parse in -n/-N masks (radix 1, refused in brute force and without -k for ?q). With a placeholder in either option the pattern is the -N text then the -n text. A pattern with one ?w, no ?W, and ?q absent or last is rewritten to the equivalent -N/-n/-k run; any other placeholder pattern is not yet supported. A -n/-N mask over the 16 positions per side the GPU takes runs on the CPU instead of exiting: the GPU is turned off for an unquantified mask, and oversize quantified pairs are CPU-only while the others stay on the GPU. -N and -n setup share mask_opt_side().
+ *
+ * Revision 1.41  2026/12/12 23:57:39  dlr
+ * GPU rules: a word/rule pair whose candidate could pass 2000 bytes at any step is skipped on the device and run by the CPU, so no candidate is hashed shortened. gpu_rule_peak_bound / rule32_peak_bound give each rule a length bound (G*head + A, A including literals, the longest mask and -a dots); the bounds ride in a table at the front of the rule program; procjob runs the CPU-route pairs (C2.3 per-word membership copy, per-key filter under -k).
+ *
  * Revision 1.40  2026/12/09 05:26:03  dlr
  * op_can_reach_gpu now also requires a GPU in use for this run: it returns 0 when gpu_metal_available, gpu_opencl_available or cuda_md5salt_available says no device is active. The lineswanted gate keyed the 512-line floor on gpu_ops membership alone, a compile-time answer, so a slow GPU-capable type run on the CPU (-G none, -z, an Intel Mac without -G, a host with no device left) kept the floor meant to fill GPU batches and put each 512 words on one core. bcrypt e450 cost 5, 30 hashes, 1000 words: fpga -G none 26.9 to 4.8 s (1.9 to 11.2 busy threads), dev3 -G none 28.0 to 5.7 s, iMac x86_64 without -G 21.0 to 3.0 s (14.7 busy); 100 words with 8 rules on dev3 42.1 to 4.4 s. With a GPU active nothing changes: fpga bcrypt -G 0 8.66 and 8.59 s, PHPBB3 5000 hashes by 20000 words 100 of 100 found in 2.56 and 2.50 s, dev3 Metal bcrypt 2 batches for 1000 words in both. The -a numline and the GPU self-test stop list share the predicate; the self-test only runs with a GPU available, so it is unchanged.
  *
@@ -5016,7 +5031,7 @@ static mdx_u128 mask_side_total(const struct MaskPos *pat,
   int i, c;
   *ok = 1;
   for (i = 0; i < len; i++) {
-    unsigned long long k = pat[i].classid == MASK_LITERAL ? 1ULL
+    unsigned long long k = pat[i].classid < 0 ? 1ULL    /* literal, ?w ?W ?q */
                          : (unsigned long long)MaskClasses[pat[i].classid].count;
     mdx_u128 p = u128_of(1), sum = u128_of(0), next;
     for (c = 0; c <= q[i].hi; c++) {
@@ -5055,6 +5070,189 @@ static void mask_side_report(const char *what, const char *spec,
   else
     fprintf(stderr, "Mask %s: %s (over 2^128 - 1 combinations over all its "
             "lengths)\n", what, spec);
+}
+
+/* One -N (prepend) or -n (append) mask, as the option parser has always set
+ * it up: parse, refuse a keyspace a 64-bit index cannot address, and set the
+ * legacy globals the rest of the run reads.  The caller then sets main's
+ * Dodigits and Maxnumbers from them. */
+static char *MaskSaid[2];               /* [1] -N, [0] -n: the text reported */
+static int MaskSaidPending[2];
+static void mask_opt_side(int prepend, const char *txt)
+{
+  struct MaskPos *pat = prepend ? MaskPrependPattern : MaskAppendPattern;
+  int *len = prepend ? &MaskPrependLen : &MaskAppendLen;
+  unsigned long long *tot = prepend ? &MaskPrependTotal : &MaskAppendTotal;
+  int ci;
+  if (parse_mask_quant(txt, pat, len, tot, prepend ? MaskPreQ : MaskAppQ,
+                       prepend ? &MaskPreNQ : &MaskAppNQ, 1) < 0)
+    exit(1);
+  if (!*tot && !(prepend ? MaskPreNQ : MaskAppNQ)) {
+    fprintf(stderr, "FATAL: %s:%d mask '%s' has more than 2^64 - 1 "
+            "candidates, which a 64-bit mask index cannot address. "
+            "Shorten the mask or narrow its classes.\n",
+            __FILE__, __LINE__, txt);
+    exit(1);
+  }
+  /* Also set legacy globals for backward compat */
+  MaskPrepend = prepend;
+  memcpy(MaskPattern, pat, sizeof(MaskPattern));
+  MaskLen = *len;
+  if (!MaskPreNQ && !MaskAppNQ &&
+      mdx_mul_ovf(MaskPrependTotal, MaskAppendTotal, &MaskTotal)) {
+    fprintf(stderr,
+        "FATAL: %s:%d -N and -n together have more than 2^64 - 1 "
+        "candidates (%llu x %llu), which a 64-bit mask index cannot "
+        "address.\n", __FILE__, __LINE__, MaskPrependTotal,
+        MaskAppendTotal);
+    exit(1);
+  }
+  /* MaskChunkSize: rightmost non-literal class in the combined pattern,
+   * the append side first, then the prepend side */
+  MaskChunkSize = 1;
+  for (ci = MaskAppendLen - 1; ci >= 0; ci--)
+    if (MaskAppendPattern[ci].classid != MASK_LITERAL) {
+      MaskChunkSize = MaskClasses[MaskAppendPattern[ci].classid].count;
+      goto chunk_done;
+    }
+  for (ci = MaskPrependLen - 1; ci >= 0; ci--)
+    if (MaskPrependPattern[ci].classid != MASK_LITERAL) {
+      MaskChunkSize = MaskClasses[MaskPrependPattern[ci].classid].count;
+      break;
+    }
+chunk_done:
+  {
+    /* A side parsed as a plain mask and then again by mask_ph_resolve, with
+     * the same text, is reported once.  Reported after the options
+     * (mask_side_flush), so a side a placeholder pattern later takes over is
+     * never reported at all. */
+    if (MaskSaid[prepend] && strcmp(MaskSaid[prepend], txt) == 0) return;
+    free(MaskSaid[prepend]);
+    MaskSaid[prepend] = strdup(txt);
+    if (!MaskSaid[prepend]) {
+      fprintf(stderr, "FATAL: %s:%d out of memory\n", __FILE__, __LINE__);
+      exit(1);
+    }
+  }
+  MaskSaidPending[prepend] = 1;
+}
+
+/* The -N and -n reports, once the options are read.  A placeholder pattern
+ * built by mask_ph_pairs has printed its own. */
+static void mask_side_flush(void)
+{
+  int side;
+  for (side = 1; side >= 0; side--) {
+    if (MaskSaidPending[side] && !MaskPhRun)
+      mask_side_report(side ? "prepend" : "append", MaskSaid[side],
+                       side ? MaskPrependPattern : MaskAppendPattern,
+                       side ? MaskPreQ : MaskAppQ,
+                       side ? MaskPrependLen : MaskAppendLen,
+                       side ? MaskPreNQ : MaskAppNQ,
+                       side ? MaskPrependTotal : MaskAppendTotal);
+    MaskSaidPending[side] = 0;
+  }
+}
+
+/* Word placeholders (?w ?W ?q) in -n/-N.  Without one, -N and -n are parsed
+ * as they are read, exactly as before.  With one in either, the pattern is
+ * the -N text followed by the -n text, with no implicit ?w, so both texts
+ * are kept and the pattern is resolved once every option is read. */
+static char *MaskPhText[2];             /* [1] -N, [0] -n, the last given */
+static int MaskPhSeen = 0, MaskKeysGiven = 0;
+static int MaskPhCustom0 = -1;          /* MaskNextCustom before any -N/-n */
+
+static int mask_text_has_ph(const char *t)
+{
+  int ph;
+  while (*t) {
+    t += mask_tok(t, &ph);
+    if (ph) return 1;
+  }
+  return 0;
+}
+
+/* Keep one side's text; 1 when the run is a placeholder run, so the side is
+ * not parsed now. */
+static int mask_ph_note(int prepend, const char *txt)
+{
+  if (MaskPhCustom0 < 0) MaskPhCustom0 = MaskNextCustom;
+  free(MaskPhText[prepend]);
+  MaskPhText[prepend] = strdup(txt);
+  if (!MaskPhText[prepend]) {
+    fprintf(stderr, "FATAL: %s:%d out of memory\n", __FILE__, __LINE__);
+    exit(1);
+  }
+  if (mask_text_has_ph(txt)) MaskPhSeen = 1;
+  return MaskPhSeen;
+}
+
+static void mask_ph_pairs(const char *txt, const struct MaskPos *p, int len,
+                          const struct MaskQuant *q);
+
+/* After the options: a pattern with exactly one ?w, no ?W, and ?q absent or
+ * last (with -k), is the legacy -N prefix / -n suffix / -k run, and becomes
+ * exactly that.  Anything else is built on the CPU by mask_ph_render, one
+ * mask pair per plain pattern (mask_ph_pairs). */
+static void mask_ph_resolve(void)
+{
+  const char *nt = MaskPhText[1] ? MaskPhText[1] : "";
+  const char *at = MaskPhText[0] ? MaskPhText[0] : "";
+  size_t nl = strlen(nt), al = strlen(at);
+  char *pat = malloc(nl + al + 1), *pre, *app;
+  struct MaskPos *chk = malloc(MAX_MASK_POS * sizeof(*chk));
+  struct MaskQuant *chq = malloc(MAX_MASK_POS * sizeof(*chq));
+  unsigned long long ctot;
+  int clen, cnq, off, tl, ph, prevph = 0, cust;
+  int nW = 0, nWt = 0, nQ = 0, quantph = 0, woff = -1, qoff = -1, qlast = 0;
+  if (!pat || !chk || !chq) {
+    fprintf(stderr, "FATAL: %s:%d out of memory\n", __FILE__, __LINE__);
+    exit(1);
+  }
+  memcpy(pat, nt, nl);
+  memcpy(pat + nl, at, al + 1);
+  /* Parse it whole for its syntax and its limits; a -N or -n already parsed
+   * as a plain mask is parsed again below, so its classes are released. */
+  MaskNextCustom = MaskPhCustom0;
+  if (parse_mask_quant(pat, chk, &clen, &ctot, chq, &cnq, 1) < 0) exit(1);
+  cust = MaskNextCustom;
+  MaskNextCustom = MaskPhCustom0;
+  for (off = 0; pat[off]; off += tl) {
+    tl = mask_tok(pat + off, &ph);
+    if (pat[off] == '?' && pat[off + 1] == '{' && prevph) quantph = 1;
+    if (ph == 'w') { nW++; woff = off; }
+    else if (ph == 'W') nWt++;
+    else if (ph == 'q') { nQ++; qoff = off; }
+    prevph = ph;
+    qlast = ph == 'q';
+  }
+  if (nQ && !MaskKeysGiven) {
+    fprintf(stderr, "Mask '%s': ?q places a key from the -k list, and no -k "
+            "was given.\n", pat);
+    exit(1);
+  }
+  /* Under -E/-a a ?q belongs in the local part with the rest of the
+   * pattern (ruling 6); the legacy -k run puts the key after the domain, so
+   * such a pattern is never desugared to one. */
+  if (nW != 1 || nWt || quantph || nQ > 1 || (nQ && !qlast) ||
+      (nQ && (Email || EmailLocal))) {
+    MaskNextCustom = cust;              /* this parse's classes are the run's */
+    mask_ph_pairs(pat, chk, clen, chq);
+    free(chk);
+    free(chq);
+    free(pat);
+    return;
+  }
+  free(chk);
+  free(chq);
+  pat[nQ ? qoff : (int)(nl + al)] = 0;
+  pre = pat;
+  pat[woff] = 0;
+  app = pat + woff + 2;
+  /* As -N pre -n app would be given; a side already parsed is replaced. */
+  if (*pre) mask_opt_side(1, pre);
+  if (*app) mask_opt_side(0, app);
+  free(pat);
 }
 
 struct mask_pair_ord { unsigned long long total; int i, j; };
@@ -11947,11 +12145,12 @@ static int gpu_op_advertise_for_h_listing(int x) {
 
 #ifdef GPU_ENABLED
 /* A -n/-N mask the GPU upload cannot take is FATAL while the GPU is active
- * (checklist 96, 2026-11-15).  There is no working route for it: the device
- * would hash the bare words with no mask while the CPU skips the mask, and a
- * CPU route is no answer for a long mask's keyspace.  -G none runs it on the
- * CPU.  `why` names the position that could not be packed, or NULL for the
- * per-side cap. */
+ * (checklist 96, 2026-11-15): the device would hash the bare words with no
+ * mask while the CPU skips the mask.  A mask merely too long for the GPU
+ * never gets here -- the GPU is turned off for it before it initialises, and
+ * a too-long quantified pair runs on the CPU -- so the per-side cap (why ==
+ * NULL) is now an internal check; an empty class or a failed upload is the
+ * real case.  `why` names the position that could not be packed. */
 static void mask_gpu_unusable_fatal(const char *file, int line,
                                     const char *backend, const char *why) {
   char mhost[256];
@@ -11997,7 +12196,7 @@ static void mask_pair_gpu_credit(void)
   if (!MaskPairGpuOn) return;
   tf = atomic_load(&Totfound);
   cr = mask_pair_credited();
-  if (tf - MaskPairF0 > cr - MaskPairC0)
+  if (MaskPairGpuCur >= 0 && tf - MaskPairF0 > cr - MaskPairC0)
     atomic_fetch_add(&MaskPairs[MaskPairGpuCur].hits,
                      (tf - MaskPairF0) - (cr - MaskPairC0));
   MaskPairF0 = tf;
@@ -12015,29 +12214,126 @@ static void mask_pair_set_globals(const struct MaskPair *p)
   MaskAppendLen = p->app->len;
   MaskAppendTotal = p->app->total;
   MaskTotal = p->total;
+#ifdef GPU_ENABLED
+  if (p->app->ph) gpu_seg_exp = p->app;  /* the replay's pattern (gpujob.h) */
+#endif
+}
+
+/* A placeholder pattern that is not one legacy -N/-n/-k run: every plain
+ * pattern it expands to is one mask pair, the pattern on the append side,
+ * cheapest first, built on the CPU.  The globals hold the longest lengths,
+ * as a CPU-only quantified run's do. */
+static void mask_ph_pairs(const char *txt, const struct MaskPos *p, int len,
+                          const struct MaskQuant *q)
+{
+  static struct MaskPos empty_pat[1];
+  static struct MaskExp empty_exp;
+  struct MaskExp *ae;
+  struct MaskPh *ph;
+  mdx_u128 sum;
+  char nb[48], mt[4 * MAX_MASK_POS + 16];
+  int n, k, i, noword = -1;
+  n = mask_expand_list(p, len, q, 1, 0, &ae, &sum);
+  ph = calloc(n, sizeof(*ph));
+  MaskPairs = calloc(n, sizeof(*MaskPairs));
+  if (!ph || !MaskPairs) {
+    fprintf(stderr, "FATAL: %s:%d out of memory\n", __FILE__, __LINE__);
+    exit(1);
+  }
+  empty_exp.pat = empty_pat; empty_exp.len = 0; empty_exp.total = 1;
+  MaskPairCount = n;
+  MaskPairSum = sum;
+  MaskPairMaxPre = MaskPairMaxApp = 0;
+  MaskPairBig = 0;
+  fprintf(stderr, "Mask pattern: %s (%s combinations%s%s)\n", txt,
+          u128_str(sum, nb), n > 1 ? " over all its lengths" : "",
+          MaskKeysGiven ? ", per key" : "");
+  for (k = 0; k < n; k++) {
+    for (i = 0; i < ae[k].len; i++)
+      switch (ae[k].pat[i].classid) {
+      case MASK_PH_WORD:   ph[k].nW++; break;
+      case MASK_PH_TOGGLE: ph[k].nWt++; break;
+      case MASK_PH_KEY:    ph[k].nQ++; break;
+      default:             ph[k].F++; break;
+      }
+    ae[k].ph = &ph[k];
+    MaskPairs[k].pre = &empty_exp;
+    MaskPairs[k].app = &ae[k];
+    MaskPairs[k].total = ae[k].total;
+    if (ph[k].F > MaskPairMaxApp) MaskPairMaxApp = ph[k].F;
+    if (ae[k].total > MaskPairBig) MaskPairBig = ae[k].total;
+    if (!ph[k].nW && !ph[k].nWt && noword < 0) noword = k;
+    if (n > 1) {
+      mask_render(ae[k].pat, ae[k].len, mt, sizeof(mt));
+      fprintf(stderr, "  %3d  %-32s %llu\n", k + 1, *mt ? mt : "(empty)",
+              ae[k].total);
+    }
+  }
+  if (noword >= 0) {
+    mask_render(ae[noword].pat, ae[noword].len, mt, sizeof(mt));
+    fprintf(stderr, "Note: pattern %s places no word, so its candidates do "
+            "not depend on the word; they are made again for every word and "
+            "rule.\n", *mt ? mt : "(empty)");
+  }
+  MaskPhRun = 1;
+  MaskPreNQ = MaskAppNQ = 0;
+  MaskPrepend = 0;
+  MaskLen = 0;
+  MaskPrependLen = 0;
+  MaskPrependTotal = 1;
+  MaskAppendLen = MaskPairMaxApp;
+  MaskAppendTotal = MaskTotal = MaskPairBig;
+  MaskChunkSize = 1;
+  MaskPairGpuCur = -1;            /* the first GPU pair uploads itself */
+}
+
+/* A pair with a side over the GPU's positions per side. */
+static int mask_pair_oversize(const struct MaskPair *p)
+{
+  return p->pre->len > MAX_MASK_POS_GPU_SIDE || p->app->len > MAX_MASK_POS_GPU_SIDE;
+}
+
+/* A pair the GPU never takes, run by CPU jobs (JOBFLAG_CPUONLY) beside the
+ * GPU's pairs, with no mask switch: the bare word, which runs on a different
+ * GPU route chosen at start, and with a GPU a pair too long for it. */
+static int mask_pair_cpu_only(const struct MaskPair *p)
+{
+  if (p->app->ph) {
+    /* ?w ?W ?q: the device builds a pattern of at most 16 fixed positions
+     * that places a word (gpu/gpu_mask_seg.inc).  The CPU builds the rest:
+     * a pattern with no word (nothing for the device to vary), ?W under -8
+     * (rule t there is the UTF-32 engine's) and more than 16 keys (the -k
+     * GPU limit).  Under -E/-a the device places the domain after the
+     * pattern (SEG_D, gpu/gpu_mask_seg.inc). */
+    const struct MaskPh *ph = p->app->ph;
+    return ph->F > MAX_MASK_POS_GPU_SIDE || p->app->len > 2 * MAX_MASK_POS_GPU_SIDE ||
+           ph->nW + ph->nWt == 0 || (ph->nWt && Utf32Rules) ||
+           (Keys && Keycount > 16);
+  }
+  if (p->pre->len + p->app->len == 0) return MaskPairCount > 1;
+#ifdef GPU_ENABLED
+  if (gpujob_available() && mask_pair_oversize(p)) return 1;
+#endif
+  return 0;
 }
 
 #ifdef GPU_ENABLED
-/* Before the GPU takes quantified pairs: every pair must fit the device.
- * The bare word (both sides empty) runs on a different GPU route, chosen
- * once at start, so beside masked pairs it runs on the CPU instead. */
+/* Before the GPU takes quantified pairs: say which run on the CPU. */
 static void mask_pairs_gpu_check(const char *backend)
 {
-  int k;
-  for (k = 0; k < MaskPairCount; k++)
+  int k, big = 0;
+  for (k = 0; k < MaskPairCount; k++) {
     if (MaskPairs[k].pre->len == 0 && MaskPairs[k].app->len == 0 &&
         MaskPairCount > 1)
       fprintf(stderr, "%s: the -N/-n pair with both sides empty, the word "
               "itself, runs on the CPU beside the GPU's masked pairs.\n",
               backend);
-  if (MaskPairMaxPre > MAX_MASK_POS_GPU_SIDE || MaskPairMaxApp > MAX_MASK_POS_GPU_SIDE) {
-    fprintf(stderr, "FATAL: %s:%d: %s: the longest -N/-n pair has %d prepend "
-            "and %d append positions; the GPU mask limit is %d per side, "
-            "literals included. Shorten the masks, or run with -G none to use "
-            "the CPU.\n", __FILE__, __LINE__, backend, MaskPairMaxPre,
-            MaskPairMaxApp, MAX_MASK_POS_GPU_SIDE);
-    exit(1);
+    if (mask_pair_oversize(&MaskPairs[k])) big++;
   }
+  if (big)
+    fprintf(stderr, "%s: %d -N/-n pair%s over the GPU limit of %d positions "
+            "per side run%s on the CPU beside the GPU's pairs.\n", backend,
+            big, big > 1 ? "s" : "", MAX_MASK_POS_GPU_SIDE, big > 1 ? "" : "s");
 }
 
 /* Upload the global masks (one pair) to the device, after a drain. */
@@ -12045,7 +12341,48 @@ static void mask_gpu_reupload(void)
 {
   static uint8_t sz[MAX_MASK_POS_GPU_SIDE * 2];
   static uint8_t tb[MAX_MASK_POS_GPU_SIDE * 2][256];
-  int n = 0, npre, side, mi;
+  int n = 0, npre = 0, side, mi;
+  if (gpu_seg_run) {
+    /* A placeholder pair (globals: the whole pattern on the append side):
+     * one row per fixed position in pattern order, and the segment program
+     * (gpu/gpu_mask_seg.inc) beside them; set_mask writes it to row 63. */
+    const struct MaskPh *ph = gpu_seg_exp ? gpu_seg_exp->ph : NULL;
+    int ns = 0;
+    if (!ph || MaskPrependLen || MaskAppendLen > 2 * MAX_MASK_POS_GPU_SIDE)
+      mask_gpu_unusable_fatal(__FILE__, __LINE__, "placeholder pair",
+                              "the pair on the device is not a placeholder pattern");
+    memset(gpu_seg_prog, 0, sizeof(gpu_seg_prog));
+    for (mi = 0; mi < MaskAppendLen; mi++) {
+      int cid = MaskAppendPattern[mi].classid;
+      if (cid == MASK_PH_WORD)        gpu_seg_prog[8 + ns++] = 0xFD;
+      else if (cid == MASK_PH_TOGGLE) gpu_seg_prog[8 + ns++] = 0xFE;
+      else if (cid == MASK_PH_KEY)    gpu_seg_prog[8 + ns++] = 0xFF;
+      else {
+        if (n >= MAX_MASK_POS_GPU_SIDE)
+          mask_gpu_unusable_fatal(__FILE__, __LINE__, "placeholder pair",
+                                  "more than 16 fixed positions");
+        if (cid == MASK_LITERAL) {
+          sz[n] = 1; memset(tb[n], 0, 256); tb[n][0] = MaskAppendPattern[mi].literal;
+        } else if (cid >= 0 && cid < MASK_MAX_CLASSES && MaskClasses[cid].count > 0) {
+          sz[n] = (uint8_t)MaskClasses[cid].count;
+          memcpy(tb[n], MaskClasses[cid].chars, 256);
+        } else {
+          mask_gpu_unusable_fatal(__FILE__, __LINE__, "mask pair",
+                                  "a position has an empty character class");
+        }
+        gpu_seg_prog[8 + ns++] = (unsigned char)n++;
+      }
+    }
+    /* -E/-a: the domain after the pattern, then a -k run's key (procjob's
+     * order: the plain -k key lands after the rejoined domain). */
+    if (Email || EmailLocal) gpu_seg_prog[8 + ns++] = 0xFC;
+    if (!ph->nQ && Keys) gpu_seg_prog[8 + ns++] = 0xFF;   /* -k appends the key */
+    gpu_seg_prog[0] = (unsigned char)ns;
+    gpu_seg_prog[1] = (unsigned char)n;
+    gpu_seg_prog[2] = (unsigned char)(ph->nW + ph->nWt);
+    gpu_seg_prog[3] = (unsigned char)mask_ph_nq(ph);
+    gpu_seg_prog[4] = (unsigned char)MASK_PH_DOTS;     /* -a dots per word copy */
+  } else
   for (side = 0; side < 2; side++) {
     const struct MaskPos *pat = side ? MaskAppendPattern : MaskPrependPattern;
     int len = side ? MaskAppendLen : MaskPrependLen;
@@ -12128,6 +12465,98 @@ static char *pepper_encode(Pvoid_t J, int *n)
   *s = (char)255;
   return list;
 }
+
+#ifdef GPU_ENABLED
+/* Rules[y]'s CPU-route bound, packed as gpu_rule_cpu_bound[] holds it:
+ * (G << 16) | (GPU_RULE_CPU_LIMIT - A), or 0 when every pair of the rule must
+ * go to the CPU.  See GPU_RULE_CPU_LIMIT in gpujob.h.
+ *
+ * The bound covers whichever engine the device may pick for the rule: the
+ * byte walker when the rule has byte bytecode, and under -8 the UTF-32 walker
+ * when it has a UTF-32 form, so it is the larger of the two.  The UTF-32 form
+ * is compiled exactly as gpu_u32_build_program() compiles it.  extra is the
+ * run's fixed addition after the rule: the longest mask and the -a dots. */
+static unsigned int gpu_rule_cpu_bound_of(unsigned int y, const char *bc,
+                                          int blen, int extra)
+{
+    static uint32_t *s32 = NULL, *st = NULL;
+    int g = 0, a = 0, have = 0;
+
+    if (!Rule_byteok || Rule_byteok[y]) {
+        if (!gpu_rule_peak_bound(bc, blen, &g, &a)) return 0;
+        have = 1;
+    }
+    if (Utf32Rules && Rule_u32ok && Rule_u32ok[y] &&
+        Rule_u32src && Rule_u32srcoff) {
+        const char *src = Rule_u32src + Rule_u32srcoff[y + 1];  /* 1-based, as the builder */
+        int nw, g2, a2;
+        if (!s32) {
+            s32 = malloc((size_t)(MAXLINE + 16) * sizeof(uint32_t));
+            st  = malloc((size_t)RULE32_MAXCP * sizeof(uint32_t));
+            if (!s32 || !st) {
+                fprintf(stderr, "FATAL %s:%d: out of memory sizing the GPU rule bounds\n",
+                        __FILE__, __LINE__);
+                exit(1);
+            }
+        }
+        nw = utf8_to_utf32((const unsigned char *)src, (int)strlen(src), s32, MAXLINE + 16);
+        if (nw >= 0) nw = packrule32(s32, nw, st, RULE32_MAXCP);
+        if (nw >= 0) {
+            if (!rule32_peak_bound(st, nw, &g2, &a2)) return 0;
+            if (g2 > g) g = g2;
+            if (a2 > a) a = a2;
+            have = 1;
+        }
+    }
+    if (!have) return 0;
+    a += extra;
+    if (g < 1 || g > 255 || a > GPU_RULE_CPU_LIMIT) return 0;
+    return ((unsigned int)g << 16) | (unsigned int)(GPU_RULE_CPU_LIMIT - a);
+}
+
+/* The run's fixed growth after a rule: the longest -n/-N mask (a quantified
+ * run switches pairs, so the longest pair) and the -a dot sweep. */
+static int gpu_rule_cpu_extra(void)
+{
+    /* A placeholder run adds nothing here: gpu_mask_seg.inc bounds the whole
+     * candidate from the rule's G and A, which must therefore be the rule's
+     * alone. */
+    if (MaskPhRun) return 0;
+    int m = (MaskPrependLen > 0 ? MaskPrependLen : 0) +
+            (MaskAppendLen  > 0 ? MaskAppendLen  : 0);
+    if (MaskPairMaxPre + MaskPairMaxApp > m) m = MaskPairMaxPre + MaskPairMaxApp;
+    return m + (Email ? GPU_EMAIL_DOT_WIDTH_MAX : 0);
+}
+
+/* Entry 0 of the CPU-route table: the largest G of any rule, or 0 when some
+ * rule is unbounded, and the smallest budget -- WORD_ALL_GPU in the kernels.
+ * Written after every rule's entry has been folded in. */
+static void gpu_rule_cpu_prog_hdr(unsigned char *prog)
+{
+    int bmin = gpu_rule_cpu_bmin < 0 ? 0 : gpu_rule_cpu_bmin;
+    prog[0] = (unsigned char)(gpu_rule_cpu_bmin < 0 ? 0 : gpu_rule_cpu_gmax);
+    prog[1] = (unsigned char)(bmin & 0xff);
+    prog[2] = (unsigned char)((bmin >> 8) & 0xff);
+    prog[3] = 0;
+}
+
+/* A rule's GPU_RULE_HDR-byte entry in the CPU-route table.  Also folds b
+ * into gpu_rule_cpu_gmax / gpu_rule_cpu_bmin, procjob's per-word
+ * short-cut: a word for which the largest G and the smallest budget pass needs
+ * no per-rule test at all. */
+static void gpu_rule_cpu_hdr(unsigned char *hdr, unsigned int b)
+{
+    if (b == 0) gpu_rule_cpu_bmin = -1;
+    else {
+        if ((int)(b >> 16) > gpu_rule_cpu_gmax) gpu_rule_cpu_gmax = (int)(b >> 16);
+        if ((int)(b & 0xffff) < gpu_rule_cpu_bmin) gpu_rule_cpu_bmin = (int)(b & 0xffff);
+    }
+    hdr[0] = (unsigned char)(b >> 16);
+    hdr[1] = (unsigned char)(b & 0xff);
+    hdr[2] = (unsigned char)((b >> 8) & 0xff);
+    hdr[3] = 0;
+}
+#endif
 
 int main(int argc, char **argv) {
   struct stat sb;
@@ -12968,6 +13397,7 @@ union HashU curin;
       case 'x':
         Hexkey = 1;
       Keys_start:
+        if (ch == 'k' || ch == 'x') MaskKeysGiven = 1;
         fi = fopen(optarg, "rb");
         if (!fi) {
           perror(optarg);
@@ -13250,51 +13680,11 @@ badrule:
         }
         if (strchr(optarg, '?') || strchr(optarg, '[')) {
           /* Mask prepend mode */
-          if (parse_mask_quant(optarg, MaskPrependPattern, &MaskPrependLen,
-                               &MaskPrependTotal, MaskPreQ, &MaskPreNQ) < 0)
-            exit(1);
-          if (!MaskPrependTotal && !MaskPreNQ) {
-            fprintf(stderr, "FATAL: %s:%d mask '%s' has more than 2^64 - 1 "
-                    "candidates, which a 64-bit mask index cannot address. "
-                    "Shorten the mask or narrow its classes.\n",
-                    __FILE__, __LINE__, optarg);
-            exit(1);
+          if (!mask_ph_note(1, optarg)) {
+            mask_opt_side(1, optarg);
+            Dodigits = MaskPrependLen + MaskAppendLen;
+            Maxnumbers = MaskTotal;
           }
-          /* Also set legacy globals for backward compat */
-          MaskPrepend = 1;
-          memcpy(MaskPattern, MaskPrependPattern, sizeof(MaskPattern));
-          MaskLen = MaskPrependLen;
-          if (!MaskPreNQ && !MaskAppNQ &&
-              mdx_mul_ovf(MaskPrependTotal, MaskAppendTotal, &MaskTotal)) {
-            fprintf(stderr,
-                "FATAL: %s:%d -N and -n together have more than 2^64 - 1 "
-                "candidates (%llu x %llu), which a 64-bit mask index cannot "
-                "address.\n", __FILE__, __LINE__, MaskPrependTotal,
-                MaskAppendTotal);
-            exit(1);
-          }
-          Dodigits = MaskPrependLen + MaskAppendLen;
-          Maxnumbers = MaskTotal;
-          /* MaskChunkSize: rightmost non-literal class in the combined pattern */
-          { int ci;
-            MaskChunkSize = 1;
-            /* Prefer append rightmost, then prepend rightmost */
-            for (ci = MaskAppendLen - 1; ci >= 0; ci--) {
-              if (MaskAppendPattern[ci].classid != MASK_LITERAL) {
-                MaskChunkSize = MaskClasses[MaskAppendPattern[ci].classid].count;
-                goto chunk_done_N;
-              }
-            }
-            for (ci = MaskPrependLen - 1; ci >= 0; ci--) {
-              if (MaskPrependPattern[ci].classid != MASK_LITERAL) {
-                MaskChunkSize = MaskClasses[MaskPrependPattern[ci].classid].count;
-                break;
-              }
-            }
-          chunk_done_N: ;
-          }
-          mask_side_report("prepend", optarg, MaskPrependPattern, MaskPreQ,
-                           MaskPrependLen, MaskPreNQ, MaskPrependTotal);
         } else {
           fprintf(stderr, "-N %s: expected a mask (?d, ?l, ?[abc], ...) or a "
                           "digit count 1-16\n", optarg);
@@ -13348,50 +13738,11 @@ badrule:
         }
         if (strchr(optarg, '?') || strchr(optarg, '[')) {
           /* Mask append mode */
-          if (parse_mask_quant(optarg, MaskAppendPattern, &MaskAppendLen,
-                               &MaskAppendTotal, MaskAppQ, &MaskAppNQ) < 0)
-            exit(1);
-          if (!MaskAppendTotal && !MaskAppNQ) {
-            fprintf(stderr, "FATAL: %s:%d mask '%s' has more than 2^64 - 1 "
-                    "candidates, which a 64-bit mask index cannot address. "
-                    "Shorten the mask or narrow its classes.\n",
-                    __FILE__, __LINE__, optarg);
-            exit(1);
+          if (!mask_ph_note(0, optarg)) {
+            mask_opt_side(0, optarg);
+            Dodigits = MaskPrependLen + MaskAppendLen;
+            Maxnumbers = MaskTotal;
           }
-          /* Also set legacy globals for backward compat */
-          MaskPrepend = 0;
-          memcpy(MaskPattern, MaskAppendPattern, sizeof(MaskPattern));
-          MaskLen = MaskAppendLen;
-          if (!MaskPreNQ && !MaskAppNQ &&
-              mdx_mul_ovf(MaskPrependTotal, MaskAppendTotal, &MaskTotal)) {
-            fprintf(stderr,
-                "FATAL: %s:%d -N and -n together have more than 2^64 - 1 "
-                "candidates (%llu x %llu), which a 64-bit mask index cannot "
-                "address.\n", __FILE__, __LINE__, MaskPrependTotal,
-                MaskAppendTotal);
-            exit(1);
-          }
-          Dodigits = MaskPrependLen + MaskAppendLen;
-          Maxnumbers = MaskTotal;
-          /* MaskChunkSize: rightmost non-literal class */
-          { int ci;
-            MaskChunkSize = 1;
-            for (ci = MaskAppendLen - 1; ci >= 0; ci--) {
-              if (MaskAppendPattern[ci].classid != MASK_LITERAL) {
-                MaskChunkSize = MaskClasses[MaskAppendPattern[ci].classid].count;
-                goto chunk_done_n;
-              }
-            }
-            for (ci = MaskPrependLen - 1; ci >= 0; ci--) {
-              if (MaskPrependPattern[ci].classid != MASK_LITERAL) {
-                MaskChunkSize = MaskClasses[MaskPrependPattern[ci].classid].count;
-                break;
-              }
-            }
-          chunk_done_n: ;
-          }
-          mask_side_report("append", optarg, MaskAppendPattern, MaskAppQ,
-                           MaskAppendLen, MaskAppNQ, MaskAppendTotal);
         } else {
           /* Not a mask and not a digit count the desugar above accepted.
            * -n 0 appended nothing, and -n i (IPv4) was removed: an IP
@@ -13969,6 +14320,12 @@ Keys_deferred_next:
 
   argc -= optind;
   argv += optind;
+  if (MaskPhSeen) {
+    mask_ph_resolve();
+    Dodigits = MaskPrependLen + MaskAppendLen;
+    Maxnumbers = MaskTotal;
+  }
+  mask_side_flush();
   /* A quantifier on -N or -n makes the run every pair of one prepend mask and
    * one append mask, cheapest first. Each word-list job carries its pair; the
    * globals keep the longest lengths, for the reservations and gates that
@@ -14046,10 +14403,15 @@ Keys_deferred_next:
     /* The GPU chooses its route at start, so the globals start at the first
      * pair that has a mask; the bare word runs on the CPU (JOBFLAG_CPUONLY). */
     for (k = 0; k < MaskPairCount - 1; k++)
-      if (MaskPairs[k].pre->len + MaskPairs[k].app->len > 0) break;
+      if (MaskPairs[k].pre->len + MaskPairs[k].app->len > 0 &&
+          !mask_pair_oversize(&MaskPairs[k])) break;
     mask_pair_set_globals(&MaskPairs[k]);
     MaskPairGpuCur = k;
   }
+  /* What -E reserves after a rule for the mask: the longest of every pair,
+   * not the pair the GPU holds now, which a CPU-only pair can pass. */
+  MaskReserveLen = MaskPairCount ? MaskPairMaxPre + MaskPairMaxApp
+                                 : MaskPrependLen + MaskAppendLen;
   J1T(RC, Dohash, JOB_ED2000);
   if (RC) {
     J1T(RC, Dohash, JOB_MD4);
@@ -14679,6 +15041,48 @@ usage:
       NoMetal = 1;
     }
   }
+  /* A -n/-N mask over the GPU's positions per side runs on the CPU rather
+   * than being refused.  Every candidate carries the mask, so the GPU has
+   * nothing it could do: it is turned off here, before it is initialised,
+   * so no pack gate can admit a masked word to a device holding no mask.
+   * A quantified run keeps the GPU while at least one masked pair fits it;
+   * the pairs that do not run on the CPU (mask_pair_cpu_only). */
+  if (MaskPhRun) {
+    /* A placeholder pattern: the device builds the expansions that fit its
+     * segment form (mask_pair_cpu_only), the CPU the rest; per (word, key,
+     * rule), any candidate over gpu_cand_max() is the CPU's too. */
+    int k, any = 0;
+    for (k = 0; k < MaskPairCount; k++)
+      if (!mask_pair_cpu_only(&MaskPairs[k])) any = 1;
+#ifdef GPU_ENABLED
+    if (!any) {
+      if (!NoMetal)
+        fprintf(stderr, "Mask pattern: no expansion places a word in a form "
+                "the GPU builds, so its candidates are built on the CPU; GPU "
+                "off for this run\n");
+      NoMetal = 1;
+    } else if (!NoMetal)
+      gpu_seg_run = 1;
+#endif
+    (void)any;
+  } else if (MaskPrependLen || MaskAppendLen) {
+    int k, fits = !MaskPairCount && MaskPrependLen <= MAX_MASK_POS_GPU_SIDE &&
+                  MaskAppendLen <= MAX_MASK_POS_GPU_SIDE;
+    for (k = 0; k < MaskPairCount && !fits; k++)
+      fits = MaskPairs[k].pre->len + MaskPairs[k].app->len > 0 &&
+             !mask_pair_oversize(&MaskPairs[k]);
+    if (!fits) {
+#ifdef GPU_ENABLED
+      if (!NoMetal)
+        fprintf(stderr, "-n/-N mask has %d prepend and %d append positions; "
+                "the GPU limit is %d per side; running on the CPU\n",
+                MaskPairCount ? MaskPairMaxPre : MaskPrependLen,
+                MaskPairCount ? MaskPairMaxApp : MaskAppendLen,
+                MAX_MASK_POS_GPU_SIDE);
+#endif
+      NoMetal = 1;
+    }
+  }
   build_compact_table();
   /* Fold the pre-check's validity into one threshold now that the compact
    * table exists: off for -X, -g and -z, and with no table; otherwise valid up
@@ -14800,13 +15204,29 @@ usage:
             prog_cap += (uint32_t)rl.gpulen[i] + 1;
           }
           prog_cap += (uint32_t)n_u32only * 2u;
+          prog_cap += (uint32_t)(rl.ngpu + n_u32only + 2) * GPU_RULE_HDR;  /* CPU-route table: program entry + one per device rule, gpujob.h */
           prog_cap += 1;
           unsigned char *prog = malloc(prog_cap);
           uint32_t      *offs = malloc((rl.ngpu + 1 + n_u32only) * sizeof(uint32_t));
           int           *slot = malloc((rl.ngpu + 1 + n_u32only) * sizeof(int));
           if (prog && offs && slot) {
-            uint32_t pos = 0;
+            uint32_t pos = (uint32_t)(rl.ngpu + n_u32only + 2) * GPU_RULE_HDR;  /* past the CPU-route table */
+            /* The program starts with the CPU-route table: entry 0 the whole
+             * program's, entry 1 + i device rule i's.  The same per-rule value
+             * goes to gpu_rule_cpu_bound[] for procjob.  See GPU_RULE_CPU_LIMIT
+             * in gpujob.h. */
+            int _cx = gpu_rule_cpu_extra();
+            unsigned int *_cbound = calloc(Numrules, sizeof(unsigned int));
+            if (!_cbound) {
+              fprintf(stderr, "FATAL %s:%d: out of memory for the GPU rule bounds\n", __FILE__, __LINE__);
+              exit(1);
+            }
+            gpu_rule_cpu_bound = _cbound;
+            gpu_rule_cpu_gmax = 0; gpu_rule_cpu_bmin = GPU_RULE_CPU_LIMIT;
             for (int i = 0; i < rl.ngpu; i++) {
+              _cbound[rl.gpuidx[i]] = gpu_rule_cpu_bound_of((unsigned)rl.gpuidx[i],
+                  rl.gpu[i], rl.gpulen[i], _cx);
+              gpu_rule_cpu_hdr(prog + GPU_RULE_HDR * (1 + i), _cbound[rl.gpuidx[i]]);
               offs[i] = pos;
               size_t blen = (size_t)rl.gpulen[i] + 1;   /* + trailing NUL */
               memcpy(prog + pos, rl.gpu[i], blen);
@@ -14821,6 +15241,7 @@ usage:
              * Empty bytecode (one NUL byte). slot sentinel = 0 so
              * the worker hit decoder knows to skip applyrule replay
              * and use the original word as plaintext directly. */
+            memset(prog + GPU_RULE_HDR * (1 + rl.ngpu), 0, GPU_RULE_HDR);  /* never read: is_no_rule */
             offs[rl.ngpu] = pos;
             prog[pos++] = 0;
             slot[rl.ngpu] = 0;
@@ -14839,6 +15260,8 @@ usage:
             if (n_u32only) {
               for (unsigned y = 0; y < Numrules; y++) {
                 if (Rule_byteok[y] || !Rule_u32ok[y]) continue;
+                _cbound[y] = gpu_rule_cpu_bound_of(y, rule_ptrs[y], rule_lens[y], _cx);
+                gpu_rule_cpu_hdr(prog + GPU_RULE_HDR * (1 + n_devrules), _cbound[y]);
                 offs[n_devrules]   = pos;
                 prog[pos++]   = (unsigned char)RULE_OP_NOOP;
                 prog[pos++]   = 0;
@@ -14846,6 +15269,7 @@ usage:
                 n_devrules++;
               }
             }
+            gpu_rule_cpu_prog_hdr(prog);
             int n_rules_with_synth = n_devrules;
             /* Upload to every available GPU device — Memo C parallel.
              * Per-device clEnqueueWriteBuffer + bookkeeping fanned across
@@ -15041,19 +15465,36 @@ usage:
             uint32_t prog_cap = 0;
             for (int i = 0; i < rl.ngpu; i++) prog_cap += (uint32_t)rl.gpulen[i] + 1;
             prog_cap += (uint32_t)n_u32only * 2u;
+            prog_cap += (uint32_t)(rl.ngpu + n_u32only + 2) * GPU_RULE_HDR;  /* CPU-route table: program entry + one per device rule, gpujob.h */
             prog_cap += 1; /* synthetic `:` */
             unsigned char *prog = malloc(prog_cap);
             uint32_t      *offs = malloc((rl.ngpu + 1 + n_u32only) * sizeof(uint32_t));
             int           *slot = malloc((rl.ngpu + 1 + n_u32only) * sizeof(int));
             if (prog && offs && slot) {
-              uint32_t pos = 0;
+              uint32_t pos = (uint32_t)(rl.ngpu + n_u32only + 2) * GPU_RULE_HDR;  /* past the CPU-route table */
+              /* The program starts with the CPU-route table: entry 0 the whole
+               * program's, entry 1 + i device rule i's.  The same per-rule value
+               * goes to gpu_rule_cpu_bound[] for procjob.  See GPU_RULE_CPU_LIMIT
+               * in gpujob.h. */
+              int _cx = gpu_rule_cpu_extra();
+              unsigned int *_cbound = calloc(Numrules, sizeof(unsigned int));
+              if (!_cbound) {
+                fprintf(stderr, "FATAL %s:%d: out of memory for the GPU rule bounds\n", __FILE__, __LINE__);
+                exit(1);
+              }
+              gpu_rule_cpu_bound = _cbound;
+            gpu_rule_cpu_gmax = 0; gpu_rule_cpu_bmin = GPU_RULE_CPU_LIMIT;
               for (int i = 0; i < rl.ngpu; i++) {
+                _cbound[rl.gpuidx[i]] = gpu_rule_cpu_bound_of((unsigned)rl.gpuidx[i],
+                    rl.gpu[i], rl.gpulen[i], _cx);
+                gpu_rule_cpu_hdr(prog + GPU_RULE_HDR * (1 + i), _cbound[rl.gpuidx[i]]);
                 offs[i] = pos;
                 size_t blen = (size_t)rl.gpulen[i] + 1;   /* + trailing NUL */
                 memcpy(prog + pos, rl.gpu[i], blen);
                 pos += (uint32_t)blen;
                 slot[i] = rl.gpuidx[i] + 1;   /* 1-BASED: RuleCnt[] index */
               }
+              memset(prog + GPU_RULE_HDR * (1 + rl.ngpu), 0, GPU_RULE_HDR);  /* never read: is_no_rule */
               offs[rl.ngpu] = pos;
               prog[pos++] = 0;
               slot[rl.ngpu] = 0;
@@ -15071,6 +15512,8 @@ usage:
               if (n_u32only) {
                 for (unsigned y = 0; y < Numrules; y++) {
                   if (Rule_byteok[y] || !Rule_u32ok[y]) continue;
+                  _cbound[y] = gpu_rule_cpu_bound_of(y, rule_ptrs[y], rule_lens[y], _cx);
+                  gpu_rule_cpu_hdr(prog + GPU_RULE_HDR * (1 + n_devrules), _cbound[y]);
                   offs[n_devrules]   = pos;
                   prog[pos++]   = (unsigned char)RULE_OP_NOOP;
                   prog[pos++]   = 0;
@@ -15078,6 +15521,7 @@ usage:
                   n_devrules++;
                 }
               }
+              gpu_rule_cpu_prog_hdr(prog);
               int n_rules_with_synth = n_devrules;
               gpu_rule_program     = prog;
               gpu_rule_offsets     = offs;
@@ -18769,7 +19213,17 @@ usage:
       /* GPU self-test: capture what each selected GPU type's own CPU code
        * computes for the test words, now that every salt structure exists
        * and before any worker runs (gpujob.h, mdxfind.c selftest_oracle). */
-      if (!Printall) {
+      /* A placeholder run tests the pair the device holds first: the
+       * first one the submission loop uploads (mask_pair_cpu_only). */
+      if (MaskPhRun && gpu_seg_run) {
+        int k;
+        for (k = 0; k < MaskPairCount; k++)
+          if (!mask_pair_cpu_only(&MaskPairs[k])) {
+            gpu_seg_exp = MaskPairs[k].app;
+            break;
+          }
+      }
+      if (!Printall && (!MaskPhRun || gpu_seg_run)) {
         int *stops = malloc(JOB_DONE * sizeof(int)), nst = 0, sop;
         if (!stops) {
           fprintf(stderr, "FATAL %s:%d: out of memory for the GPU self-test\n", __FILE__, __LINE__);
@@ -18892,14 +19346,17 @@ usage:
         }
         if (finalfam) gpu_opencl_compile_families(finalfam);
       }
-      if (MaskPairCount && gpujob_available()) mask_pairs_gpu_check("OpenCL");
+      if (MaskPairCount && !MaskPhRun && gpujob_available()) mask_pairs_gpu_check("OpenCL");
       /* Upload mask descriptor to GPU if mask mode is active (OpenCL).
        * The template/slab-path uploader; MAX_MASK_POS_GPU_SIDE=16 per side. */
-      if ((MaskPrependLen > 0 || MaskAppendLen > 0 || MaskLen > 0) && gpujob_available()) {
+      /* A placeholder run uploads each pair as the submission loop reaches it
+       * (mask_gpu_reupload). */
+      if ((MaskPrependLen > 0 || MaskAppendLen > 0 || MaskLen > 0) && !MaskPhRun &&
+          gpujob_available()) {
         int gpu_mask_ok = 1;
         if (MaskPrependLen > MAX_MASK_POS_GPU_SIDE ||
             MaskAppendLen > MAX_MASK_POS_GPU_SIDE ||
-            MaskLen > MAX_MASK_POS_GPU_SIDE)
+            (!MaskPairCount && MaskLen > MAX_MASK_POS_GPU_SIDE))
           mask_gpu_unusable_fatal(__FILE__, __LINE__, "OpenCL", NULL);
         static uint8_t mask_sizes[MAX_MASK_POS_GPU_SIDE * 2];
         static uint8_t mask_tables[MAX_MASK_POS_GPU_SIDE * 2][256];
@@ -19018,12 +19475,14 @@ usage:
        * Kept as a parallel block rather than restructuring the OPENCL_GPU
        * outer gate at line 48216, which wraps family-compile + warm-probe
        * machinery that is OpenCL-only. */
-      if (MaskPairCount && gpujob_available()) mask_pairs_gpu_check("Metal");
-      if ((MaskPrependLen > 0 || MaskAppendLen > 0 || MaskLen > 0) && gpujob_available()) {
+      if (MaskPairCount && !MaskPhRun && gpujob_available()) mask_pairs_gpu_check("Metal");
+      /* A placeholder run uploads each pair in the submission loop. */
+      if ((MaskPrependLen > 0 || MaskAppendLen > 0 || MaskLen > 0) && !MaskPhRun &&
+          gpujob_available()) {
         int m_gpu_ok = 1;
         if (MaskPrependLen > MAX_MASK_POS_GPU_SIDE ||
             MaskAppendLen > MAX_MASK_POS_GPU_SIDE ||
-            MaskLen > MAX_MASK_POS_GPU_SIDE)
+            (!MaskPairCount && MaskLen > MAX_MASK_POS_GPU_SIDE))
           mask_gpu_unusable_fatal(__FILE__, __LINE__, "Metal", NULL);
         /* Per-position charset sizes cross to the GPU as uint8_t, so a
          * 256-member class -- ?b, the only built-in with 256 -- is sent as 0
@@ -19142,7 +19601,7 @@ usage:
       struct MaskExp *bf_exp = NULL;
       mask_init_classes();
       if (parse_mask_quant(argv[0], bf_base, &bf_baselen, &bf_basetotal,
-                           bf_q, &bf_nq) == 0) {
+                           bf_q, &bf_nq, 0) == 0) {
         /* A quantified mask is a list of plain masks, run cheapest first and
          * strictly in sequence: each one sets the mask globals, uploads its
          * tables and submits its chunks, and the next waits until every CPU
@@ -19334,6 +19793,9 @@ usage:
               bf_napp++;
             } else { bf_ok = 0; break; }
           }
+          /* A placeholder run's template kernels build -n's segment program,
+           * which brute force does not use: its brute force is the CPU's. */
+          if (gpu_seg_run) bf_ok = 0;
           BfMaskGpuUsable = (bf_ok && bf_napp > 0) ? 1 : 0;
           if (bf_ok && bf_napp > 0) {
 #if defined(OPENCL_GPU)
@@ -19939,14 +20401,15 @@ usage:
       const struct MaskPair *cur_pair = MaskPairCount ? &MaskPairs[mp_i] : NULL;
       const unsigned long long _pt = cur_pair ? cur_pair->total : MaskTotal;
       const int _hasmask = cur_pair
-          ? (cur_pair->pre->len + cur_pair->app->len) > 0
+          ? (cur_pair->pre->len + cur_pair->app->len) > 0 || cur_pair->app->ph
           : (MaskLen || MaskPrependLen || MaskAppendLen);
       /* A word's line is retired by the LAST pair, the most expensive one,
        * so the line-based progress counts a word only when all its pairs
        * have run. */
       const int _retire_owner = !cur_pair || mp_i == MaskPairCount - 1;
-      /* The bare word beside masked pairs: CPU only, and no mask switch. */
-      const int _cpu_only = cur_pair && !_hasmask && MaskPairCount > 1;
+      /* The bare word beside masked pairs, or a pair too long for the GPU:
+       * CPU only, and no mask switch. */
+      const int _cpu_only = cur_pair && mask_pair_cpu_only(cur_pair);
       if (cur_pair && !_cpu_only) {
 #ifdef GPU_ENABLED
         if (gpujob_available()) {
@@ -19972,7 +20435,9 @@ usage:
             MaskPairDrainSec += (d1.tv_sec - d0.tv_sec) + (d1.tv_nsec - d0.tv_nsec) / 1e9;
             mask_pair_set_globals(cur_pair);
             mask_gpu_reupload();
-            if (MaskPairSwitches++ == 0) selftest_stop();
+            /* The expectations came from the first pair; a placeholder
+             * run's first switch is the upload of that pair itself. */
+            if (MaskPairSwitches++ == (MaskPhRun ? 1 : 0)) selftest_stop();
             MaskPairGpuCur = mp_i;
           }
         } else
@@ -20414,6 +20879,10 @@ bf_done:
               MaskPairs[k].total, (unsigned long long)atomic_load(&MaskPairs[k].hits));
     }
   }
+  if (atomic_load(&MaskPhOverlong))
+    fprintf(stderr, "%llu candidates over %d bytes were not built (longest "
+            "wanted %llu)\n", (unsigned long long)atomic_load(&MaskPhOverlong),
+            MAXLINE, (unsigned long long)atomic_load(&MaskPhLongest));
   current_utc_time(&current);
   time(&end);
   start = end - start;

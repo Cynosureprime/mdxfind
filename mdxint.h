@@ -4,8 +4,23 @@
  * statistics).  Definitions live in exactly one .c file; this header carries
  * only includes, macros, types, static inline helpers and extern declarations.
  *
- * $Revision: 1.16 $
+ * $Revision: 1.21 $
  * $Log: mdxint.h,v $
+ * Revision 1.21  2026/12/13 06:21:50  dlr
+ * -E and -a with mask placeholders run on the GPU. The entry carries the domain after the word and key; segment 0xFC places it after the pattern and before a plain -k key, the CPU order, and ?q stays in the local part. The pack site splits at @ like procjob (-a packs the local part without dots; the dot allowance rides the program). The admit gate takes -k for placeholder runs under -E/-a; the per-key CPU filters count the domain. Placeholder runs get the GPU self-test on the first GPU pair.
+ *
+ * Revision 1.20  2026/12/13 04:20:16  dlr
+ * Mask placeholders, phase 3: ?w/?W/?q patterns run on the GPU. gpu_mask_seg.inc is the one segment-assembly body for OpenCL and Metal (inlined into the template _str.h by cl2str.py/metal2str.py); a 2-byte head field; GPU candidates up to 1024 bytes (GPU_CAND_MAX, per-op gpu_cand_max), longer ones and rule growth past 2000 bytes per entry to the CPU; per-entry -k key skip on the CPU; hit replay through mask_ph_render; a device overflow counter that is fatal if nonzero. Under -E a pattern with ?q goes to the builder, with the key in the local part.
+ *
+ * Revision 1.19  2026/12/13 02:05:25  dlr
+ * Mask placeholders, phase 2: the CPU builder. mask_ph_render builds any ?w/?W/?q pattern (one pair per plain pattern), computing the exact length first; a candidate over MAXLINE is not built but counted and reported at the end of the run. ?W gives the bytes rule t gives, after the rule (UTF-32 engine under -8). ?q is the -k key, repeated keys are the same key, mask outer and key inner. A run with a builder pattern runs on the CPU. -E reserves room for the longest side over all pairs; each Mask line prints once.
+ *
+ * Revision 1.18  2026/12/13 01:35:22  dlr
+ * Mask placeholders, phase 1: ?w, ?W and ?q parse in -n/-N masks (radix 1, refused in brute force and without -k for ?q). With a placeholder in either option the pattern is the -N text then the -n text. A pattern with one ?w, no ?W, and ?q absent or last is rewritten to the equivalent -N/-n/-k run; any other placeholder pattern is not yet supported. A -n/-N mask over the 16 positions per side the GPU takes runs on the CPU instead of exiting: the GPU is turned off for an unquantified mask, and oversize quantified pairs are CPU-only while the others stay on the GPU. -N and -n setup share mask_opt_side().
+ *
+ * Revision 1.17  2026/12/12 23:57:39  dlr
+ * GPU rules: a word/rule pair whose candidate could pass 2000 bytes at any step is skipped on the device and run by the CPU, so no candidate is hashed shortened. gpu_rule_peak_bound / rule32_peak_bound give each rule a length bound (G*head + A, A including literals, the longest mask and -a dots); the bounds ride in a table at the front of the rule program; procjob runs the CPU-route pairs (C2.3 per-word membership copy, per-key filter under -k).
+ *
  * Revision 1.16  2026/12/08 14:52:21  dlr
  * extern Maxsaltkeylen.
  *
@@ -578,6 +593,17 @@ int validrule_u32(const char *plainrule);
 extern int gpu_u32_membership_prefilter(const unsigned char *byte_prog, uint32_t byte_len, const uint32_t *byte_offs, int n_rules);
 #endif
 extern unsigned char *gpu_rule_membership;
+/* Per Rules[] index: (G << 16) | budget, 0 = every pair to the CPU.  See
+ * GPU_RULE_CPU_LIMIT in gpujob.h.  NULL when no rule program was built. */
+extern unsigned int *gpu_rule_cpu_bound;
+extern int gpu_rule_cpu_gmax, gpu_rule_cpu_bmin;  /* over every device rule; bmin -1 = some rule unbounded */
+/* 1 when the pair (rule ri, a head of hlen bytes, tail bytes after it) is
+ * the CPU's: the GPU kernels skip it with the same test. */
+static inline int gpu_rule_to_cpu(int ri, int hlen, int tail)
+{
+    unsigned int b = gpu_rule_cpu_bound[ri];
+    return b == 0 || (int)(b >> 16) * hlen + tail > (int)(b & 0xffffu);
+}
 extern int gpu_legacy_slot_unused;
 extern int gpu_rules_engine_active;
 extern struct LineInfo *Readindex;
@@ -846,10 +872,17 @@ static inline unsigned short *typeopts_ref(unsigned op) {
  * and the 32u clamps in gpu_template.cl + metal_template.metal. */
 #define GPU_MASK_SLOT_CAP       32      /* template-path positions per side */
 #define MASK_LITERAL -1
+/* Word placeholders in a -n/-N pattern: ?w the word after the rule, ?W the
+ * same with each ASCII letter toggled, ?q the current -k key.  Radix 1: they
+ * add length, never keyspace. */
+#define MASK_PH_WORD   -2
+#define MASK_PH_TOGGLE -3
+#define MASK_PH_KEY    -4
 #define MASK_MAX_CLASSES 16
 struct MaskClass { unsigned char chars[256]; int count; };
 struct MaskPos   { int classid; unsigned char literal; };
 extern struct MaskClass MaskClasses[MASK_MAX_CLASSES];
+extern int MaskNextCustom;
 
 /* Keyspace arithmetic. A mask index is 64 bits, so a keyspace is at most
  * 2^64 - 1 candidates. A product past that wrapped silently: ten ?a reported
@@ -992,7 +1025,56 @@ struct MaskExp {
     mdx_u128 total128;                  /* candidates in all parts */
     int split;                          /* leading positions fixed per part, 0 = one part */
     unsigned long long nparts;          /* parts: the product of the first split classes */
+    const struct MaskPh *ph;            /* NULL on every mask without ?w ?W ?q */
 };
+/* A -n/-N pattern holding word placeholders.  The expansion's pat is the
+ * whole pattern, placeholders included (radix 1, so the mask index and every
+ * total read it unchanged); mask_expand_into leaves a placeholder's byte
+ * unread, and mask_ph_render fills it.  A candidate is F + nW*wl + nWt*wtl +
+ * nQ*kl bytes, computed before anything is written. */
+struct MaskPh { int F, nW, nWt, nQ; };
+extern int MaskPhRun;                   /* the run is a placeholder pattern */
+extern atomic_ullong MaskPhOverlong;    /* candidates over MAXLINE, not built */
+extern atomic_ullong MaskPhLongest;     /* the longest of them */
+extern int MaskReserveLen;              /* mask bytes -E reserves after a rule */
+long long mask_ph_render(const struct MaskPos *seg, int nseg,
+                         const struct MaskPh *ph, const char *digits,
+                         const char *w, int wl, const char *wt, int wtl,
+                         const char *key, int kl, char *out, long long cap);
+void mask_ph_overlong(long long want, unsigned long long n);
+/* Placeholder runs on the GPU (gpujob.h GPU_CAND_MAX).  nq is the key copies
+ * a candidate holds: the ?q count, or 1 for -k with no ?q (the key is
+ * appended).  wl is the word (under -E/-a the local part, -a without its
+ * dots), dl the -E/-a domain.  mask_ph_gpu: the (word, key)'s no-rule
+ * candidate fits cap, so the pair is packed.  mask_ph_rule_gpu: so does
+ * every candidate of device rule ri, by its bound G * wl + A -- the kernels'
+ * SEG_RULE_TO_CPU negated (gpu/gpu_mask_seg.inc).  A placeholder run builds
+ * its rule table with no extra term, so A = GPU_RULE_CPU_LIMIT - budget.
+ * Under -a each word copy may also carry MASK_PH_DOTS dots (the device's
+ * sweep is at most EMAIL_DOT_WIDTH_MAX wide), the seg program's byte 4. */
+#define MASK_PH_DOTS (Email ? EMAIL_DOT_WIDTH_MAX : 0)
+static inline int mask_ph_nq(const struct MaskPh *ph)
+{
+    return ph->nQ ? ph->nQ : (Keys ? 1 : 0);
+}
+static inline int mask_ph_gpu(const struct MaskPh *ph, int nq, int wl, int kl,
+                              int dl, int cap)
+{
+    return (long long)(ph->nW + ph->nWt) * (wl + MASK_PH_DOTS) + ph->F +
+           (long long)nq * kl + dl <= cap;
+}
+#if defined(OPENCL_GPU) || defined(METAL_GPU)
+static inline int mask_ph_rule_gpu(int ri, const struct MaskPh *ph, int nq,
+                                   int wl, int kl, int dl, int cap)
+{
+    unsigned int b = gpu_rule_cpu_bound[ri];
+    return b != 0 &&
+        (long long)(ph->nW + ph->nWt) *
+            ((long long)(b >> 16) * wl + GPU_RULE_CPU_LIMIT - (int)(b & 0xffffu)
+             + MASK_PH_DOTS)
+        + ph->F + (long long)nq * kl + dl <= cap;
+}
+#endif
 /* With a quantified -n or -N, the run is every pair of one prepend mask and
  * one append mask, cheapest first. Either side may be empty (len 0, total 1);
  * the pair with both empty is the bare word. */
@@ -1018,7 +1100,9 @@ extern unsigned long long MaskPrependTotal;
 void mask_init_classes(void);
 int parse_mask_into(const char *s, struct MaskPos *pattern, int *len_out, unsigned long long *total_out);
 int parse_mask_quant(const char *s, struct MaskPos *pattern, int *len_out,
-                     unsigned long long *total_out, struct MaskQuant *q, int *nquant);
+                     unsigned long long *total_out, struct MaskQuant *q, int *nquant,
+                     int allow_ph);
+int mask_tok(const char *s, int *ph);
 int mask_render(const struct MaskPos *p, int len, char *buf, int bufsz);
 int mask_expand_list(const struct MaskPos *pattern, int len, const struct MaskQuant *q,
                      int allow_empty, int allow_split, struct MaskExp **out,
@@ -1029,7 +1113,7 @@ static inline int mask_expand_into(unsigned long long index,
                                    char *buf) {
     int i;
     for (i = patlen - 1; i >= 0; i--) {
-        if (pattern[i].classid == MASK_LITERAL)
+        if (pattern[i].classid < 0)     /* a literal; a placeholder's 0 */
             buf[i] = pattern[i].literal;
         else {
             struct MaskClass *mc = &MaskClasses[pattern[i].classid];

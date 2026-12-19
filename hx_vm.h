@@ -9,9 +9,36 @@
  * or integers (loop counters).  All string data is bump-allocated
  * from a per-password arena that resets between runs.
  *
- * $Revision: 1.18 $
+ * $Revision: 1.27 $
  *
  * $Log: hx_vm.h,v $
+ * Revision 1.27  2026/12/18 21:43:22  dlr
+ * Log text: dated entries.
+ *
+ * Revision 1.26  2026/12/18 06:24:05  dlr
+ * hx convert: euctw, euc_jis_2004 and shift_jis_2004. euctw is CNS 11643 in EUC-TW as glibc and GNU libiconv read it where they agree: planes 1-7 and 15 in four bytes (49,575 codes, 30,713 outside the BMP), plane 1 in four bytes as in two, C2C2 refused. euc_jis_2004 and shift_jis_2004 are JIS X 0213:2004; each of its 25 two-code-point characters decodes to the pair, and the pair encodes to its one code. Producer tables carry the EUC-TW four-byte codes (tw4 dumps, every 8E A1-B0 xx yy) and the JIS X 0213 pair encodes (pair dumps); an EUC-TW table with no tw4 dump, or a JIS X 0213 table with no pair dump, is not carried. A large encode-exception list is stored as its difference from the closest large list stored whole (kind 4: no exception here); cv_pt_enc1 reads both, and edcmp fp_pt merges them back, so no table fingerprint changes. valid() is checked under "null" where a producer table decodes leniently by default with no lenient decode carried, as valid() reads only the strict decode. iconv names EUC-TW, CSEUCTW, EUC-JIS-2004, EUC-JISX0213, SHIFT_JIS-2004, SHIFT_JISX0213. ptcmp and ednames_producers resolve such a table under "null"; iconv_names.py reads the registry from hx -l. 1516 producer tables (from 1459), 122 editions; encode exceptions 275,755; hx_conv_tables.h 41.1 MB (from 30.6), hx 22.5 MB (17.8), hashpipe 28.1 MB (23.4), mdxfind 32.9 MB (28.2). Verified: check.sh full --all, every step passes but proof-diff (the known e874, e914, e995 and u4737 baseline); ptcmp 1960 tables and 1998 full-space dumps (106 EUC-TW four-byte, 77 pair), 0 differences; ednames_producers 160,874 and ednames 9,686, 0 failures; tablecmp PASS; hashpipe -T 1069 passed; edcmp -f fingerprints of all 1968 tables identical with the lists stored whole and as differences; hx and hashpipe -X byte-identical over every table; iconv_names.py 0 failures.
+ *
+ * Revision 1.25  2026/12/16 10:17:42  dlr
+ * hx convert: producer editions carry their measured lenient decode and best fit (2026-12-15). With no token a producer edition does what the producer does by default: Java, ICU, Oracle, PHP and MySQL decode leniently, Oracle, PHP and MySQL substitute on encode, all others are strict; null and fail are always strict; keep gives the measured lenient decode and bestfit the measured best fit, a compile error where none was measured, also where the edition uses hx own table. A field the builds of one edition disagree on is null. encodes() and roundtrip() follow the producer default, valid() stays strict. New token ignore drops what cannot be converted (iconv -c), on hx own tables and the Windows editions; a compile error on a producer edition. New uord(x), the scalar value of the first character. charsets() loops clear a producer refusal at each iteration (OP_ITER), so hx -L labels every table also when emit() is inside an if. Verified: check.sh full, every step passes but proof-diff, which holds only the expected e874, e914, e995 and u4737 changes; ptcmp 1658 tables and 1266 full-space dumps, every strict, lenient and best-fit field, 0 differences; hashpipe -T 1069 passed.
+ *
+ * Revision 1.24  2026/12/14 15:42:39  dlr
+ * hx: valid(), encodes() and roundtrip() resolve their encoding names once per VM (a per-arena memo of id/variant and built instructions, keyed by copies of the names; no lock: one VM, one thread), not on every call -- each call walked the whole registry, folding case. An encode-comparison loop over 63,488 characters x 10 tables: 3.04 s to 0.17 s, output identical. cv_arg_str removed (unused). Verified: check.sh full PASS (hashpipe -T 1069 passed; proof identical to baseline).
+ *
+ * Revision 1.23  2026/12/14 15:24:07  dlr
+ * hx: encodes(x, a, b), the encode counterpart of valid(): true when convert(x, a, b) is not null (a substitute counts; a producer table that writes nothing counts), false only on a refusal. chr(n, w, "be") big-endian ("le" the default). A producer refusal silences the next emit() in a charsets() loop only when it comes from the program's own convert() (OP_CONVERT), never from valid()/roundtrip()/encodes()'s test conversion (pt_null), so an else branch can name the refusing tables. hx_func_count is counted from the table, never by hand: the hand count lagged chr/uchr and left lm_cp866 and lm_cp869 unreachable. Verified: check.sh full PASS twice (ptcmp 677 tables + 342 full-space dumps re-proved, 0 differences; tablecmp PASS; hashpipe -T 1069 passed; proof identical to baseline).
+ *
+ * Revision 1.22  2026/12/14 07:12:11  dlr
+ * hx convert: a producer edition's refusal is a null result, never a substitute the producer did not write (2026-12-13): an unmappable character with no producer default character is null (was hx's ?), a refused decode is null under any token (was keep/latin1/fffd; only "null" now applies to a producer source). A charsets() loop emits nothing for an iteration a producer refused. Every charsets() loop, groups included, emits each distinct value once (was patterns only). charsets() patterns name a table for Windows' editions first, so a value Windows writes carries Windows' label. hx -L: each distinct value once, after every table label that wrote it. Verified: check.sh full PASS (ptcmp 677 tables + 342 full-space dumps re-proved, 0 differences; tablecmp PASS; ednames 9,686, ednames_producers 55,709, 0 failures; h8rt, edcmp 0 wrong; hashpipe -T 1069 passed; proof identical to baseline).
+ *
+ * Revision 1.21  2026/12/14 06:00:47  dlr
+ * hx: charsets() loops leave out tables that cannot do the loop's conversions, with one compile-time note (count and first reason; hx -b lists every table left out); a loop with none left is a compile error; explicit name lists and single names keep their compile error. The filter reuses the compiler's own convert()/valid()/roundtrip() checks, so every program that compiled before compiles to the same bytecode. Verification: check.sh quick|full [--all]; proved.tsv records each table proved (fingerprints of the table's generated bytes, its dump and the conversion code), so unchanged tables are not compared again and each skip is counted; name checks and hx -b run in-process (edcmp -b); build.sh reuses make's binaries. quick 49 s, full 78 s on an unchanged tree. Verified: check.sh full --all PASS (ptcmp 677 tables + 342 full-space dumps, 0 differences; tablecmp PASS; ednames 9,686 and ednames_producers 55,709, 0 failures; h8rt, edcmp 0 wrong; hashpipe -T 1069 passed; proof identical to baseline).
+ *
+ * Revision 1.20  2026/12/14 01:14:57  dlr
+ * hx convert: producer editions and hx -l. The measured tables of GNU libiconv (1.7-1.19.1), glibc (2.19-2.35), Java (8-26, and 21+ with jdk.charset.GB18030=2000 as java/21-gb2000), Python (3.4-3.14), ICU (74-78, macOS icucore), musl (1.1.24-1.2.6), BSD Citrus (macOS 14, 26, FreeBSD 13.2) and the WHATWG Encoding Standard are editions: family@producer/edition, by name, alias or version range, 40 editions, 507 tables after de-duplication by strict fingerprint. Strict decode and encode only; a producer encode substitute (musl *, FreeBSD ?) is that edition's default character; crash and non-UTF-8 fields are refused. hx -l [pattern|name|family#fp] lists every encoding: name, fingerprint, groups, editions with the same table, and every accepted spelling. Verified: ptcmp 676 tables, every dump line, 0 differences; ednames_producers 55,709 spellings x directions, 0 failures; Windows ednames and tablecmp pass; the full proof identical to the pre-edition baseline; hashpipe -T 1069 passed.
+ *
+ * Revision 1.19  2026/12/13 17:25:48  dlr
+ * hx convert: charset editions. Names take a producer and edition (cp1252@windows/xp, cp1252@windows/10.0.19045) or a table fingerprint (cp1252#fp); without a producer a name is hx's own table, the Windows 10 one. Editions resolve by name, alias or version range (10.0 and 10.0.19045 and later are the 10 edition); a producer whose editions differ on the page is an error listing them. Encoding names fold ASCII case, hyphen, underscore and space; every iconv alias is accepted. charsets() takes family@*, *@producer[/edition], *@std, *@* and producers. Windows 95, 98, XP, 7, 8.1, 10, 11 and 11 IoT measured with wincpdump (kernel32 MultiByteToWideChar/WideCharToMultiByte); 10 = 11 = 11 IoT = the base tables, both directions, strict and best-fit; 95 has no strict encode. OP_CONVERT carries fvar/tvar, 0 for the base table, so every stable id is unchanged. Verified: ednames 8750 spellings x directions, 0 failures; h8rt 0 wrong; the full proof identical to the pre-change baseline; hashpipe -T 1069 passed.
+ *
  * Revision 1.18  2026/12/03 00:06:05  dlr
  * Compact the arena at loop back-edges, and shrink it after a run. A loop that grows a value, such as d = d . f(x), leaves every earlier copy of d dead in the arena, and nothing was reclaimed until the password finished, so memory grew with the square of the iteration count. A user-defined type looping once per character of the candidate, as STATICCRYPT does, needed 198 MB for a 1,000-byte line and 782 MB for 2,000; a run over a length-sorted wordlist reached its longest lines on every thread at once and stopped with "hx: arena alloc failed (268435456 bytes)". On a taken backward jump, once the arena has overflowed in this run, hx_vm_compact copies the live values, the variables, the stack below sp and the captured emits, into one fresh block of four times their size and frees the rest. Values that point outside the arena are copied too, which is harmless. Loops that never overflow the first 256 KB block are untouched. hx_arena_reset now drops a block over HX_ARENA_KEEP, 16 MB, back to 256 KB, so one long line no longer pins a large block on its thread for the rest of the run. Measured on STATICCRYPT: the largest arena block is 2.2 MB at 2,000 bytes, 8.8 MB at 8,000 and 22 MB at 20,000. Results are unchanged: all 6,244 known STATICCRYPT pairs verify, byte-identical to the previous build; five loop expressions that compact hundreds of times each (aliases, nested loops, emit) give identical output; mdxfind finds the same 6,244 hashes with 1,500 to 20,000-byte lines in the wordlist, and -z output of an emit() loop type is byte-identical. Also adds the Revision and Log keywords.
  *
@@ -21,6 +48,7 @@
 #define HX_VM_H
 
 #include <stdint.h>
+#include <stdio.h>
 #include "hx_ast.h"
 
 /* ---- arena: bump allocator, reset per password ----
@@ -46,12 +74,35 @@ typedef struct {
 	hx_arena_blk *old;   /* full blocks still holding live values */
 	hx_emits *emits;     /* non-NULL: emit() collects here instead of writing
 	                      * stdout (hx_vm.capture); set by hx_vm_run */
+	struct hx_seen *seen;/* non-NULL: emit() drops a value it already emitted
+	                      * in this run (hx_program.emit_dedup) */
+	int   refused;       /* a producer table refused the last convert(): the
+	                      * next emit() in a charsets() loop writes nothing */
+	struct hx_cv_memo *cvm; /* valid()/encodes()/roundtrip(): their encoding
+	                      * names resolved once per VM, not per call */
+	int   ncvm, capcvm;
+	int   pt_null;       /* a producer table refused, in any caller of the
+	                      * conversion; only the program's own convert()
+	                      * (OP_CONVERT) turns it into refused, so valid()
+	                      * and roundtrip() never silence an emit() */
 } hx_arena;
+
+/* the values emit() has written in one run, as malloc'd copies */
+typedef struct hx_seen {
+	char **v;
+	int   *len;
+	char **lab;          /* hx -L: every label that emitted v[i], comma-joined */
+	int    n, cap;
+} hx_seen;
+
+extern int hx_emit_all_labels;   /* hx -L */
+void hx_emit_flush(hx_seen *s);
 
 void  hx_arena_init(hx_arena *a, int cap);
 char *hx_arena_alloc(hx_arena *a, int size);
 void  hx_arena_reset(hx_arena *a);
 void  hx_arena_free(hx_arena *a);
+void  hx_cv_memo_free(hx_arena *a);
 
 /* ---- values ---- */
 
@@ -150,6 +201,8 @@ void hx_bridge_hash(hx_func_entry *self, hx_val *args, int nargs,
                     hx_val *result, hx_arena *arena, uint8_t role);
 
 hx_func_entry *hx_func_lookup(const char *name);
+/* Argument count a call to fe must have: lo..hi, hi -1 = no upper bound. */
+void hx_func_arity(const hx_func_entry *fe, int *lo, int *hi);
 
 /* ---- opcodes ---- */
 
@@ -172,6 +225,8 @@ enum {
 	OP_DUP,         /* duplicate stack top                                */
 	OP_POP,         /* discard stack top                                  */
 	OP_CONVERT,     /* operand: conv {from,to,policy,premap}  x → x'     */
+	OP_ITER,        /* no operand, no stack effect: one iteration of an   */
+	                /* unrolled charsets() loop begins (clears a refusal) */
 	                /* appended last: the numbering of the opcodes above  */
 	                /* is serialized into codegen/hx_specs_data.c         */
 };
@@ -237,6 +292,9 @@ enum hx_conv_id {
 	HXE_ISO2022JP, HXE_ISO2022JP_WEB,   /* stateful; the euc_jp tables */
 	/* phase 4b: the remaining Unicode forms */
 	HXE_UTF32LE, HXE_UTF32BE, HXE_UTF32, HXE_UTF16, HXE_CESU8,
+	/* multi-byte charsets added after the rest: hxt_mb_* index
+	 * HXE_MB_EUC_KR_C1 - HXE_MB_FIRST + 1 on, in hx_conv_tables.h MB order */
+	HXE_MB_EUCTW, HXE_MB_EUC_JIS_2004, HXE_MB_SHIFT_JIS_2004,
 	HXE_COUNT
 };
 
@@ -244,6 +302,9 @@ enum hx_conv_id {
 #define HXE_KIND_TRANSFER 2
 #define HXE_SB_FIRST HXE_SB_ISO8859_2   /* hx_conv_tables.h hxt_sb_* index 0 */
 #define HXE_MB_FIRST HXE_MB_SHIFT_JIS   /* hx_conv_tables.h hxt_mb_* index 0 */
+/* the hxt_mb_* index of a multi-byte charset (hxe_reg mb, not ISO-2022-JP) */
+#define HXE_MBIX(id) ((id) >= HXE_MB_EUCTW ? (id) - HXE_MB_EUCTW + HXE_MB_EUC_KR_C1 - HXE_MB_FIRST + 1 \
+                                           : (id) - HXE_MB_FIRST)
 
 /* policy bits (section 18.4, plus the transfer-encoding format tokens).
  * Every group's default is 0, so naming a default token compiles to the same
@@ -265,6 +326,9 @@ enum hx_conv_id {
                                   * decoding, never null (hx-support/phase2) */
 #define HXCV_GLYPHS      0x0200  /* OEM cpNNN source: 0x00-0x1F and 0x7F decode
                                   * to their glyphs (MB_USEGLYPHCHARS) */
+#define HXCV_IGNORE      0x0400  /* drop what cannot be converted: an ill-formed
+                                  * or undefined source unit, a lone surrogate,
+                                  * an unmappable character (iconv -c) */
 
 /* premap tokens (sections 18.5, 18.5a): 0 = none.  On transfer encodings
  * (bytes) only LOWER, UPPER, REV and ROT13 apply. */
@@ -304,6 +368,12 @@ typedef struct {
 			uint8_t        to;     /* enum hx_conv_id */
 			uint8_t        premap; /* HXPM_* */
 			uint16_t       policy; /* HXCV_* bits */
+			/* the table variant of from and to: 0 is hx's own table
+			 * (every program before editions), v > 0 a producer
+			 * edition's table (hx_conv_tables.h hxt_var[v]), named
+			 * family@producer/edition (hx-functions.md, charset
+			 * naming); nothing hashes or compares a 0 differently */
+			uint16_t       fvar, tvar;
 		} conv;                 /* CONVERT */
 	} u;
 } hx_inst;
@@ -329,6 +399,9 @@ typedef struct {
 	                         * unrolled (hx-functions.md 19.1): CPU only */
 	int      uses_groups;   /* 1 if a loop iterates a charsets() group,
 	                         * whose members grow (hx-functions.md 19.4b) */
+	int      emit_dedup;    /* 1 if a loop iterates producer editions
+	                         * (charsets("cp932@*")): each run emits each
+	                         * distinct value once */
 } hx_program;
 
 /* ---- built-in variable slots ---- */
@@ -373,6 +446,7 @@ typedef struct {
 		hx_val *v;
 		int     n, cap;
 	} emits;
+	hx_seen     seen;       /* emit_dedup: what this run has emitted */
 } hx_vm;
 
 /* 1 (default): hx_vm_init fuses adjacent conversions (hx_convert_fuse) in
@@ -389,8 +463,16 @@ void    hx_vm_free(hx_vm *vm);
 
 /* ---- OP_CONVERT support (hx_func.c) ---- */
 
-/* Registry lookups: id from name (0 if unknown), name and kind from id. */
+/* Registry lookups: id from name (0 if unknown), name and kind from id.
+ * A name is family[@producer[/edition]] or family#fingerprint; lookup gives
+ * the family's id, resolve the id and the table variant too (0 with the
+ * reason from hx_conv_unknown when the name does not resolve), and canon
+ * the spelling a program stores: hx's family name, or family#<16 hex of the
+ * table's fingerprint> for a producer edition's table. */
 int         hx_conv_lookup(const char *name);
+int         hx_conv_resolve(const char *name, int *var);
+void        hx_conv_canon(const char *name, char *buf, int cap);
+void        hx_conv_unknown(const char *name, char *buf, int cap);
 const char *hx_conv_name(int id);
 int         hx_conv_kind(int id);
 
@@ -426,8 +508,13 @@ const char *hx_convert_legacy_name(const hx_inst *ip);
  */
 int hx_convert_fuse(hx_inst *code, const char **names, int n);
 
-/* "cp1252->utf8 [bestfit,fail] premap=none" */
+/* "cp1252->utf8 [bestfit,fail] premap=none"; an edition's table is named
+ * family#<fingerprint prefix>, so the stable id hashes the table itself */
 void hx_convert_describe(const hx_inst *ip, char *buf, int cap);
+
+/* "cp1252@windows/95|98 -> utf8": every producer edition whose table each
+ * side is.  Returns 0 (and writes nothing) when neither side has one. */
+int hx_convert_qualified(const hx_inst *ip, char *buf, int cap);
 
 /* Execute: *out = convert(*in).  A null result is an empty string. */
 void hx_convert_run(const hx_inst *ip, const hx_val *in, hx_val *out,
@@ -436,6 +523,19 @@ void hx_convert_run(const hx_inst *ip, const hx_val *in, hx_val *out,
 /* charsets(group), hx-functions.md 19.1: the members of a named group in
  * order, NULL-terminated, or NULL for an unknown group (hx_func.c). */
 const char *const *hx_charsets(const char *group);
+
+/* charsets("family@producer/edition") with '*' for the family, the producer
+ * or the edition, or "producers" for the producer group: one name per
+ * distinct table, malloc'd and NULL-terminated (free each name and the
+ * array), or NULL with the reason in err. */
+char **hx_charsets_match(const char *pat, char *err, int errcap);
+
+/* hx -l [arg]: the tables, one tab-separated line each (canonical name,
+ * fingerprint, charsets() groups, other editions, spellings); all of them,
+ * or those of a charsets() group or pattern, family#fp, or one name.
+ * Returns the exit status: 1, with convert()'s compile error on stderr, for
+ * an argument that does not resolve (hx_func.c). */
+int hx_list(const char *arg, FILE *f);
 
 /* "Unicode 18.0.0 ..." and the table sources, for hx -V (hx_func.c). */
 const char *hx_build_facts(void);
@@ -452,6 +552,10 @@ hx_program *hx_compile_expr(const char *expr, const char *script_file);
  * every compile and parse error ends: it returns to the trapped caller when
  * there is one, and exits 1 otherwise. */
 hx_program *hx_compile_expr_trapped(const char *expr);
+
+/* Set by hx -b: a charsets() loop names, on stderr, each table it leaves out
+ * because the table cannot do the loop's conversions (hx_compile.c lv_keep). */
+extern int  hx_compile_list_left_out;
 void        hx_compile_die(void);
 
 /* Diagnostics emitted by the lexer/parser; see hx.c. Reset to 0 before a

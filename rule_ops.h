@@ -1,6 +1,9 @@
-/* $Revision: 1.6 $
+/* $Revision: 1.7 $
  *
  * $Log: rule_ops.h,v $
+ * Revision 1.7  2026/12/18 17:51:42  dlr
+ * Add the John and hashcat 8.1.0 rule AN"STR", RULE_OP_MANGLE_INSERT_STRING: insert STR at position N, or append it when N is z. The character after N is the delimiter and its next occurrence closes STR, so A2"xy", A2/xy/ and A2.xy. are one rule; \xHH is decoded first, so an escaped delimiter still closes it, as in hashcat. One operator rather than hashcat's chain of single inserts: byte engine RULE_OP_INSERT_STRING 0x8b, packed as op, position, length, STR, position 0xff for z; STR up to 255 bytes. N equal to the length appends and N beyond it is a no-op, as for i and as hashcat's per-byte inserts give. Under -8 it packs as the UTF-32 string primitives RULE32_OP_INSERT_STR, or RULE32_OP_APPEND_MULTI for z; an empty STR is a no-op. CPU only: no GPU walker knows 0x8b, so both GPU walkers send such a rule to the CPU. Two deliberate divergences from hashcat, both acceptances: no limit of 35 on the last position, which is an artefact of hashcat compiling to one insert per byte, and positions a-y, which every positional verb here accepts. Verified against hashcat 8.1.0 _old_apply_rule: 358 rules by 11 words, 2,519 of 2,519 pairs identical, 7 malformed rules refused by both, and 122 refusals that differ only by those two divergences; under -8, 567 of 567 against a codepoint model; 9,117,544 shipped rules by 6 words byte-identical to the previous build, in byte mode and under -8; ASan and UBSan clean in this code.
+ *
  * Revision 1.6  2026/11/14 22:14:32  dlr
  * The GPU rules engine now covers every GPU type on OpenCL and Metal, including the crypt types, MD5MD5SALT and the MD5PASS family, with masks and iteration. The S rule is removed and the v rule runs on the GPU. Each GPU job covers exactly its own slice of the mask, and Metal mask jobs are chunked below 2^32. Unused Kernel-A test code and profiling knobs are removed. GPU dispatch and replay failures are fatal, and hash counts are accounted on every GPU path.
  *
@@ -225,6 +228,17 @@
  * op, position, X, Y -- four bytes.  0x8a is the first free value after the
  * class band 0x80-0x89. */
 #define RULE_OP_REPLACE_NTH 0x8a
+
+/* John `AN"STR"`, also hashcat 8.1.0 RULE_OP_MANGLE_INSERT_STRING: insert STR
+ * at position N, or append it when N is z.  The character after N is the
+ * delimiter and its next occurrence closes STR.  One operator, not a chain of
+ * single inserts.  Byte engine packing: op, position, length, then length
+ * bytes of STR; the position byte is positiontranslate(N), or
+ * RULE_INSERT_STRING_END for z.  Under -8 the verb packs as the UTF-32
+ * engine's own string primitives, RULE32_OP_INSERT_STR or
+ * RULE32_OP_APPEND_MULTI.  CPU only: no GPU walker implements 0x8b. */
+#define RULE_OP_INSERT_STRING  0x8b
+#define RULE_INSERT_STRING_END 0xff
 
 /* ---- Character classes (D6, 2026-09-11) --------------------------------
  *

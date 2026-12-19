@@ -8,17 +8,23 @@ Usage: python3 cl2str.py input.cl [output.h]
   python3 cl2str.py --all
   Processes all .cl files in the script directory.
 """
-import sys, os, glob
+import sys, os, glob, re
 
 # RCS keywords, and why this exists.
 #
-# A hand-authored kernel source MUST carry the $Revision: 1.3 $ / $Log: cl2str.py,v $
-# A hand-authored kernel source MUST carry the $Revision$ / Revision 1.3  2026/09/14 19:28:58  dlr
-# A hand-authored kernel source MUST carry the $Revision$ / Split every RCS keyword across two adjacent C string literals so RCS cannot match it in the generated header. A hand-authored kernel source MUST carry the Revision and Log stanza, and RCS expands those keywords INSIDE the literal when the generated header is checked in: the multi-line Log took the closing quote off the line and the header would not compile. Adjacent-literal concatenation means the JIT sees the same bytes, proved by round-tripping the generated header back to the source byte-identically, including on a pre-existing 70,286-byte kernel so no existing output moves.
-# A hand-authored kernel source MUST carry the $Revision$ / stanza, and
+# A hand-authored kernel source MUST carry the $Revision: 1.4 $ / $Log: cl2str.py,v $
+# A hand-authored kernel source MUST carry the $Revision: 1.3 $ / Revision 1.4  2026/12/13 04:20:07  dlr
+# A hand-authored kernel source MUST carry the $Revision: 1.3 $ / Mask placeholders, phase 3: ?w/?W/?q patterns run on the GPU. gpu_mask_seg.inc is the one segment-assembly body for OpenCL and Metal (inlined into the template _str.h by cl2str.py/metal2str.py); a 2-byte head field; GPU candidates up to 1024 bytes (GPU_CAND_MAX, per-op gpu_cand_max), longer ones and rule growth past 2000 bytes per entry to the CPU; per-entry -k key skip on the CPU; hit replay through mask_ph_render; a device overflow counter that is fatal if nonzero. Under -E a pattern with ?q goes to the builder, with the key in the local part.
+# A hand-authored kernel source MUST carry the $Revision: 1.3 $ /
+# A hand-authored kernel source MUST carry the $Revision: 1.4 $ / Revision 1.3  2026/09/14 19:28:58  dlr
+# A hand-authored kernel source MUST carry the $Revision: 1.4 $ / Split every RCS keyword across two adjacent C string literals so RCS cannot match it in the generated header. A hand-authored kernel source MUST carry the Revision and Log stanza, and RCS expands those keywords INSIDE the literal when the generated header is checked in: the multi-line Log took the closing quote off the line and the header would not compile. Adjacent-literal concatenation means the JIT sees the same bytes, proved by round-tripping the generated header back to the source byte-identically, including on a pre-existing 70,286-byte kernel so no existing output moves.
+# A hand-authored kernel source MUST carry the $Revision: 1.4 $ / stanza, and
 # this script copies the source verbatim into a C string literal.  RCS then
 # expands those keywords INSIDE THE LITERAL when the generated header is
 # checked in, and a multi-line $Log: cl2str.py,v $
+# checked in, and a multi-line Revision 1.4  2026/12/13 04:20:07  dlr
+# checked in, and a multi-line Mask placeholders, phase 3: ?w/?W/?q patterns run on the GPU. gpu_mask_seg.inc is the one segment-assembly body for OpenCL and Metal (inlined into the template _str.h by cl2str.py/metal2str.py); a 2-byte head field; GPU candidates up to 1024 bytes (GPU_CAND_MAX, per-op gpu_cand_max), longer ones and rule growth past 2000 bytes per entry to the CPU; per-entry -k key skip on the CPU; hit replay through mask_ph_render; a device overflow counter that is fatal if nonzero. Under -E a pattern with ?q goes to the builder, with the key in the local part.
+# checked in, and a multi-line
 # checked in, and a multi-line Revision 1.3  2026/09/14 19:28:58  dlr
 # checked in, and a multi-line Split every RCS keyword across two adjacent C string literals so RCS cannot match it in the generated header. A hand-authored kernel source MUST carry the Revision and Log stanza, and RCS expands those keywords INSIDE the literal when the generated header is checked in: the multi-line Log took the closing quote off the line and the header would not compile. Adjacent-literal concatenation means the JIT sees the same bytes, proved by round-tripping the generated header back to the source byte-identically, including on a pre-existing 70,286-byte kernel so no existing output moves.
 # checked in, and a multi-line expansion drops the closing quote off the
@@ -53,6 +59,19 @@ def defang_rcs(escaped):
 def convert(src, dst):
     with open(src, 'r') as f:
         lines = f.readlines()
+    # `#include "name.inc"` is inlined from the source's own directory: the
+    # JIT compiles one string and has no include path.  gpu_mask_seg.inc is
+    # shared this way by the OpenCL and Metal templates.
+    inc = re.compile(r'^\s*#include\s+"([^"/]+\.inc)"\s*$')
+    out_lines = []
+    for line in lines:
+        m = inc.match(line)
+        if m:
+            with open(os.path.join(os.path.dirname(os.path.abspath(src)), m.group(1))) as f:
+                out_lines.extend(f.readlines())
+        else:
+            out_lines.append(line)
+    lines = out_lines
 
     varname = os.path.basename(dst).replace('.h', '').replace('-', '_')
 

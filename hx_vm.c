@@ -5,9 +5,30 @@
  * arena that resets between runs.  Integer values (loop counters)
  * are stored inline in hx_val.
  *
- * $Revision: 1.8 $
+ * $Revision: 1.15 $
  *
  * $Log: hx_vm.c,v $
+ * Revision 1.15  2026/12/18 21:43:22  dlr
+ * Log text: dated entries.
+ *
+ * Revision 1.14  2026/12/16 10:17:42  dlr
+ * hx convert: producer editions carry their measured lenient decode and best fit (2026-12-15). With no token a producer edition does what the producer does by default: Java, ICU, Oracle, PHP and MySQL decode leniently, Oracle, PHP and MySQL substitute on encode, all others are strict; null and fail are always strict; keep gives the measured lenient decode and bestfit the measured best fit, a compile error where none was measured, also where the edition uses hx own table. A field the builds of one edition disagree on is null. encodes() and roundtrip() follow the producer default, valid() stays strict. New token ignore drops what cannot be converted (iconv -c), on hx own tables and the Windows editions; a compile error on a producer edition. New uord(x), the scalar value of the first character. charsets() loops clear a producer refusal at each iteration (OP_ITER), so hx -L labels every table also when emit() is inside an if. Verified: check.sh full, every step passes but proof-diff, which holds only the expected e874, e914, e995 and u4737 changes; ptcmp 1658 tables and 1266 full-space dumps, every strict, lenient and best-fit field, 0 differences; hashpipe -T 1069 passed.
+ *
+ * Revision 1.13  2026/12/14 15:42:39  dlr
+ * hx: valid(), encodes() and roundtrip() resolve their encoding names once per VM (a per-arena memo of id/variant and built instructions, keyed by copies of the names; no lock: one VM, one thread), not on every call -- each call walked the whole registry, folding case. An encode-comparison loop over 63,488 characters x 10 tables: 3.04 s to 0.17 s, output identical. cv_arg_str removed (unused). Verified: check.sh full PASS (hashpipe -T 1069 passed; proof identical to baseline).
+ *
+ * Revision 1.12  2026/12/14 15:24:07  dlr
+ * hx: encodes(x, a, b), the encode counterpart of valid(): true when convert(x, a, b) is not null (a substitute counts; a producer table that writes nothing counts), false only on a refusal. chr(n, w, "be") big-endian ("le" the default). A producer refusal silences the next emit() in a charsets() loop only when it comes from the program's own convert() (OP_CONVERT), never from valid()/roundtrip()/encodes()'s test conversion (pt_null), so an else branch can name the refusing tables. hx_func_count is counted from the table, never by hand: the hand count lagged chr/uchr and left lm_cp866 and lm_cp869 unreachable. Verified: check.sh full PASS twice (ptcmp 677 tables + 342 full-space dumps re-proved, 0 differences; tablecmp PASS; hashpipe -T 1069 passed; proof identical to baseline).
+ *
+ * Revision 1.11  2026/12/14 14:39:08  dlr
+ * hx: an integer in string context is its decimal digits -- integer literals and for-loop variables carried no string form (pass . 7 and pass . i were pass alone, emit(i) empty), unlike computed integers; OP_PUSH_INT and OP_INC now give them one, as fn_math_result does. New chr(n): the one byte n, 0 to 255, null otherwise. Verified: check.sh full PASS (hashpipe -T 1069 passed; proof identical to baseline; tables unchanged).
+ *
+ * Revision 1.10  2026/12/14 07:12:11  dlr
+ * hx convert: a producer edition's refusal is a null result, never a substitute the producer did not write (2026-12-13): an unmappable character with no producer default character is null (was hx's ?), a refused decode is null under any token (was keep/latin1/fffd; only "null" now applies to a producer source). A charsets() loop emits nothing for an iteration a producer refused. Every charsets() loop, groups included, emits each distinct value once (was patterns only). charsets() patterns name a table for Windows' editions first, so a value Windows writes carries Windows' label. hx -L: each distinct value once, after every table label that wrote it. Verified: check.sh full PASS (ptcmp 677 tables + 342 full-space dumps re-proved, 0 differences; tablecmp PASS; ednames 9,686, ednames_producers 55,709, 0 failures; h8rt, edcmp 0 wrong; hashpipe -T 1069 passed; proof identical to baseline).
+ *
+ * Revision 1.9  2026/12/13 17:25:48  dlr
+ * hx convert: charset editions. Names take a producer and edition (cp1252@windows/xp, cp1252@windows/10.0.19045) or a table fingerprint (cp1252#fp); without a producer a name is hx's own table, the Windows 10 one. Editions resolve by name, alias or version range (10.0 and 10.0.19045 and later are the 10 edition); a producer whose editions differ on the page is an error listing them. Encoding names fold ASCII case, hyphen, underscore and space; every iconv alias is accepted. charsets() takes family@*, *@producer[/edition], *@std, *@* and producers. Windows 95, 98, XP, 7, 8.1, 10, 11 and 11 IoT measured with wincpdump (kernel32 MultiByteToWideChar/WideCharToMultiByte); 10 = 11 = 11 IoT = the base tables, both directions, strict and best-fit; 95 has no strict encode. OP_CONVERT carries fvar/tvar, 0 for the base table, so every stable id is unchanged. Verified: ednames 8750 spellings x directions, 0 failures; h8rt 0 wrong; the full proof identical to the pre-change baseline; hashpipe -T 1069 passed.
+ *
  * Revision 1.8  2026/12/03 00:06:05  dlr
  * Compact the arena at loop back-edges, and shrink it after a run. A loop that grows a value, such as d = d . f(x), leaves every earlier copy of d dead in the arena, and nothing was reclaimed until the password finished, so memory grew with the square of the iteration count. A user-defined type looping once per character of the candidate, as STATICCRYPT does, needed 198 MB for a 1,000-byte line and 782 MB for 2,000; a run over a length-sorted wordlist reached its longest lines on every thread at once and stopped with "hx: arena alloc failed (268435456 bytes)". On a taken backward jump, once the arena has overflowed in this run, hx_vm_compact copies the live values, the variables, the stack below sp and the captured emits, into one fresh block of four times their size and frees the rest. Values that point outside the arena are copied too, which is harmless. Loops that never overflow the first 256 KB block are untouched. hx_arena_reset now drops a block over HX_ARENA_KEEP, 16 MB, back to 256 KB, so one long line no longer pins a large block on its thread for the rest of the run. Measured on STATICCRYPT: the largest arena block is 2.2 MB at 2,000 bytes, 8.8 MB at 8,000 and 22 MB at 20,000. Results are unchanged: all 6,244 known STATICCRYPT pairs verify, byte-identical to the previous build; five loop expressions that compact hundreds of times each (aliases, nested loops, emit) give identical output; mdxfind finds the same 6,244 hashes with 1,500 to 20,000-byte lines in the wordlist, and -z output of an emit() loop type is byte-identical. Also adds the Revision and Log keywords.
  *
@@ -32,6 +53,9 @@ void hx_arena_init(hx_arena *a, int cap)
 	a->cap  = cap;
 	a->old  = NULL;
 	a->emits = NULL;
+	a->seen = NULL;
+	a->cvm = NULL;
+	a->ncvm = a->capcvm = 0;
 	if (!a->buf) {
 		fprintf(stderr, "hx: arena alloc failed (%d bytes)\n", cap);
 		exit(1);
@@ -146,6 +170,7 @@ static void hx_vm_compact(hx_vm *vm, int sp)
 
 void hx_arena_free(hx_arena *a)
 {
+	hx_cv_memo_free(a);
 	hx_arena_free_old(a);
 	free(a->buf);
 	a->buf  = NULL;
@@ -156,6 +181,23 @@ void hx_arena_free(hx_arena *a)
 /* ---- VM ---- */
 
 int hx_vm_fuse = 1;
+
+/* An integer's string form, its decimal digits, as fn_math_result gives a
+ * computed one: a literal or a loop counter in string context is its
+ * digits, never empty. */
+static void int_str(hx_val *v, hx_arena *a)
+{
+	char *buf = hx_arena_alloc(a, 24);
+	v->len  = sprintf(buf, "%lld", (long long)v->ival);
+	v->data = buf;
+}
+
+static void seen_clear(hx_seen *s)
+{
+	int i;
+	for (i = 0; i < s->n; i++) { free(s->v[i]); if (s->lab) free(s->lab[i]); }
+	s->n = 0;
+}
 
 void hx_vm_init(hx_vm *vm, hx_program *prog)
 {
@@ -190,6 +232,11 @@ void hx_vm_free(hx_vm *vm)
 	vm->owncode = vm->code = NULL;
 	free(vm->emits.v);
 	memset(&vm->emits, 0, sizeof vm->emits);
+	seen_clear(&vm->seen);
+	free(vm->seen.v);
+	free(vm->seen.len);
+	free(vm->seen.lab);
+	memset(&vm->seen, 0, sizeof vm->seen);
 }
 
 /*
@@ -268,6 +315,9 @@ hx_val hx_vm_run(hx_vm *vm, const char *pass, int passlen,
 	/* set at every run, not at init: hashpipe moves its hx_vm array */
 	vm->arena.emits = vm->capture ? &vm->emits : NULL;
 	vm->emits.n = 0;
+	seen_clear(&vm->seen);
+	vm->arena.seen = vm->prog->emit_dedup ? &vm->seen : NULL;
+	vm->arena.refused = 0;
 
 	/* reset all variables */
 	memset(vars, 0, vm->prog->nvars * sizeof(hx_val));
@@ -319,8 +369,7 @@ hx_val hx_vm_run(hx_vm *vm, const char *pass, int passlen,
 		case OP_PUSH_INT:
 			stack[sp].ival   = ip->u.ival;
 			stack[sp].is_int = 1;
-			stack[sp].data   = NULL;
-			stack[sp].len    = 0;
+			int_str(&stack[sp], &vm->arena);
 			sp++;
 			break;
 
@@ -342,9 +391,16 @@ hx_val hx_vm_run(hx_vm *vm, const char *pass, int passlen,
 			break;
 		}
 
+		case OP_ITER:
+			/* a refusal belongs to the iteration it happened in */
+			vm->arena.refused = 0;
+			break;
+
 		case OP_CONVERT: {
 			hx_val res;
+			vm->arena.pt_null = 0;
 			hx_convert_run(ip, &stack[sp - 1], &res, &vm->arena);
+			if (vm->arena.pt_null) vm->arena.refused = 1;
 			stack[sp - 1] = res;
 			break;
 		}
@@ -367,6 +423,8 @@ hx_val hx_vm_run(hx_vm *vm, const char *pass, int passlen,
 		}
 
 		case OP_HALT:
+			if (vm->arena.seen && hx_emit_all_labels && !vm->arena.emits)
+				hx_emit_flush(vm->arena.seen);
 			if (sp > 0)
 				result = stack[sp - 1];
 			return result;
@@ -378,6 +436,7 @@ hx_val hx_vm_run(hx_vm *vm, const char *pass, int passlen,
 		case OP_INC:
 			vars[ip->u.slot].ival++;
 			vars[ip->u.slot].is_int = 1;
+			int_str(&vars[ip->u.slot], &vm->arena);
 			break;
 
 		case OP_JUMP_LE: {

@@ -1,4 +1,4 @@
-/* $Header: /Users/dlr/src/mdfind/gpu/RCS/gpu_kernel_cache.c,v 1.13 2026/11/18 13:53:51 dlr Exp dlr $
+/* $Header: /Users/dlr/src/mdfind/gpu/RCS/gpu_kernel_cache.c,v 1.14 2026/12/13 04:20:06 dlr Exp dlr $
  *
  * Implementation. See gpu_kernel_cache.h for the design overview.
  */
@@ -788,16 +788,28 @@ static cl_program build_program_raw(
          * elements it would not, and `d`/`f`/`p` on a long word would become a
          * defined-behaviour divergence from the CPU. */
         int u32_elems = (int)GPU_RULES_WALKER_BUF_ELEMS;
+        /* A placeholder run (gpujob.h GPU_CAND_MAX): every template build
+         * takes the segment program; fixed for the run, and part of the
+         * cache key like the two above.  Inert in sources without it. */
+        char seg_o[96] = "", seg_d[96] = "";
+        if (gpu_seg_run) {
+            snprintf(seg_o, sizeof seg_o,
+                     " -D GPU_TEMPLATE_HAS_SEGS=1 -D GPU_SEG_CAND_CAP=%d "
+                     "-D GPU_SEG_RULE_LIMIT=%d", GPU_CAND_MAX, GPU_RULE_CPU_LIMIT);
+            snprintf(seg_d, sizeof seg_d,
+                     ",GPU_TEMPLATE_HAS_SEGS=1,GPU_SEG_CAND_CAP=%d,"
+                     "GPU_SEG_RULE_LIMIT=%d", GPU_CAND_MAX, GPU_RULE_CPU_LIMIT);
+        }
         int n1 = snprintf(_opts_inj, sizeof _opts_inj,
-                          "%s%s-D RULE_BUF_MAX=%d -D U32_BUF_ELEMS=%d",
+                          "%s%s-D RULE_BUF_MAX=%d -D U32_BUF_ELEMS=%d%s",
                           build_opts ? build_opts : "",
                           (build_opts && *build_opts) ? " " : "",
-                          (int)GPU_RULES_WALKER_BUF_ELEMS, u32_elems);
+                          (int)GPU_RULES_WALKER_BUF_ELEMS, u32_elems, seg_o);
         int n2 = snprintf(_defs_inj, sizeof _defs_inj,
-                          "%s%sRULE_BUF_MAX=%d,U32_BUF_ELEMS=%d",
+                          "%s%sRULE_BUF_MAX=%d,U32_BUF_ELEMS=%d%s",
                           defines_str ? defines_str : "",
                           (defines_str && *defines_str) ? "," : "",
-                          (int)GPU_RULES_WALKER_BUF_ELEMS, u32_elems);
+                          (int)GPU_RULES_WALKER_BUF_ELEMS, u32_elems, seg_d);
         if (n1 < 0 || n1 >= (int)sizeof _opts_inj ||
             n2 < 0 || n2 >= (int)sizeof _defs_inj) {
             fprintf(stderr,
