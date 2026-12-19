@@ -25,6 +25,13 @@ The candidate count is `MaskTotal`, the cardinality of the parsed mask. It is al
 
 If parsing the argument as a mask fails, mdxfind exits with `Could not parse '...' as a mask pattern, exiting`. There is no fall-through to wordlist mode in that case — a one-arg invocation that is neither a real file nor a valid mask is treated as a fatal error.
 
+The word placeholders `?w`, `?W` and `?q` belong to `-n`/`-N` masks over a word list; in a brute-force mask they are refused before that message:
+
+```
+?w, ?W and ?q need a word list; a brute-force mask has none. Give a word list with -n/-N instead.
+Could not parse '?w?d' as a mask pattern, exiting
+```
+
 For full mask syntax (character classes `?l ?u ?d ?h ?H ?s ?a ?b`, custom sets `?[...]`, literal mixing such as `password?d?d`, and quantifiers such as `?l?{1,8}`), see [EXAMPLES.md](EXAMPLES.md).
 
 ## Several lengths in one run (quantifiers)

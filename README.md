@@ -134,7 +134,7 @@ mdxfind -f hashfile [options] [wordlist ...]
 | `-s FILE` | Read salts from file (one per line) |
 | `-u FILE` | Read usernames from file |
 | `-j FILE` | Read peppers (prefixes) from file |
-| `-k FILE` | Read suffixes from file, one per line, each appended to every candidate. Over email local parts, a file of `@domain` lines makes the domain an axis |
+| `-k FILE` | Read suffixes from file, one per line, each appended to every candidate, or placed by `?q` in a `-n`/`-N` mask. Keys are cut to 255 bytes. Over email local parts, a file of `@domain` lines makes the domain an axis |
 | `-i N` | Iteration count — GPU-accelerated for MD5, SHA1, SHA224, SHA256, SHA384, SHA512, MD4, RMD160, BLAKE2S256, Whirlpool, MD6-256, Keccak/SHA3, Streebog. Composable with `-n`/`-N` masks |
 
 **Password manipulation:**
@@ -143,10 +143,10 @@ mdxfind -f hashfile [options] [wordlist ...]
 |--------|-------------|
 | `-r FILE` | Apply rules (concatenated form) |
 | `-R FILE` | Apply rules (dot-product form) |
-| `-n SPEC` | Append mask/digits: `-n 2` (2 digits), `-n 3x` (3 hex), `-n 0-3` (none to 3 digits), `-n '?l?d'` (letter+digit), `-n '?d?{1,4}'` (1 to 4 digits), `-n '?[0-9a-f]?[0-9a-f]'` |
+| `-n SPEC` | Append mask/digits: `-n 2` (2 digits), `-n 3x` (3 hex), `-n 0-3` (none to 3 digits), `-n '?l?d'` (letter+digit), `-n '?d?{1,4}'` (1 to 4 digits), `-n '?[0-9a-f]?[0-9a-f]'`. With `?w`/`?W`/`?q` the mask is the whole candidate: `-n '?d?w?d'` |
 | `-N SPEC` | Prepend mask/digits (same syntax as `-n`; digit counts take no `x`/`X`) |
 | `-a` | Email addresses: sweep every dotting of the local part (Gmail ignores dots there, so one account has many spellings). Costs 2^L candidates for a local part of L characters |
-| `-E` | Email addresses: apply `-r`, `-n`, `-N` and `-k` to the **local part only**, rejoining the domain onto every candidate. A word with no `@` is unaffected |
+| `-E` | Email addresses: apply `-r`, `-n` and `-N` to the **local part only**, rejoining the domain onto every candidate. A `-k` key lands after the domain, unless a mask places it with `?q`, which puts it in the local part. A word with no `@` is unaffected |
 | `-b` | Expand each word to Unicode (UTF-16LE), best effort |
 | `-c` | Replace special chars (`<>&`, etc.) with XML equivalents |
 | `-d` | Deduplicate wordlists, best effort |
@@ -545,7 +545,7 @@ mdxfind supports hashcat-compatible password mangling rules in two modes:
 
 The rule engine (`ruleproc.c`) supports the standard hashcat rule set including case manipulation, character insertion/deletion/replacement, rotation, duplication, truncation, memory operations, and character classes in both the John and hashcat syntaxes.
 
-Rules run on the GPU where one is available. All but three verbs — `S`, `vNC` and Control-B — are implemented in the GPU rule kernels; a rule using one of those routes to the CPU while the rest of the set still runs on the GPU, and the reported hit set is the union. Input words longer than 1024 bytes are handled on the CPU. The GPU walker's output ceiling is 2033 bytes against `MAXLINE` on the CPU, so a rule generating more than that produces different candidates on the two paths by design; `-G none` gives CPU-exact output. See [docs/RULES.md](docs/RULES.md#the-gpu-and-cpu-rule-engines).
+Rules run on the GPU where one is available. Every verb but Control-B is implemented in the GPU rule kernels; a rule using Control-B routes to the CPU while the rest of the set still runs on the GPU, and the reported hit set is the union. Input words longer than 1024 bytes are handled on the CPU. The GPU rule output limit is 2000 bytes: a word and rule whose candidate could pass 2000 bytes at any step run on the CPU, which builds up to `MAXLINE` (40960). Nothing is truncated, so the GPU and `-G none` produce the same candidates. See [docs/RULES.md](docs/RULES.md#the-gpu-and-cpu-rule-engines).
 
 ### Hybrid Mask Attacks
 
@@ -594,7 +594,29 @@ Solves per mask pair:
     6  -N ?d               -n ?d?d                     1000 candidates/word  1 solved
 ```
 
-On the GPU the device holds one pair at a time and switches between pairs, and the end of the run reports the switches; the pair with both sides empty runs on the CPU beside the GPU's pairs. Every pair must fit the GPU mask limit of 16 positions per side, literals included. With `-n` and `-N`, each plain mask and each pair may have at most 2^64 - 1 candidates per word, and totals are kept in 128 bits; a brute-force mask over 2^64 - 1 candidates runs in parts (see [docs/BRUTE_FORCE.md](docs/BRUTE_FORCE.md#masks-over-264---1-candidates)). At most eight custom classes may be used in one run. See [docs/EXAMPLES.md](docs/EXAMPLES.md) for more examples and [docs/BRUTE_FORCE.md](docs/BRUTE_FORCE.md) for quantifiers in brute-force mode.
+On the GPU the device holds one pair at a time and switches between pairs, and the end of the run reports the switches; the pair with both sides empty runs on the CPU beside the GPU's pairs. The GPU mask limit is 16 positions per side, literals included. A plain `-n`/`-N` mask over it runs on the CPU with one line, `-n/-N mask has 0 prepend and 17 append positions; the GPU limit is 16 per side; running on the CPU`; with quantified pairs, the pairs over 16 run on the CPU and the rest on the GPU. With `-n` and `-N`, each plain mask and each pair may have at most 2^64 - 1 candidates per word, and totals are kept in 128 bits; a brute-force mask over 2^64 - 1 candidates runs in parts (see [docs/BRUTE_FORCE.md](docs/BRUTE_FORCE.md#masks-over-264---1-candidates)). At most eight custom classes may be used in one run. See [docs/EXAMPLES.md](docs/EXAMPLES.md) for more examples and [docs/BRUTE_FORCE.md](docs/BRUTE_FORCE.md) for quantifiers in brute-force mode.
+
+**Word placeholders.** In a `-n` or `-N` mask, `?w`, `?W` and `?q` place whole strings:
+
+| Token | Places |
+|-------|--------|
+| `?w` | The word, after the rule |
+| `?W` | The word with exactly the bytes rule `t` produces, applied after the rule |
+| `?q` | The current `-k` (or `-x`) key |
+
+```
+$ mdxfind -m e1 -n '?w?s?w' -f hashes.txt words.txt        # fred#fred
+$ mdxfind -m e1 -n '?w?s?W' -f hashes.txt words.txt        # fred#FRED
+$ mdxfind -m e1 -n '?d?w?q?q' -k keys.txt -f hashes.txt words.txt   # 7fredK1K1
+```
+
+- Any number of each, in any order. A repeat is the same value, not a product: `?q?q` is the current key twice. Placeholders add no keyspace.
+- A quantifier repeats the position: `?w?{1,3}` is `fred`, `fredfred`, `fredfredfred`. An expansion that places no word (the `?d` of `?w?{0,1}?d`) runs too, with `Note: pattern ?d places no word, so its candidates do not depend on the word; they are made again for every word and rule.`
+- With no placeholder in either option, `-N` and `-n` compose around the word as before. With a placeholder in either, the pattern is the `-N` text followed by the `-n` text, with no implicit word: `-N '?w?s' -n '?w'` is `?w?s?w`.
+- A `-k` key is appended to the candidate unless the pattern places it with `?q`. Under `-E` or `-a`, `?q` goes in the local part with the rest of the pattern; a key not placed by `?q` lands after the domain.
+- Refused: a placeholder in a brute-force mask (`?w, ?W and ?q need a word list; a brute-force mask has none. Give a word list with -n/-N instead.`), and `?q` with no key list (`Mask '?q?w': ?q places a key from the -k list, and no -k was given.`). Keys stay cut to 255 bytes.
+- The GPU builds placeholder candidates of up to 1024 bytes, counting the growth the rule can cause; longer ones run on the CPU. An expansion runs on the CPU when it has more than 16 positions besides its placeholders or more than 32 in all, places no word, uses `?W` under `-8`, or meets more than 16 keys; every expansion does under `-E` or `-a`. A pattern that is one ordinary run (one `?w`, no `?W`, no quantifier on a placeholder, at most one `?q`, last, and not under `-E`/`-a`) runs exactly as that `-N`/`-n`/`-k` run.
+- The CPU builds candidates up to `MAXLINE` (40960 bytes). A longer one is not built and not truncated; it is counted and reported at the end: `1 candidates over 40960 bytes were not built (longest wanted 42000)`.
 
 ### Hash Rotation
 

@@ -82,7 +82,13 @@ already carries domains.
 **Input with domains: the key lands after the domain.** `-E` rejoins the domain
 before the key is appended, so `fred@gmail.com` with the key `1` gives
 `fred@gmail.com1`. That follows from the construction order below, and it is
-seldom what you want on an address.
+seldom what you want on an address. To put the key in the local part, place it
+with `?q` in the mask: `-E -n '?w?q'` with the key `1` gives `fred1@gmail.com`.
+Under `-E` or `-a`, any mask with a placeholder (`?w`, `?W`, `?q`) builds the
+local part, `?q` included, and the domain is rejoined after it; such a pattern
+runs on the CPU, except one with a single `?w` and no `?W`, `?q` or quantifier
+on a placeholder, which is an ordinary `-N`/`-n` run (`-E -n '?d?w?d'` is
+`-E -N '?d' -n '?d'`).
 
 **Input without domains: the key supplies the domain.** This is the more useful
 case. Feed a list with no `@` in it, either ordinary words or the stripped left

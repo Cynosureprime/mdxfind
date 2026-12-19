@@ -272,7 +272,34 @@ Solves per mask pair:
 
 Ordering cheapest first means the cheap pairs solve first, and for a salted type each solved salt drops out of the work for the expensive pairs. Keyspace is the order, not probability: a short pair may simply be less likely to hit than a longer one, and the report is how to tell.
 
-On the GPU, the device holds one pair at a time; the pair with both sides empty runs on the CPU beside the GPU's pairs. Every pair must fit the GPU limit of 16 positions per side, literals included, and each plain mask, and each pair, may have at most 2^64 - 1 candidates per word (the totals over all the pairs are 128-bit).
+On the GPU, the device holds one pair at a time; the pair with both sides empty runs on the CPU beside the GPU's pairs. The GPU limit is 16 positions per side, literals included: pairs over it run on the CPU beside the GPU's pairs, with one line such as `OpenCL: 2 -N/-n pairs over the GPU limit of 16 positions per side run on the CPU beside the GPU's pairs.`, and an unquantified mask over it runs the whole run on the CPU with `-n/-N mask has 0 prepend and 17 append positions; the GPU limit is 16 per side; running on the CPU`. Each plain mask, and each pair, may have at most 2^64 - 1 candidates per word (the totals over all the pairs are 128-bit).
+
+### Placing the word inside the mask (?w, ?W, ?q)
+
+`?w` places the word after the rule, `?W` the word with the bytes rule `t` produces, and `?q` the current `-k` key. A mask holding one is the whole candidate, so the word can sit anywhere, any number of times:
+
+```
+$ echo fred | mdxfind -m e1 -z -f /dev/null -n '?w?s?W' stdin | head -3
+MD5x01 69080c55b3c822aa6418975ef6049c42:fred FRED
+MD5x01 fe757beb26d37a18b80fcd3e636087f3:fred!FRED
+MD5x01 1752f222fafb015256746a265d12ea50:fred"FRED
+```
+
+```bash
+# A digit on each side of every rule output
+mdxfind -m e1 -r best64.rule -n '?d?w?d' -f hashes.txt words.txt
+
+# The word one to three times
+mdxfind -m e1 -n '?w?{1,3}' -f hashes.txt words.txt
+
+# A digit, the word, then the key twice: 7fredK1K1
+mdxfind -m e1 -n '?d?w?q?q' -k keys.txt -f hashes.txt words.txt
+
+# -N and -n with a placeholder are joined, -N first: this is ?w?s?w
+mdxfind -m e1 -N '?w?s' -n '?w' -f hashes.txt words.txt
+```
+
+Repeats are the same value: `?q?q` is the key twice, never two keys, and placeholders add no keyspace. With no placeholder in either option, `-N` and `-n` compose around the word as above. A key is appended unless `?q` places it. A placeholder in a brute-force mask, and `?q` without `-k`, are refused. Candidates up to 1024 bytes, counting rule growth, can run on the GPU; longer ones run on the CPU, and one over 40960 bytes is not built but counted and reported at the end of the run. See the README's mask section for the full routing rules.
 
 ## Selecting Hash Types (-h and -m switches)
 
