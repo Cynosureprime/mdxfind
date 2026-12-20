@@ -6,7 +6,7 @@
 
 > **Coming soon: [*Advanced Hash Cracking Techniques*](https://books2read.com/u/9xpwMJ)** -- worked examples of identifying and recovering real-world hashes with mdxfind, hashpipe and procrule.
 >
-> **Wydanie polskie:** [*Zaawansowane techniki łamania skrótów*](https://books2read.com/b/N1rv5x)
+> **Wydanie polskie:** [*Zaawansowane techniki łamania skrótów*](https://books2read.com/u/N1rv5x)
 
 Multi-threaded, multi-algorithm hash search engine. Searches wordlists against large hash collections across 1001 hash types simultaneously, using Judy arrays for memory-efficient hash storage and SIMD acceleration on supported platforms. Includes **mdsplit**, a companion tool that separates solved hashes by type into organized output files.
 
