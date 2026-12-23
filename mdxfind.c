@@ -228,10 +228,10 @@ int Neon;
 #define bswap_64(x) __builtin_bswap64(x)
 #endif
 
-char *Version = "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.716 2026/12/19 03:35:37 dlr Exp dlr $";
+char *Version = "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.717 2026/12/23 20:13:34 dlr Exp dlr $";
 
 /* Parse the RCS revision out of Version[] for use as the GPU kernel cache
- * version stamp. Layout: "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.716 2026/12/19 03:35:37 dlr Exp dlr $".
+ * version stamp. Layout: "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.717 2026/12/23 20:13:34 dlr Exp dlr $".
  * Returns a pointer to a static buffer; safe to call multiple times. */
 __attribute__((unused)) const char *mdxfind_rev_string(void) {
     static char rev[32] = {0};
@@ -249,6 +249,9 @@ __attribute__((unused)) const char *mdxfind_rev_string(void) {
 }
 /*
  * $Log: mdxfind.c,v $
+ * Revision 1.717  2026/12/23 20:13:34  dlr
+ * Built with hx_func.c 1.42 and hx_vm.h 1.28: a user-defined type may use the convert() token "ncr", which writes a character the target table lacks as a decimal numeric character reference, &#N;. "ignore" keeps a base plus combining pair that the two-character Japanese tables can encode. Comment at the hx function bridge describes it. No built-in type changes.
+ *
  * Revision 1.716  2026/12/19 03:35:37  dlr
  * gpu_seg_run is defined in every configuration, not only OPENCL_GPU/METAL_GPU: gpu/gpu_u32_host.c reads it and is compiled into every build, including the FreeBSD one, whose Makefile compiles that object without the GPU define, so the 1.715 release build failed there with an undeclared identifier. A CPU-only build reads 0. gpu_u32_host.h declares it.
  *
@@ -6691,6 +6694,11 @@ char *mysql3(char *pass, int len, char *outbuf) {
  * makes, so a user type means what the catalog type of that name means.
  * Registered by mdx_hx_register(), before userdef_load(). Every one is
  * reentrant: a local context, rhash_msg, or a pure function.
+ *
+ * convert() and its charset tables are the hx engine's own (hx_func.c), so a
+ * user type may convert the password first: with the "ncr" token a character
+ * the table lacks becomes a numeric character reference, &#N;, as in a web
+ * form.
  */
 #include "hx_vm.h"
 

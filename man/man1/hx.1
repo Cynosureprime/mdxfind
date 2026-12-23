@@ -2,8 +2,58 @@
 .\" NOTE: this is the man page for the hx COMMAND.  The hx LANGUAGE
 .\" specification is a separate mm-macro document of the same stem, kept in
 .\" a different directory.  Neither is derived from the other.
-.\" $Revision: 1.6 $
+.\" $Revision: 1.21 $
 .\" $Log: hx.1,v $
+.\" Revision 1.21  2026/12/23 20:13:34  dlr
+.\" hx: convert() token "ncr", numeric character references for the characters a table lacks.
+.\"
+.\" Revision 1.20  2026/12/15 07:39:48  dlr
+.\" hx: php is a measured producer (mbstring, 5.2.0 to 8.6.0), with its end-of-input rule; Appendix C regenerated with the PHP editions and the fingerprint over every dump.
+.\"
+.\" Revision 1.19  2026/12/14 15:24:07  dlr
+.\" hx: encodes(); chr(n, w, "be"); only convert() silences a loop's emit().
+.\"
+.\" Revision 1.18  2026/12/14 15:01:43  dlr
+.\" hx: 0x integer literals; a non-integer argument where an integer is needed gives a null result (arithmetic, cut, KDF costs, ...); Appendix A explains placeholder templates and how the duplicate check tests them.
+.\"
+.\" Revision 1.17  2026/12/14 14:43:23  dlr
+.\" hx: chr(n, w), a w-byte little-endian integer; uchr(n), the character U+n in UTF-8.
+.\"
+.\" Revision 1.16  2026/12/14 14:39:08  dlr
+.\" hx: an integer in string context is its decimal digits (literals, loop variables, results); new chr(n), the byte n.
+.\"
+.\" Revision 1.15  2026/12/14 07:12:11  dlr
+.\" hx: a producer's refusal is null and a loop emits nothing for it; every charsets() loop de-duplicates; Windows' names first; hx -L lists every table that wrote a value.
+.\"
+.\" Revision 1.14  2026/12/14 06:00:48  dlr
+.\" hx: charsets() loops leave out tables that cannot do the loop's conversions, with a compile-time note; hx -b lists them.
+.\"
+.\" Revision 1.13  2026/12/14 01:14:58  dlr
+.\" hx: producer editions (libiconv, glibc, Java, Python, ICU, musl, BSD Citrus, WHATWG) and hx -l; Appendix C regenerated with the producer edition tables.
+.\"
+.\" Revision 1.12  2026/12/13 21:21:46  dlr
+.\" hx: charsets() takes family#fingerprint (8 to 64 hex digits), the one table of that fingerprint, named family#<16 digits>; an unknown fingerprint or family is a compile error.
+.\"
+.\" Revision 1.11  2026/12/13 18:48:15  dlr
+.\" hx charset editions: the 10 edition covers every 10.0 build (before 10.0.19045, 22H2, assumed to read as 22H2, not measured); 10.0 is a version, no longer an alias.
+.\"
+.\" Revision 1.10  2026/12/13 17:25:49  dlr
+.\" hx: charset editions -- name syntax (family@producer/edition, family#fp), the Windows editions and their version ranges, Appendix C regenerated.
+.\"
+.\" Revision 1.9  2026/11/27 06:45:05  dlr
+.\" BUILDING: hx no longer needs libiconv; the recipe drops libiconv.a and
+.\" adds ruleproc32.c and classify_utf8.c, as the Makefile's hx target does.
+.\" Published single-byte tables (ISO-8859, KOI8, Apple, Adobe and others);
+.\" more than 100 charsets, every name in the reference document's Appendix
+.\" C; emit() with an empty label writes the value alone. TH date to
+.\" 2026-11-26.
+.\"
+.\" Revision 1.8  2026/11/27 02:44:39  dlr
+.\" The reference document's Text and Encodings chapter: name the text programs and the full set of charsets.
+.\"
+.\" Revision 1.7  2026/11/26 18:03:15  dlr
+.\" Point to the Text and Encodings chapter of the hx specification from EXPRESSION LANGUAGE, and document -V, which prints the version, the Unicode version the character functions are frozen at and the conversion table sources.
+.\"
 .\" Revision 1.6  2026/09/25 16:23:16  dlr
 .\" Document how a candidate is presented. The page named the bound variables but never said what pass is bound TO, so the one thing a caller must know to use hx as an oracle was absent: that a candidate may arrive wrapped and that the wrapper is decoded. New subsection under EXPRESSION LANGUAGE covers $HEX[] and $TESTVEC[], states that both are read on -p and on stdin and mean the same to hashpipe under -X and in verify mode, gives the vector grammar, notes the 2 MB bound on a decoded vector, records that a string which does not parse as either is taken literally rather than rejected, and points at fromhex() for hex that is not wrapped. Written after hx.c 1.5 made $TESTVEC[] work in this command at all -- it had been hex-decoding the pattern and dropping the repeat count -- and hashpipe.c 1.208 made both wrappers native on -X, so the page now describes behaviour that is actually uniform across the channels it claims.
 .\"
@@ -22,7 +72,7 @@
 .\" Revision 1.1  2026/08/29 16:30:16  dlr
 .\" Initial revision: hx(1) man page for the hx COMMAND. All 8 options plus the $HEX[] and $TESTVEC[] input decoding. Defers the language itself to the mm-macro hx specification, which stays authoritative.
 .\"
-.TH HX 1 "2026-08-29" "hx" "Password Recovery"
+.TH HX 1 "2026-12-13" "hx" "Password Recovery"
 .SH NAME
 hx \- evaluate hash expressions
 .SH SYNOPSIS
@@ -33,6 +83,9 @@ hx \- evaluate hash expressions
 .B hx
 .RI [ options ]
 .BI \-f " script.hx"
+.br
+.B hx \-l
+.RI [ name ]
 .SH DESCRIPTION
 .B hx
 compiles and runs a program in the hx hash expression language: a notation
@@ -142,6 +195,66 @@ Dump the abstract syntax tree and exit without compiling further.
 .TP
 .B \-b
 Dump the compiled bytecode and exit without running.
+Each table a
+.B charsets()
+loop left out is named on stderr first, with the reason.
+.TP
+.B \-L
+In a
+.B charsets()
+loop, write each distinct value once, at the end of the input, after the
+labels of every table that wrote it, comma-separated.
+.TP
+.B \-V
+Print the version, the Unicode version the character functions are frozen
+at (18.0.0), and the sources of the conversion tables, then exit.
+.TP
+.BI \-l " \fR[\fPname\fR]\fP"
+List the charset and transfer-encoding tables and exit, one line per
+table, five tab-separated fields: the canonical name; the fingerprint
+(its first 16 hexadecimal digits, or
+.B \-
+for a table that has none); the
+.B charsets()
+groups that list it; the other
+.IB family @ producer / edition
+names of the same table; and every spelling that reaches it (the iconv
+names and aliases for hx's own tables,
+.IB family # fingerprint
+and each edition alias for an edition's).
+With no argument, every table: hx's own charsets, transfer encodings and
+Unicode forms, then each producer edition's table of each family, then the
+conversion functions
+.RB ( cp1252_to_utf8 ,
+.BR utf8_to_cp932_bestfit ,
+\&...), whose fifth field is the conversion they stand for.
+With an argument: a
+.B charsets()
+group
+.RB ( windows ,
+.BR cjk ,
+\&...), a pattern
+.RB ( cp932@* ,
+.BR *@glibc/2.35 ),
+a
+.IB family # fingerprint ,
+or one name, which lists the table the name resolves to:
+.B "hx \-l SJIS"
+lists
+.BR shift_jis ,
+and
+.B "hx \-l cp1252@windows/6.2"
+the Windows 7 edition's table; a conversion function's name
+.RB ( cp1252_to_utf8 )
+lists its line.
+An argument that does not resolve prints the compile error
+.B convert()
+would give, and exits 1.
+The argument is the word after
+.BR \-l ,
+so
+.B \-l
+is given last.
 .TP
 .B \-h
 Print the usage summary and exit.
@@ -166,19 +279,21 @@ hand, or outside the tree:
 .nf
 cc \-DHX_STANDALONE \-O3 \-I. \-I$PREFIX/include \e
    \-o hx hx.c hx_ast.c hx_compile.c hx_vm.c hx_func.c \e
-         hx.tab.c hx.lex.c myprogress.c \e
-   \-L$PREFIX/lib \-lssl \-lcrypto $PREFIX/lib/libiconv.a
+         hx.tab.c hx.lex.c myprogress.c ruleproc32.c classify_utf8.c \e
+   \-L$PREFIX/lib \-lssl \-lcrypto
 .fi
 .RE
 .PP
 .I $PREFIX
-is wherever OpenSSL and libiconv are installed \(em
+is wherever OpenSSL is installed \(em
 .BR /usr ,
 .BR /usr/local ,
 .B /opt/local
 and
 .B /opt/homebrew
-are the usual candidates, and the two need not share a prefix.
+are the usual candidates.
+No iconv library is needed: every character conversion uses tables
+built into hx, so no result depends on the platform's C library.
 .PP
 Three things go wrong if you deviate:
 .TP 3
@@ -283,6 +398,41 @@ plain MD5
 .B sha1(md5(pass) . salt)
 SHA1 over the MD5 hex, then the salt
 .TP
+.B "for i = 0 to 9 { emit(pass . i) }"
+the password with each digit appended: an integer in string context is
+its decimal digits
+.TP
+.B "pass . chr(0x0a)"
+the password and one byte, 0x0A (an integer literal is decimal, or
+hexadecimal after
+.BR 0x );
+.BI chr( n )
+is the byte
+.I n
+for 0 to 255, and null otherwise;
+.BI chr( n ", " w )
+is
+.I n
+as a
+.IR w -byte
+little-endian integer
+.RI ( w
+1, 2, 4 or 8), and
+.BI chr( n ", " w ", \(dqbe\(dq)"
+big-endian
+.TP
+.B "convert(uchr(12354), \(dqutf8\(dq, \(dqutf16le\(dq)"
+the character U+3042 in UTF-16LE, 42 30;
+.BI uchr( n )
+is the character U+\fIn\fP in UTF-8, null for a surrogate or past U+10FFFF
+.TP
+.B "if encodes(pass, \(dqutf8\(dq, cs) { ... } else { ... }"
+.BI encodes( x ", " a ", " b )
+is true when
+.BI convert( x ", " a ", " b )
+is not null: the target wrote something, a substitute included; false only
+where it refuses
+.TP
 .B md5_bin(pass)
 raw 16-byte MD5 output
 .TP
@@ -297,6 +447,171 @@ The full language \(em every function, encoding, control construct and the
 catalogued expression for each of the supported hash types \(em is
 specified in the mm-macro hx reference document, which is the authority.
 This page covers the command only.
+.PP
+Text is described in that document's \(lqText and Encodings\(rq chapter:
+the character model behind
+.BR ulength (),
+.BR ucut ()
+and
+.BR ulower (),
+the
+.BR convert ()
+function and its registry of charsets and transfer encodings, the
+text programs that try a password across many charsets
+.RB ( "for cs in charsets(\(dqall\(dq) { ... }" ,
+.BR valid (),
+.BR roundtrip (),
+labelled
+.BR emit ()),
+the named
+conversions such as
+.BR cp1252_to_utf8 ()
+and
+.BR utf8_to_cp437_bestfit (),
+Unicode 18.0.0 case mapping and normalization, and
+.BR lm_cp437 ()
+and the other per-OEM-page LM functions.
+The charsets are the Unicode forms (UTF-8, UTF-16, UTF-32, CESU-8,
+UTF-7), 78 Windows code pages with Windows' lenient, strict, best-fit,
+DBCS and glyph rules, the published single-byte tables (ISO-8859,
+KOI8, Apple, Adobe and others), the CJK standards (Shift_JIS, EUC-JP, ISO-2022-JP,
+EUC-KR, GB2312, GB 18030) with the Encoding Standard's readings of each
+beside them, GSM 03.38 and T.61.
+More than 100 charsets are registered; the reference document's Appendix C
+lists every name, token and
+.BR charsets ()
+group.
+A conversion that cannot be carried out yields an empty (null) result,
+never an error.
+A character a target cannot write is written as the target's default
+character, as Windows and the published tables do, unless
+.B \(dqfail\(dq
+is given; a producer's table writes only what the producer wrote, and its
+refusal is null.
+With
+.B \(dqncr\(dq
+it is written as a decimal numeric character reference,
+.BI &# N ;\fR,
+as a web form sends it:
+.B "convert(pass, \(dqutf8\(dq, \(dqcp28591\(dq, \(dqncr\(dq)"
+writes a euro sign as
+.BR &#8364; .
+.I N
+is the UTF-16 unit for a
+.BI cp NNN
+or
+.B @windows
+table, so a character above U+FFFF gives two references, and the code point
+for every other table.
+.BR emit ()
+with an empty label,
+.BR "emit(\fIx\fP, \(dq\(dq)" ,
+writes the value alone, as
+.B $HEX[...]
+when it is not printable, and nothing else.
+.B "hx \-V"
+prints the Unicode version and the sources of the conversion tables.
+.SS "Charset names"
+A charset name is read without regard to ASCII case or to
+.BR \- ,
+.B _
+and space, so
+.BR CP1252 ,
+.BR Cp-1252 ,
+.B cp1252
+and GNU libiconv's
+.B WINDOWS-1252
+are one name.
+Every name iconv gives a table hx has is accepted and means hx's table of
+that family, its default, even where iconv's own table differs; no name is
+refused.
+.PP
+A name may also say which software produced the bytes, and which edition:
+.RS
+\fIfamily\fP[\fB@\fP\fIproducer\fP[\fB/\fP\fIedition\fP]]
+.RE
+.PP
+.B cp1252@windows/95
+is the cp1252 table of Windows 95 (it has no euro sign, and decodes 0x80 as
+U+0080).
+The edition is a name
+.RB ( 95 ,
+.BR 98 ,
+.BR xp ,
+.BR 7 ,
+.BR 10 ),
+an alias
+.RB ( 8.1
+is the 7 edition, and
+.B 11
+the 10 edition, since their tables are identical), or a version inside an
+edition's range
+.RB ( 6.2 ,
+.BR 10.0.26300 ;
+.B 10.0
+and every 10.0 build are the 10 edition, and builds before 22H2, 10.0.19045,
+are assumed to read as 22H2, which was measured).
+.B cp1252@windows
+without an edition is accepted only when every Windows edition has the same
+table for the page, and is otherwise a compile error that lists them; it
+never means the latest.
+A bare
+.B cp\fINNN\fP
+is the Windows 10 table, and
+.B cp1252@windows/10
+is the same program.
+Where an edition cannot do what a token asks, the conversion is a compile
+error naming the token that would work: Windows 95 has no strict encode, so
+.B convert(x, \(dqutf8\(dq, \(dqcp1252@windows/95\(dq)
+needs
+.BR \(dqbestfit\(dq .
+.PP
+.B charsets(\(dqcp932@*\(dq)
+lists every distinct table of a family,
+.B charsets(\(dq*@windows/xp\(dq)
+every page of one edition,
+.B charsets(\(dqproducers\(dq)
+the producers that convert the most passwords, and
+.B charsets(\(dqcp1252#e43b9fa6\(dq)
+the one table of that fingerprint.
+A
+.B charsets()
+loop emits each distinct value once, so editions that agree on a password
+cost one candidate; a value keeps the first label, and Windows' editions
+come first, so a value Windows writes carries Windows' name
+.RB ( \-L
+gives every label).
+A producer's table writes only what the producer wrote: where it refuses,
+the conversion is null and the loop emits nothing for that table; a
+substitute the producer writes itself (musl's
+.BR * ,
+FreeBSD's
+.BR ? )
+is kept.
+The measured producers are windows, libiconv, glibc, musl, citrus, icu,
+java, python, php (mbstring, 5.2.0 to 8.6.0) and whatwg
+.RB ( cp932@libiconv/1.17 ,
+.BR cp936@glibc/2.35 ,
+.BR cp932@citrus/macos14 );
+mysql, postgresql and the rest are reserved names.
+A producer edition other than Windows carries the producer's strict
+tables only, so
+.B \(dqbestfit\(dq
+with one is a compile error.
+A
+.B charsets()
+loop over a group or a pattern instead leaves out each table that cannot
+do the body's conversions with the tokens given (a producer's table and
+.BR \(dqbestfit\(dq ,
+Windows 95 and a strict encode), and says so in one note on stderr;
+.B "hx \-b"
+names each.
+If no table is left the loop is a compile error; a list of names, or one
+name, is never filtered.
+.B "hx \-b"
+shows each table's producer and editions.
+The reference document's Appendix C lists every producer, edition, version
+range, table fingerprint and measured difference.
 .SH "EXIT STATUS"
 0 on success, 1 on a usage error, a compile failure, or an allocation
 failure.

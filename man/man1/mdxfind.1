@@ -1,8 +1,11 @@
 .\" mdxfind(1) -- man-macro reference page
 .\" This file is a man page.  The mm-macro reference document of the same
 .\" stem is a separate, unrelated deliverable and is not derived from this.
-.\" $Revision: 1.36 $
+.\" $Revision: 1.37 $
 .\" $Log: mdxfind.1,v $
+.\" Revision 1.37  2026/12/13 04:33:19  dlr
+.\" mdxfind 1.713. -n/-N word placeholders ?w, ?W and ?q: the Word placeholders subsection in MASK SYNTAX, the -k, -n, -N and -E entries, two EXAMPLES. GPU CONTROL and CAVEATS: the GPU rule output limit is 2000 bytes and a word/rule pair that could pass it runs on the CPU, so the GPU and -G none produce the same candidates. A -n/-N mask over 16 positions per side runs on the CPU, with the notices. CAVEATS: mask candidates over MAXLINE are counted, not built.
+.\"
 .\" Revision 1.36  2026/12/09 18:58:09  dlr
 .\" mdxfind 1.709.
 .\"
@@ -115,7 +118,7 @@
 .\" Revision 1.1  2026/08/29 16:29:54  dlr
 .\" Initial revision: mdxfind(1) man page. Documents all 39 getopt options plus the pre-scanned -Y, including the 9 previously undocumented in the built-in usage text (-G -J -M -P -S -U -X -j -x). Option bodies read from the switch in main(). Highlights the -M before -F ordering requirement, the -j versus -P pepper scope distinction, the -h regex foot-gun, and -z as generate mode.
 .\"
-.TH MDXFIND 1 "2026-12-09" "mdxfind 1.709" "Password Recovery"
+.TH MDXFIND 1 "2026-12-12" "mdxfind 1.713" "Password Recovery"
 .SH NAME
 mdxfind \- multi-algorithm hash search over candidate password lists
 .SH SYNOPSIS
@@ -787,6 +790,22 @@ Lines wrapped in
 .BI $HEX[ ... ]
 are decoded.  Each key is truncated to 255 bytes.
 .IP
+A key is appended to every candidate, after the rules and masks, unless a
+.B \-n
+or
+.B \-N
+mask places it with
+.BR ?q ;
+then it goes where the mask puts it, as many times as the mask names it, and
+is not appended as well.  Every
+.B ?q
+in a candidate is the same key, so
+.B ?q?q
+is the key twice, never a pair of keys.  The 255-byte cut applies to
+.B ?q
+as well.  See
+.BR "MASK SYNTAX" .
+.IP
 Over a list of email local parts, a key file of
 .BI @ domain
 lines makes the domain an axis.  With no
@@ -818,6 +837,12 @@ with the key
 .B 1
 gives
 .BR fred@gmail.com1 .
+A mask that places the key with
+.B ?q
+puts it in the local part with the rest of the pattern instead:
+.B "\-E \-n '?w?q'"
+gives
+.BR fred1@gmail.com .
 .TP
 .BI \-x " file"
 As
@@ -995,6 +1020,23 @@ is shorthand for a quantified mask:
 is
 .BR ?d?{0,3} ,
 the word itself and then 0\(en9, 00\(en99 and 000\(en999 appended.
+.IP
+A mask may instead place the word itself, with
+.B ?w
+for the word after the rule,
+.B ?W
+for that word case-toggled, and
+.B ?q
+for the current
+.B \-k
+key.
+.B "\-n '?d?w?d'"
+puts a digit on each side of the word, and
+.B "\-n '?w?s?w'"
+gives
+.BR fred#fred .
+A mask with a placeholder is the whole candidate, not an append; see
+.BR "MASK SYNTAX" .
 .TP
 .BI \-N " spec"
 As
@@ -1003,13 +1045,19 @@ but prepends, and its digit-count forms take no
 .B x
 or
 .BR X .
-A run may use both;
+A run may use both.  With no placeholder in either,
 .B \-n
 and
 .B \-N
-compose, and the combined keyspace is their product.
-With a quantifier on either side the run is every pair of one prepend mask
-and one append mask; see
+compose around the word, and the combined keyspace is their product;
+with a quantifier on either side the run is every pair of one prepend mask
+and one append mask.  With a placeholder in either, the two texts are joined,
+.B \-N
+first, into one pattern with no implicit word:
+.B "\-N '?w?s' \-n '?w'"
+is the pattern
+.BR ?w?s?w .
+See
 .BR "MASK SYNTAX" .
 .TP
 .B \-a
@@ -1510,14 +1558,17 @@ On a build with no GPU support,
 with a device list is a fatal error.
 .IP
 Mangling rules run on the GPU as well.  A word longer than 1024 bytes is
-handled on the CPU instead, and the GPU rule walker's output ceiling is 2033
-bytes against MAXLINE on the CPU, so a rule that generates more than that
-produces different candidates on the two paths.  That is designed
-behaviour: rule output cannot be bounded in principle, so a limit is set and
-a rule reaching it does what it can and stops, with no diagnostic.  There is
-no retry to the CPU.  Use
+handled on the CPU instead.  The GPU's rule output limit is 2000 bytes, the
+same on OpenCL and Metal and under
+.BR \-8 ,
+where it counts UTF\-8 bytes.  Each rule's growth is bounded when the rules
+load, counting its literals, the longest mask and the
+.B \-a
+dots, and a word and rule whose candidate could pass 2000 bytes at any step
+of the rule run on the CPU, which builds up to MAXLINE.  Nothing is
+truncated, so the GPU and
 .B "\-G none"
-when CPU-exact output is required.  Both limits are compile-time; no
+produce the same candidates.  Both limits are compile-time; no
 environment variable changes either.  All rule verbs but Control-B are
 implemented in the GPU kernels; a rule using it routes to the CPU while the
 rest of the set still runs on the GPU, and the reported hit set is the union
@@ -1645,7 +1696,8 @@ the pairs.  The end of the run reports the solves made under each pair.
 On the GPU the device holds one pair at a time: before each pair it waits
 until the work in flight has finished and its solves are reported, then
 loads the pair's masks, and the end of the run reports how many times it
-switched and how long it waited.  Every pair must fit the GPU limits below.
+switched and how long it waited.  A pair over the GPU limits below runs on
+the CPU beside the GPU's pairs, and the run says how many do.
 The pair with both sides empty, the word itself, runs on the CPU beside the
 GPU's masked pairs, and the run says so.
 .PP
@@ -1668,11 +1720,173 @@ On the GPU, every position counts, literals included.  For
 .B \-n
 and
 .BR \-N ,
-the limit is 16 positions per side; a longer mask is a fatal error while a
-GPU is in use, and
-.B "\-G none"
-runs it on the CPU.  A brute\-force mask may have up to 32 positions on the
+the limit is 16 positions per side.  A longer plain mask runs on the CPU, and
+one line says so:
+.PP
+.RS
+.nf
+\-n/\-N mask has 0 prepend and 17 append positions; the GPU limit is 16 per side; running on the CPU
+.fi
+.RE
+.PP
+With quantified pairs, the pairs over 16 positions on a side run on the CPU
+and the rest on the GPU, with one line naming the backend:
+.PP
+.RS
+.nf
+OpenCL: 2 \-N/\-n pairs over the GPU limit of 16 positions per side run on the CPU beside the GPU\(aqs pairs.
+.fi
+.RE
+.PP
+A brute\-force mask may have up to 32 positions on the
 GPU; a longer one runs on the CPU, across all cores, and a notice says so.
+.SS "Word placeholders"
+In a
+.B \-n
+or
+.B \-N
+mask, three placeholders place whole strings rather than one character:
+.RS
+.TP 6
+.B ?w
+the word, after the rule
+.TP
+.B ?W
+the word with exactly the bytes rule
+.B t
+produces, applied after the rule (under
+.BR \-8 ,
+the UTF\-32 engine's
+.BR t )
+.TP
+.B ?q
+the current
+.B \-k
+or
+.B \-x
+key
+.RE
+.PP
+Each may appear any number of times, in any order, among classes and
+literals.  A repeat is the same value, never a product:
+.B ?q?q
+is the current key twice, and
+.B ?w?s?w
+over
+.B fred
+gives
+.BR fred#fred .
+Placeholders add no keyspace; the run reports the pattern and its count, as
+.BR "Mask pattern: ?w?q?q (1 combinations, per key)" .
+A quantifier on a placeholder repeats that position:
+.B ?w?{1,3}
+is
+.BR fred ,
+.B fredfred
+and
+.BR fredfredfred .
+An expansion that places no word, such as the
+.B ?d
+of
+.BR ?w?{0,1}?d ,
+runs as well, and the run notes it:
+.PP
+.RS
+.nf
+Note: pattern ?d places no word, so its candidates do not depend on the word; they are made again for every word and rule.
+.fi
+.RE
+.PP
+A mask with a placeholder is the whole candidate.  When either of
+.B \-n
+and
+.B \-N
+holds one, the pattern is the
+.B \-N
+text followed by the
+.B \-n
+text, with no implicit word.  With no placeholder in either, the candidate is
+the
+.B \-N
+text, the word, then the
+.B \-n
+text, as above.  A
+.B \-k
+key is appended to the candidate unless the pattern places it with
+.BR ?q .
+Under
+.B \-E
+or
+.BR \-a ,
+the pattern, any
+.B ?q
+included, builds the local part and the domain is rejoined after it; a key
+not placed by
+.B ?q
+lands after the domain.
+.PP
+Two uses are refused.  A placeholder in a brute-force mask:
+.PP
+.RS
+.nf
+?w, ?W and ?q need a word list; a brute\-force mask has none. Give a word list with \-n/\-N instead.
+.fi
+.RE
+.PP
+and
+.B ?q
+with no key list:
+.PP
+.RS
+.nf
+Mask \(aq?q?w\(aq: ?q places a key from the \-k list, and no \-k was given.
+.fi
+.RE
+.PP
+A pattern that is one ordinary run \(em one
+.BR ?w ,
+no
+.BR ?W ,
+no quantifier on a placeholder, and at most one
+.B ?q
+at the end, not under
+.B \-E
+or
+.B \-a
+\(em is that
+.BR \-N / \-n / \-k
+run, and is routed as one.  Any other pattern is built per expansion.  The GPU
+builds a candidate of up to 1024 bytes, counting the growth its rule can
+cause; a longer one runs on the CPU.  The types that hash the MD5 of the word
+with a second algorithm on the generated GPU kernel,
+.B e122
+MD4MD5PASS among them, build no placeholder candidate on the GPU.
+An expansion runs on the CPU when it has
+more than 16 positions besides its placeholders or more than 32 in all,
+places no word, uses
+.B ?W
+under
+.BR \-8 ,
+or meets more than 16 keys, and every expansion does under
+.B \-E
+or
+.BR \-a .
+When no expansion is left for the GPU, the run says so and the GPU is off:
+.PP
+.RS
+.nf
+Mask pattern: no expansion places a word in a form the GPU builds, so its candidates are built on the CPU; GPU off for this run
+.fi
+.RE
+.PP
+The CPU builds a candidate up to MAXLINE, 40960 bytes.  A longer one is not
+built, nor truncated; it is counted and reported at the end of the run:
+.PP
+.RS
+.nf
+1 candidates over 40960 bytes were not built (longest wanted 42000)
+.fi
+.RE
 .SH "OUTPUT FORMAT"
 A solve is written to standard output as
 .PP
@@ -1871,6 +2085,26 @@ Append a two-digit year to every candidate, with a rule file:
 mdxfind \-m e1 \-r best64.rule \-n '19?d' \-f hashes.txt words.txt
 .fi
 .RE
+.PP
+Put a digit on each side of every rule output, and try each word doubled
+around a separator, the second copy case-toggled
+.RB ( fred#FRED ):
+.PP
+.RS
+.nf
+mdxfind \-m e1 \-r best64.rule \-n '?d?w?d' \-f hashes.txt words.txt
+mdxfind \-m e1 \-n '?w?s?W' \-f hashes.txt words.txt
+.fi
+.RE
+.PP
+Place a key from a list twice after the word and a digit, as in
+.BR fred7K1K1 :
+.PP
+.RS
+.nf
+mdxfind \-m e1 \-n '?w?d?q?q' \-k keys.txt \-f hashes.txt words.txt
+.fi
+.RE
 .SH CAVEATS
 .IP \(bu 3
 .B \-h
@@ -1937,14 +2171,16 @@ an all\-ASCII word is still run by the byte engine, so an ASCII test case
 cannot show the option working or failing.  See
 .BR "THE TWO RULE ENGINES" .
 .IP \(bu 3
-The GPU and CPU rule engines truncate rule output at different lengths, so a
-rule generating more than 2033 bytes yields different candidates on each, and
-under
-.B \-8
-that limit counts codepoints rather than bytes.
-.B \-G none
-is the only way to guarantee CPU-exact output.  See
+A word and rule whose candidate could pass 2000 bytes run on the CPU, not the
+GPU, so a rule file with large growth (repeated duplication, long inserts)
+over long words moves those pairs to the CPU, with the same candidates.  See
 .BR "GPU CONTROL" .
+.IP \(bu 3
+A mask candidate over MAXLINE (40960 bytes) is not built.  The run counts
+such candidates and reports them at the end, so a
+.B ?w?w
+over very long words finds nothing for those words while exiting 0.  See
+.BR "MASK SYNTAX" .
 .SH "SEE ALSO"
 .BR hashpipe (1),
 .BR mdsplit (1),

@@ -9,9 +9,12 @@
  * or integers (loop counters).  All string data is bump-allocated
  * from a per-password arena that resets between runs.
  *
- * $Revision: 1.27 $
+ * $Revision: 1.28 $
  *
  * $Log: hx_vm.h,v $
+ * Revision 1.28  2026/12/23 20:12:49  dlr
+ * HXCV_NCR, the convert() option bit of the "ncr" token.
+ *
  * Revision 1.27  2026/12/18 21:43:22  dlr
  * Log text: dated entries.
  *
@@ -329,6 +332,8 @@ enum hx_conv_id {
 #define HXCV_IGNORE      0x0400  /* drop what cannot be converted: an ill-formed
                                   * or undefined source unit, a lone surrogate,
                                   * an unmappable character (iconv -c) */
+#define HXCV_NCR         0x0800  /* unmappable: "&#N;", N decimal: the UTF-16 unit
+                                  * in hx's and Windows' cpNNN, else the code point */
 
 /* premap tokens (sections 18.5, 18.5a): 0 = none.  On transfer encodings
  * (bytes) only LOWER, UPPER, REV and ROT13 apply. */

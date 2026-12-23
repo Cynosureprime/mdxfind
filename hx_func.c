@@ -9,9 +9,12 @@
  * via OpenSSL.  When linked into hashpipe, hash functions are registered
  * dynamically from hashpipe's type registry.
  *
- * $Revision: 1.41 $
+ * $Revision: 1.42 $
  *
  * $Log: hx_func.c,v $
+ * Revision 1.42  2026/12/23 20:12:49  dlr
+ * convert(): new token "ncr". A character the target table cannot hold is written as a decimal numeric character reference, &#N;, as a web form sends it: N is the UTF-16 unit for a Windows table (cpNNN and family@windows), so a character above U+FFFF gives two references, and the code point for every other table. It is accepted wherever the table, by fingerprint, is one that writes nothing of its own for an unmappable character. Checked over every BMP unit and the supplementary samples against independent implementations of both numberings, 0 differences. Also: "ignore" and "ncr" test each character by itself before a base plus combining pair is encoded, so in the two-character tables (euc_jis_2004, shift_jis_2004) a pair is kept unless one of its characters alone would be lost; "ignore" on such a pair gave the two single codes where the encoder gives the pair code.
+ *
  * Revision 1.41  2026/12/18 21:43:22  dlr
  * Log text: dated entries.
  *
@@ -4686,6 +4689,21 @@ static int cv_var_of(int id, int var)
 	return 0;
 }
 
+/* "ncr" is the error mode of a producer that has table var of id: a WHATWG
+ * edition (the Encoding Standard's "html", what a form submission uses) or a
+ * Python one (errors="xmlcharrefreplace").  Asked of the table, not of the
+ * name, because a program stores the table (family#fingerprint). */
+static int cv_ncr_ok(int id, int var)
+{
+	int e, c;
+	for (e = 0; e < HXT_NED; e++)
+		for (c = 0; c < HXT_NFAM; c++)
+			if (hxt_edvar[e][c] == var && cv_col_id(c) == id &&
+			    (!strcmp(hxt_ed[e].prod, "whatwg") || !strcmp(hxt_ed[e].prod, "python")))
+				return 1;
+	return 0;
+}
+
 /* A dotted version, at most 6 numbers, into v; its count, or 0 if s is not one. */
 static int cv_ver(const char *s, int len, long *v)
 {
@@ -4992,6 +5010,7 @@ static const struct { const char *name; uint8_t group; uint16_t bits; } cv_tok[]
 	{ "bestfit",TG_ENC,   HXCV_BESTFIT },
 	{ "default",TG_UNMAP, 0 },
 	{ "fail",   TG_UNMAP, HXCV_FAIL },
+	{ "ncr",    TG_UNMAP, HXCV_NCR },
 	{ "uc",     TG_UC,    HXCV_UC },
 	{ "nopad",  TG_PAD,   HXCV_NOPAD },
 	{ "lenient",TG_LENIENT, HXCV_LENIENT },
@@ -5145,7 +5164,19 @@ int hx_convert_build(const char *from, const char *to,
 		 * hold one.  Elsewhere it is an error.  A pair that can meet one,
 		 * but not under the other tokens given ("null", or the default
 		 * "fffd" for the surrogate), accepts it and drops it below. */
-		case TG_UNMAP:   ok = CV_UNMAP_V(t, tv) || (CV_RAWSRC_V(f, fv) && t != HXE_UTF8) ||
+		case TG_UNMAP:   if (cv_tok[k].bits == HXCV_NCR) {
+		                      /* a reference names a character, so only a
+		                       * target that lacks characters takes it */
+		                      ok = CV_UNMAP_V(t, tv);
+		                      if (ok && (CV_PT(tv) || tstd) && !cv_ncr_ok(t, tv)) {
+		                              snprintf(err, errcap, "convert(): '%s' is a producer's "
+		                                       "measured table, and that producer writes no "
+		                                       "references (\"ncr\"); @whatwg and @python do", to);
+		                              return -1;
+		                      }
+		                      break;
+		                 }
+		                 ok = CV_UNMAP_V(t, tv) || (CV_RAWSRC_V(f, fv) && t != HXE_UTF8) ||
 		                      (CV_IS_U16(f) && CV_SUR_UNMAP(t)); break;
 		case TG_UC:      ok = t == HXE_HEX; break;
 		case TG_PAD:     ok = t == HXE_BASE64 || t == HXE_BASE64URL ||
@@ -5455,7 +5486,7 @@ static int cv_fuse2(const hx_inst *a, const hx_inst *b, hx_inst *o)
 	if ((qa & HXCV_FAIL) || (qb & HXCV_SUR_MASK)) return 0;
 	if ((qa | qb) & HXCV_IGNORE) return 0;
 	cv_set(o, af, bt, (qa & (HXCV_ILL_MASK | HXCV_SUR_MASK | HXCV_GLYPHS)) |
-	       (qb & (HXCV_BESTFIT | HXCV_FAIL)),
+	       (qb & (HXCV_BESTFIT | HXCV_FAIL | HXCV_NCR)),
 	       pa ? pa : pb);
 	/* the middle is utf8 or utf16, which have no editions */
 	o->u.conv.fvar = a->u.conv.fvar;
@@ -5504,6 +5535,7 @@ void hx_convert_describe(const hx_inst *ip, char *buf, int cap)
 	if (sur[(p & HXCV_SUR_MASK) >> 2]) tok[n++] = sur[(p & HXCV_SUR_MASK) >> 2];
 	if (p & HXCV_BESTFIT) tok[n++] = "bestfit";
 	if (p & HXCV_FAIL)    tok[n++] = "fail";
+	if (p & HXCV_NCR)     tok[n++] = "ncr";
 	if (p & HXCV_UC)      tok[n++] = "uc";
 	if (p & HXCV_NOPAD)   tok[n++] = "nopad";
 	if (p & HXCV_LENIENT) tok[n++] = "lenient";
@@ -7062,6 +7094,73 @@ static int cv_tx_decode(int f, const unsigned char *in, int len, unsigned char *
 	return -1;
 }
 
+/* Target t writes the n characters at cp, all of them (policy has "fail").  A
+ * producer table may write a character as nothing, which pt_null tells from a
+ * refusal.
+ * ponytail: a probe encode; a per-target mappability test if this is ever hot. */
+static int cv_can(const hx_inst *ip, uint16_t policy, const uint32_t *cp, int n, hx_arena *arena)
+{
+	hx_val one;
+	int was = arena->pt_null, ok;
+	arena->pt_null = 0;
+	cv_encode(ip->u.conv.to, ip->u.conv.tvar, policy, ip->u.conv.premap, cp, n, &one, arena);
+	ok = one.len > 0 || (CV_PT(ip->u.conv.tvar) && !arena->pt_null);
+	arena->pt_null = was;
+	return ok;
+}
+
+/* "ignore" and "ncr": the n characters at cp with each one the target cannot
+ * write dropped, or replaced by the characters of its reference, "&#N;".  The
+ * encoder then writes those as it writes any others: in EBCDIC, or in the
+ * ISO-2022-JP state it is in, which is how the Encoding Standard has it.  A
+ * kept ill-formed byte is no character: "ncr" leaves it to the encoder, which
+ * writes the default character.  Returns the new count, the text at *pcp. */
+static int cv_unmapped(const hx_inst *ip, uint32_t **pcp, int n, hx_arena *arena)
+{
+	int t = ip->u.conv.to, tv = ip->u.conv.tvar, i, k, m = 0, pr = cv_has_pairs(t, tv);
+	int ncr = (ip->u.conv.policy & HXCV_NCR) != 0;
+	uint16_t policy = (uint16_t)((ip->u.conv.policy & ~(HXCV_IGNORE | HXCV_NCR)) | HXCV_FAIL);
+	uint32_t *cp = *pcp, *o;
+
+	if (n == 0 || cv_can(ip, policy, cp, n, arena)) return n;
+	if (ncr && hxe_reg[t].cp && !CV_PT(tv)) {   /* Windows works per UTF-16 unit */
+		o = (uint32_t *)hx_arena_alloc(arena, 2 * (size_t)n * sizeof *o);
+		for (i = 0; i < n; i++) {
+			uint32_t c = cp[i];
+			if (!(c & CV_RAWBYTE) && c >= 0x10000) {
+				o[m++] = 0xd800 | ((c - 0x10000) >> 10);
+				o[m++] = 0xdc00 | (c & 0x3ff);
+			} else
+				o[m++] = c;
+		}
+		cp = o; n = m; m = 0;
+	}
+	/* "&#1114111;" is 10 */
+	o = (uint32_t *)hx_arena_alloc(arena, (ncr ? 10 : 1) * (size_t)n * sizeof *o);
+	for (i = 0; i < n; i++) {
+		uint32_t c = cp[i];
+		int ok = cv_can(ip, policy, &cp[i], 1, arena);
+		/* two characters the target writes as one code (JIS X 0213) are
+		 * kept whole where either alone would be lost */
+		if (pr && i + 1 < n && (!ok || !cv_can(ip, policy, &cp[i + 1], 1, arena)) &&
+		    cv_can(ip, policy, &cp[i], 2, arena)) {
+			o[m++] = c;
+			o[m++] = cp[++i];
+			continue;
+		}
+		if (ok || (ncr && (c & CV_RAWBYTE))) { o[m++] = c; continue; }
+		if (ncr) {
+			char r[16];
+			/* the Encoding Standard's encoder reports these three as U+FFFD */
+			if (t == HXE_ISO2022JP_WEB && (c == 0x0e || c == 0x0f || c == 0x1b)) c = 0xfffd;
+			snprintf(r, sizeof r, "&#%u;", (unsigned)c);
+			for (k = 0; r[k]; k++) o[m++] = (unsigned char)r[k];
+		}
+	}
+	*pcp = o;
+	return m;
+}
+
 void hx_convert_run(const hx_inst *ip, const hx_val *in, hx_val *out,
                     hx_arena *arena)
 {
@@ -7094,25 +7193,11 @@ void hx_convert_run(const hx_inst *ip, const hx_val *in, hx_val *out,
 		if (n < 0) { arena->pt_null |= CV_PT(ip->u.conv.fvar); cv_null(out, arena); return; }
 		if (pm >= HXPM_LOWER_FULL) n = cv_premap_var(pm, &cp, n, arena);
 		else if (pm && pm != HXPM_UPPER_OEM) cv_premap_chars(pm, cp, n);
-		if (policy & HXCV_IGNORE) {
-			/* "ignore": a character the target cannot write strictly on its
-			 * own is dropped, and the rest written as under "fail".
-			 * ponytail: one probe encode per character; a per-target
-			 * mappability test if this is ever hot. */
-			int i, m = 0, pr = cv_has_pairs(t, ip->u.conv.tvar);
-			policy = (uint16_t)((policy & ~HXCV_IGNORE) | HXCV_FAIL);
-			for (i = 0; i < n; i++) {
-				hx_val one;
-				if (pr && i + 1 < n) {
-					/* a target that writes two code points as one code
-					 * (JIS X 0213): a pair it can write is kept whole */
-					cv_encode(t, ip->u.conv.tvar, policy, pm, &cp[i], 2, &one, arena);
-					if (one.len > 0) { cp[m++] = cp[i]; cp[m++] = cp[i + 1]; i++; continue; }
-				}
-				cv_encode(t, ip->u.conv.tvar, policy, pm, &cp[i], 1, &one, arena);
-				if (one.len > 0) cp[m++] = cp[i];
-			}
-			n = m;
+		if (policy & (HXCV_IGNORE | HXCV_NCR)) {
+			n = cv_unmapped(ip, &cp, n, arena);
+			/* what is left can be written, but for kept bytes under "ncr" */
+			policy = (uint16_t)(policy & HXCV_IGNORE ? (policy & ~HXCV_IGNORE) | HXCV_FAIL
+			                                         : policy & ~HXCV_NCR);
 		}
 		cv_encode(t, ip->u.conv.tvar, policy, pm, cp, n, out, arena);
 	}
