@@ -228,10 +228,10 @@ int Neon;
 #define bswap_64(x) __builtin_bswap64(x)
 #endif
 
-char *Version = "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.717 2026/12/23 20:13:34 dlr Exp dlr $";
+char *Version = "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.718 2027/01/01 15:28:14 dlr Exp dlr $";
 
 /* Parse the RCS revision out of Version[] for use as the GPU kernel cache
- * version stamp. Layout: "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.717 2026/12/23 20:13:34 dlr Exp dlr $".
+ * version stamp. Layout: "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.718 2027/01/01 15:28:14 dlr Exp dlr $".
  * Returns a pointer to a static buffer; safe to call multiple times. */
 __attribute__((unused)) const char *mdxfind_rev_string(void) {
     static char rev[32] = {0};
@@ -249,6 +249,9 @@ __attribute__((unused)) const char *mdxfind_rev_string(void) {
 }
 /*
  * $Log: mdxfind.c,v $
+ * Revision 1.718  2027/01/01 15:28:14  dlr
+ * BF bootstrap wait ends when every queued chunk is done. At each mask start adaptive_bf_chunk_size waits for every live device to post a rate, and the wait arms after 2*num_live chunks. A device posts only from its second chunk, and all devices take chunks from one shared queue, so with two devices of different speed the faster one could take three or all four of the chunks: the other could then never post, no more chunks were produced, and every device sat idle until the 180 second cap, once per multi-chunk mask. Seen on an OpenCL rig pairing gfx1201 with gfx1101, NTLMH, masks of 6 and more characters. The loop now also exits when bf_chunks_done reaches bf_chunks_produced, since no further post can arrive, and the timeout line prints only on a real timeout. Confirmed on the two-device rig. Single device GTX 1080, NTLMH 1 to 6 characters, 57.7G candidates: hits and hash counts identical to 1.717, 2.38 against 2.41 GH/s.
+ *
  * Revision 1.717  2026/12/23 20:13:34  dlr
  * Built with hx_func.c 1.42 and hx_vm.h 1.28: a user-defined type may use the convert() token "ncr", which writes a character the target table lacks as a decimal numeric character reference, &#N;. "ignore" keeps a base plus combining pair that the two-character Japanese tables can encode. Comment at the hx function bridge describes it. No built-in type changes.
  *
@@ -14689,12 +14692,17 @@ int adaptive_bf_chunk_size(uint64_t mask_total, uint64_t chunk_cursor,
                 }
             }
             if (seen >= num_live) break;
+            /* Devices share one queue, so a fast one can take the chunks a
+             * slow one needed to report. Once every queued chunk is done,
+             * no further report can arrive. */
+            if (atomic_load_explicit(&bf_chunks_done, memory_order_relaxed)
+                >= bf_chunks_produced) break;
             usleep(poll_interval_us);
             waited_us += poll_interval_us;
         }
         atomic_store_explicit(&bf_first_feedback_seen, 1,
                               memory_order_relaxed);
-        if (seen < num_live) {
+        if (seen < num_live && waited_us >= max_wait_us) {
             fprintf(stderr,
                     "[bf-servo] bootstrap-wait timeout: seen=%d/%d devices "
                     "reported in %d s; running with seed rate %.0f MH/s\n",
