@@ -228,10 +228,10 @@ int Neon;
 #define bswap_64(x) __builtin_bswap64(x)
 #endif
 
-char *Version = "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.718 2027/01/01 15:28:14 dlr Exp dlr $";
+char *Version = "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.719 2027/01/01 21:31:13 dlr Exp dlr $";
 
 /* Parse the RCS revision out of Version[] for use as the GPU kernel cache
- * version stamp. Layout: "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.718 2027/01/01 15:28:14 dlr Exp dlr $".
+ * version stamp. Layout: "$Header: /Users/dlr/src/mdfind/RCS/mdxfind.c,v 1.719 2027/01/01 21:31:13 dlr Exp dlr $".
  * Returns a pointer to a static buffer; safe to call multiple times. */
 __attribute__((unused)) const char *mdxfind_rev_string(void) {
     static char rev[32] = {0};
@@ -249,6 +249,9 @@ __attribute__((unused)) const char *mdxfind_rev_string(void) {
 }
 /*
  * $Log: mdxfind.c,v $
+ * Revision 1.719  2027/01/01 21:31:13  dlr
+ * Register hx functions from hx_types.h, shared with hashpipe and mdindex, which adds the HMACs and other primitives that only hashpipe had.
+ *
  * Revision 1.718  2027/01/01 15:28:14  dlr
  * BF bootstrap wait ends when every queued chunk is done. At each mask start adaptive_bf_chunk_size waits for every live device to post a rate, and the wait arms after 2*num_live chunks. A device posts only from its second chunk, and all devices take chunks from one shared queue, so with two devices of different speed the faster one could take three or all four of the chunks: the other could then never post, no more chunks were produced, and every device sat idle until the 180 second cap, once per multi-chunk mask. Seen on an OpenCL rig pairing gfx1201 with gfx1101, NTLMH, masks of 6 and more characters. The loop now also exits when bf_chunks_done reaches bf_chunks_produced, since no further post can arrive, and the timeout line prints only on a real timeout. Confirmed on the two-device rig. Single device GTX 1080, NTLMH 1 to 6 characters, 57.7G candidates: hits and hash counts identical to 1.717, 2.38 against 2.41 GH/s.
  *
@@ -3370,9 +3373,9 @@ extern void gosthash(char *cur, int len, unsigned char *dest);
 
 extern void gosthash_init();
 
-extern void gost2012_32(char *cur, int len, unsigned char *dest);
+extern void gost2012_32(void *data, size_t len, void *hash);
 
-extern void gost2012_64(char *cur, int len, unsigned char *dest);
+extern void gost2012_64(void *data, size_t len, void *hash);
 
 /* Wrappers for streebog-512 to match sph_sha512 function pointer signature */
 static void streebog512_init_wrap(void *ctx) {
@@ -4777,196 +4780,9 @@ Pvoid_t OverflowHash;
 static inline int enclen_E(const char *w, int n);
 
 
-/* MurmurHash 64A (64-bit hash for 64-bit platforms) */
-static uint64_t murmur64a(const void *key, int len, uint64_t seed) {
-    const uint64_t m = 0xc6a4a7935bd1e995ULL;
-    const int r = 47;
-    uint64_t h = seed ^ ((uint64_t)len * m);
-    const uint64_t *data = (const uint64_t *)key;
-    const uint64_t *end = data + (len / 8);
-    while (data != end) {
-        uint64_t k;
-        memcpy(&k, data++, 8);
-        k *= m; k ^= k >> r; k *= m;
-        h ^= k; h *= m;
-    }
-    { const uint8_t *data2 = (const uint8_t *)data;
-      switch (len & 7) {
-        case 7: h ^= (uint64_t)data2[6] << 48; /* fall through */
-        case 6: h ^= (uint64_t)data2[5] << 40; /* fall through */
-        case 5: h ^= (uint64_t)data2[4] << 32; /* fall through */
-        case 4: h ^= (uint64_t)data2[3] << 24; /* fall through */
-        case 3: h ^= (uint64_t)data2[2] << 16; /* fall through */
-        case 2: h ^= (uint64_t)data2[1] << 8;  /* fall through */
-        case 1: h ^= (uint64_t)data2[0]; h *= m;
-      }
-    }
-    h ^= h >> r; h *= m; h ^= h >> r;
-    return h;
-}
-
-/* BLAKE2S-256 (RFC 7693) — compact implementation for HMAC-BLAKE2S keyed hashing */
-static const uint32_t blake2s_IV[8] = {
-    0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A,
-    0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19
-};
-static const uint8_t blake2s_sigma[10][16] = {
-    { 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 },
-    { 14,10,4,8,9,15,13,6,1,12,0,2,11,7,5,3 },
-    { 11,8,12,0,5,2,15,13,10,14,3,6,7,1,9,4 },
-    { 7,9,3,1,13,12,11,14,2,6,5,10,4,0,15,8 },
-    { 9,0,5,7,2,4,10,15,14,1,11,12,6,8,3,13 },
-    { 2,12,6,10,0,11,8,3,4,13,7,5,15,14,1,9 },
-    { 12,5,1,15,14,13,4,10,0,7,6,3,9,2,8,11 },
-    { 13,11,7,14,12,1,3,9,5,0,15,4,8,6,2,10 },
-    { 6,15,14,9,11,3,0,8,12,2,13,7,1,4,10,5 },
-    { 10,2,8,4,7,6,1,5,15,11,9,14,3,12,13,0 }
-};
-#define B2S_G(a,b,c,d,x,y) do { \
-    v[a]+=v[b]+(x); v[d]=((v[d]^v[a])>>16)|((v[d]^v[a])<<16); \
-    v[c]+=v[d]; v[b]=((v[b]^v[c])>>12)|((v[b]^v[c])<<20); \
-    v[a]+=v[b]+(y); v[d]=((v[d]^v[a])>>8)|((v[d]^v[a])<<24); \
-    v[c]+=v[d]; v[b]=((v[b]^v[c])>>7)|((v[b]^v[c])<<25); \
-} while(0)
-
-static void blake2s_compress(uint32_t h[8], const uint8_t block[64], uint64_t counter, int last) {
-    uint32_t v[16], m[16];
-    int i;
-    for (i = 0; i < 8; i++) { v[i] = h[i]; v[i+8] = blake2s_IV[i]; }
-    v[12] ^= (uint32_t)counter;
-    v[13] ^= (uint32_t)(counter >> 32);
-    if (last) v[14] = ~v[14];
-    for (i = 0; i < 16; i++) memcpy(&m[i], block + i*4, 4);
-    for (i = 0; i < 10; i++) {
-        const uint8_t *s = blake2s_sigma[i];
-        B2S_G(0,4, 8,12,m[s[ 0]],m[s[ 1]]); B2S_G(1,5, 9,13,m[s[ 2]],m[s[ 3]]);
-        B2S_G(2,6,10,14,m[s[ 4]],m[s[ 5]]); B2S_G(3,7,11,15,m[s[ 6]],m[s[ 7]]);
-        B2S_G(0,5,10,15,m[s[ 8]],m[s[ 9]]); B2S_G(1,6,11,12,m[s[10]],m[s[11]]);
-        B2S_G(2,7, 8,13,m[s[12]],m[s[13]]); B2S_G(3,4, 9,14,m[s[14]],m[s[15]]);
-    }
-    for (i = 0; i < 8; i++) h[i] ^= v[i] ^ v[i+8];
-}
-
-/* BLAKE2S keyed hash: blake2s(out, outlen, in, inlen, key, keylen) */
-static void blake2s(void *out, int outlen, const void *in, int inlen, const void *key, int keylen) {
-    uint32_t h[8];
-    uint8_t buf[64];
-    uint64_t counter = 0;
-    int pos = 0, i;
-    for (i = 0; i < 8; i++) h[i] = blake2s_IV[i];
-    h[0] ^= 0x01010000 ^ (keylen << 8) ^ outlen;
-    if (keylen > 0) {
-        memset(buf, 0, 64);
-        memcpy(buf, key, keylen);
-        counter += 64;
-        if (inlen == 0) {
-            blake2s_compress(h, buf, counter, 1);
-            goto done;
-        }
-        blake2s_compress(h, buf, counter, 0);
-    }
-    { const uint8_t *p = (const uint8_t *)in;
-      while (inlen > 0) {
-        if (pos == 64) {
-            counter += 64;
-            blake2s_compress(h, buf, counter, 0);
-            pos = 0;
-        }
-        { int take = 64 - pos; if (take > inlen) take = inlen;
-          memcpy(buf + pos, p, take);
-          pos += take; p += take; inlen -= take;
-        }
-      }
-    }
-    counter += pos;
-    memset(buf + pos, 0, 64 - pos);
-    blake2s_compress(h, buf, counter, 1);
-done:
-    memcpy(out, h, outlen);
-}
-
-/* BLAKE2b (RFC 7693) — compact implementation for variable-length output (32 or 64 bytes) */
-static const uint64_t blake2b_IV[8] = {
-    0x6A09E667F3BCC908ULL, 0xBB67AE8584CAA73BULL,
-    0x3C6EF372FE94F82BULL, 0xA54FF53A5F1D36F1ULL,
-    0x510E527FADE682D1ULL, 0x9B05688C2B3E6C1FULL,
-    0x1F83D9ABFB41BD6BULL, 0x5BE0CD19137E2179ULL
-};
-static const uint8_t b2b_sigma[12][16] = {
-    {  0,  1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 15 },
-    { 14, 10,  4,  8,  9, 15, 13,  6,  1, 12,  0,  2, 11,  7,  5,  3 },
-    { 11,  8, 12,  0,  5,  2, 15, 13, 10, 14,  3,  6,  7,  1,  9,  4 },
-    {  7,  9,  3,  1, 13, 12, 11, 14,  2,  6,  5, 10,  4,  0, 15,  8 },
-    {  9,  0,  5,  7,  2,  4, 10, 15, 14,  1, 11, 12,  6,  8,  3, 13 },
-    {  2, 12,  6, 10,  0, 11,  8,  3,  4, 13,  7,  5, 15, 14,  1,  9 },
-    { 12,  5,  1, 15, 14, 13,  4, 10,  0,  7,  6,  3,  9,  2,  8, 11 },
-    { 13, 11,  7, 14, 12,  1,  3,  9,  5,  0, 15,  4,  8,  6,  2, 10 },
-    {  6, 15, 14,  9, 11,  3,  0,  8, 12,  2, 13,  7,  1,  4, 10,  5 },
-    { 10,  2,  8,  4,  7,  6,  1,  5, 15, 11,  9, 14,  3, 12, 13,  0 },
-    {  0,  1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 15 },
-    { 14, 10,  4,  8,  9, 15, 13,  6,  1, 12,  0,  2, 11,  7,  5,  3 }
-};
-
-#define B2B_G(r, i, a, b, c, d) do { \
-    a += b + m[b2b_sigma[r][2*i+0]]; d = ((d^a)>>32)|((d^a)<<32); \
-    c += d; b = ((b^c)>>24)|((b^c)<<40); \
-    a += b + m[b2b_sigma[r][2*i+1]]; d = ((d^a)>>16)|((d^a)<<48); \
-    c += d; b = ((b^c)>>63)|((b^c)<<1); \
-} while(0)
-
-static void blake2b_compress(uint64_t h[8], const uint8_t *block,
-                             uint64_t t0, uint64_t t1, int last) {
-    uint64_t m[16], v[16];
-    int i;
-    for (i = 0; i < 16; i++)
-        memcpy(&m[i], block + i * 8, 8);
-    for (i = 0; i < 8; i++)
-        v[i] = h[i];
-    v[ 8] = blake2b_IV[0]; v[ 9] = blake2b_IV[1];
-    v[10] = blake2b_IV[2]; v[11] = blake2b_IV[3];
-    v[12] = blake2b_IV[4] ^ t0; v[13] = blake2b_IV[5] ^ t1;
-    v[14] = last ? ~blake2b_IV[6] : blake2b_IV[6]; v[15] = blake2b_IV[7];
-    for (i = 0; i < 12; i++) {
-        B2B_G(i, 0, v[0], v[4], v[ 8], v[12]);
-        B2B_G(i, 1, v[1], v[5], v[ 9], v[13]);
-        B2B_G(i, 2, v[2], v[6], v[10], v[14]);
-        B2B_G(i, 3, v[3], v[7], v[11], v[15]);
-        B2B_G(i, 4, v[0], v[5], v[10], v[15]);
-        B2B_G(i, 5, v[1], v[6], v[11], v[12]);
-        B2B_G(i, 6, v[2], v[7], v[ 8], v[13]);
-        B2B_G(i, 7, v[3], v[4], v[ 9], v[14]);
-    }
-    for (i = 0; i < 8; i++)
-        h[i] ^= v[i] ^ v[i + 8];
-}
-
-/* blake2b: out=hash, outlen=32 or 64, in=msg, inlen=msg len, key/keylen unused (pass NULL,0) */
-static void blake2b_hash(unsigned char *out, size_t outlen,
-                         const void *in, size_t inlen) {
-    uint64_t h[8], counter = 0;
-    uint8_t buf[128];
-    size_t pos = 0;
-    const uint8_t *pin = (const uint8_t *)in;
-    int i;
-    for (i = 0; i < 8; i++)
-        h[i] = blake2b_IV[i];
-    h[0] ^= 0x01010000 ^ (uint64_t)outlen;
-    while (inlen > 0) {
-        size_t take = 128 - pos;
-        if (take > inlen) take = inlen;
-        memcpy(buf + pos, pin, take);
-        pos += take; pin += take; inlen -= take;
-        if (pos == 128 && inlen > 0) {
-            counter += 128;
-            blake2b_compress(h, buf, counter, 0, 0);
-            pos = 0;
-        }
-    }
-    counter += pos;
-    memset(buf + pos, 0, 128 - pos);
-    blake2b_compress(h, buf, counter, 0, 1);
-    memcpy(out, h, outlen);
-}
+/* The hash functions hx names, shared with hashpipe and mdindex; also the
+ * MurmurHash64A and BLAKE2 code this file calls directly. */
+#include "hx_types.h"
 
 int NoMarkSalt, Hexkey, Rotatehash, Unicode, Dedupe, XMLchar, Email, Printall;
 /* -C: keep reporting a hash that is already solved, so every candidate which
@@ -6689,104 +6505,6 @@ char *mysql3(char *pass, int len, char *outbuf) {
   sprintf(outbuf, "%08x%08x", nr & 0x7fffffff, nr2 & 0x7fffffff);
   return (outbuf);
 }
-
-/*
- * The hash functions of mdxfind's own types, for hx user-defined types.
- * The standalone hx registry carries md4, md5, sha1, sha256 and sha512 and
- * little else; each function here is the call the named type's CPU arm
- * makes, so a user type means what the catalog type of that name means.
- * Registered by mdx_hx_register(), before userdef_load(). Every one is
- * reentrant: a local context, rhash_msg, or a pure function.
- *
- * convert() and its charset tables are the hx engine's own (hx_func.c), so a
- * user type may convert the password first: with the "ncr" token a character
- * the table lacks becomes a numeric character reference, &#N;, as in a web
- * form.
- */
-#include "hx_vm.h"
-
-#define HXW_SPH(nm, pfx) \
-static void hxw_##nm(const unsigned char *p, int l, const unsigned char *s, int sl, unsigned char *d) \
-{ pfx##_context c; (void)s; (void)sl; pfx##_init(&c); pfx(&c, p, l); pfx##_close(&c, d); }
-HXW_SPH(sha224, sph_sha224)
-HXW_SPH(sha384, sph_sha384)
-HXW_SPH(tiger, sph_tiger)
-HXW_SPH(md2, sph_md2)
-HXW_SPH(hav128_3, sph_haval128_3) HXW_SPH(hav128_4, sph_haval128_4) HXW_SPH(hav128_5, sph_haval128_5)
-HXW_SPH(hav160_3, sph_haval160_3) HXW_SPH(hav160_4, sph_haval160_4) HXW_SPH(hav160_5, sph_haval160_5)
-HXW_SPH(hav192_3, sph_haval192_3) HXW_SPH(hav192_4, sph_haval192_4) HXW_SPH(hav192_5, sph_haval192_5)
-HXW_SPH(hav224_3, sph_haval224_3) HXW_SPH(hav224_4, sph_haval224_4) HXW_SPH(hav224_5, sph_haval224_5)
-HXW_SPH(hav256_3, sph_haval256_3) HXW_SPH(hav256_4, sph_haval256_4) HXW_SPH(hav256_5, sph_haval256_5)
-HXW_SPH(keccak224, sph_keccak224) HXW_SPH(keccak256, sph_keccak256)
-HXW_SPH(keccak384, sph_keccak384) HXW_SPH(keccak512, sph_keccak512)
-#undef HXW_SPH
-
-#define HXW_RH(nm, id) \
-static void hxw_##nm(const unsigned char *p, int l, const unsigned char *s, int sl, unsigned char *d) \
-{ (void)s; (void)sl; rhash_msg(id, p, l, d); }
-HXW_RH(sne128, RHASH_SNEFRU128) HXW_RH(sne256, RHASH_SNEFRU256)
-HXW_RH(sha3_224, RHASH_SHA3_224) HXW_RH(sha3_256, RHASH_SHA3_256)
-HXW_RH(sha3_384, RHASH_SHA3_384) HXW_RH(sha3_512, RHASH_SHA3_512)
-#undef HXW_RH
-
-static void hxw_rmd128(const unsigned char *p, int l, const unsigned char *s, int sl, unsigned char *d)
-{ (void)s; (void)sl; RIPEMD128((char *)p, l, d); }
-static void hxw_rmd160(const unsigned char *p, int l, const unsigned char *s, int sl, unsigned char *d)
-{ (void)s; (void)sl; RIPEMD160((char *)p, l, d); }
-static void hxw_wrl(const unsigned char *p, int l, const unsigned char *s, int sl, unsigned char *d)
-{ (void)s; (void)sl; WHIRLPOOL((char *)p, l, d); }
-static void hxw_gost(const unsigned char *p, int l, const unsigned char *s, int sl, unsigned char *d)
-{ (void)s; (void)sl; gosthash((char *)p, l, d); }
-static void hxw_blake2b512(const unsigned char *p, int l, const unsigned char *s, int sl, unsigned char *d)
-{ (void)s; (void)sl; blake2b_hash(d, 64, p, l); }
-static void hxw_blake2b256(const unsigned char *p, int l, const unsigned char *s, int sl, unsigned char *d)
-{ (void)s; (void)sl; blake2b_hash(d, 32, p, l); }
-static void hxw_blake2s256(const unsigned char *p, int l, const unsigned char *s, int sl, unsigned char *d)
-{ (void)s; (void)sl; blake2s(d, 32, p, l, NULL, 0); }
-/* mysql3() writes "%08x%08x"; the digest is those 8 bytes */
-static void hxw_mysql3(const unsigned char *p, int l, const unsigned char *s, int sl, unsigned char *d)
-{
-  char h[17];
-  int i;
-  (void)s; (void)sl;
-  mysql3((char *)p, l, h);
-  for (i = 0; i < 8; i++) {
-    int a = h[2 * i], b = h[2 * i + 1];
-    d[i] = (unsigned char)((((a & 15) + (a > '9' ? 9 : 0)) << 4) | ((b & 15) + (b > '9' ? 9 : 0)));
-  }
-}
-
-void mdx_hx_register(void)
-{
-  static const struct { const char *name; hx_bridge_fn fn; int len; } t[] = {
-    { "sha224", hxw_sha224, 28 }, { "sha384", hxw_sha384, 48 },
-    { "rmd128", hxw_rmd128, 16 }, { "rmd160", hxw_rmd160, 20 },
-    { "tiger", hxw_tiger, 24 }, { "wrl", hxw_wrl, 64 }, { "md2", hxw_md2, 16 },
-    { "gost", hxw_gost, 32 }, { "sne128", hxw_sne128, 16 }, { "sne256", hxw_sne256, 32 },
-    /* the catalog's HAVAL names: hav128 and hav256 are the 3-pass forms */
-    { "hav128", hxw_hav128_3, 16 }, { "hav128_4", hxw_hav128_4, 16 }, { "hav128_5", hxw_hav128_5, 16 },
-    { "hav160_3", hxw_hav160_3, 20 }, { "hav160_4", hxw_hav160_4, 20 }, { "hav160_5", hxw_hav160_5, 20 },
-    { "hav192_3", hxw_hav192_3, 24 }, { "hav192_4", hxw_hav192_4, 24 }, { "hav192_5", hxw_hav192_5, 24 },
-    { "hav224_3", hxw_hav224_3, 28 }, { "hav224_4", hxw_hav224_4, 28 }, { "hav224_5", hxw_hav224_5, 28 },
-    { "hav256", hxw_hav256_3, 32 }, { "hav256_4", hxw_hav256_4, 32 }, { "hav256_5", hxw_hav256_5, 32 },
-    { "mysql3", hxw_mysql3, 8 },
-    { "blake2b512", hxw_blake2b512, 64 }, { "blake2b256", hxw_blake2b256, 32 },
-    { "blake2s256", hxw_blake2s256, 32 },
-    { "sha3_224", hxw_sha3_224, 28 }, { "sha3_256", hxw_sha3_256, 32 },
-    { "sha3_384", hxw_sha3_384, 48 }, { "sha3_512", hxw_sha3_512, 64 },
-    { "keccak224", hxw_keccak224, 28 }, { "keccak256", hxw_keccak256, 32 },
-    { "keccak384", hxw_keccak384, 48 }, { "keccak512", hxw_keccak512, 64 },
-  };
-  int i;
-  for (i = 0; i < (int)(sizeof t / sizeof t[0]); i++)
-    if (!hx_func_lookup(t[i].name))
-      hx_func_register(t[i].name, hx_bridge_hash, t[i].len, t[i].fn, t[i].len,
-                       ROLE_CAP_BIN | ROLE_CAP_HEX | ROLE_CAP_B64 | ROLE_CAP_UC,
-                       ROLE_HEX);
-}
-
-
-
 
 void gen_userid() {
   int x, num;

@@ -4,8 +4,11 @@
  * The hash engine, procjob and everything it calls, is in mdxfind.c; what
  * the two share is declared in mdxint.h.
  *
- * $Revision: 1.45 $
+ * $Revision: 1.46 $
  * $Log: mdxmain.c,v $
+ * Revision 1.46  2027/01/01 21:31:14  dlr
+ * Call hx_types_register().
+ *
  * Revision 1.45  2026/12/13 06:21:51  dlr
  * -E and -a with mask placeholders run on the GPU. The entry carries the domain after the word and key; segment 0xFC places it after the pattern and before a plain -k key, the CPU order, and ?q stays in the local part. The pack site splits at @ like procjob (-a packs the local part without dots; the dot allowance rides the program). The admit gate takes -k for placeholder runs under -E/-a; the per-key CPU filters count the domain. Placeholder runs get the GPU self-test on the first GPU pair.
  *
@@ -12760,7 +12763,7 @@ union HashU curin;
   infilename = "<STDIN>";
   Maxniter = 1;
   /* before any userdef_load() below: the functions a user type may name */
-  mdx_hx_register();
+  hx_types_register();
   if (argc == 2 && strncmp(argv[1],"-h",2) == 0) {
         /* User-defined types are registered by userdef_load(), which runs
          * further down main() -- AFTER this block, which exits. Without this

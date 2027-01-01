@@ -1,8 +1,26 @@
 #!/bin/bash
 #
-# $Revision: 1.1 $
+# $Revision: 1.2 $
 #
 # $Log: 7z_validate.sh,v $
+# Revision 1.2  2026/08/27 00:56:58  dlr
+# 7z: accept John the Ripper dialect alongside 7z2john/7z2hashcat.
+#
+# Three producer differences were being rejected at load as malformed:
+# saltlen 0 with a populated salt field, ivlen 8 in a zero-padded 16-byte
+# iv field, and type 128 on a record carrying the whole stream.
+#
+# saltlen and ivlen are now treated as a floor rather than an equality --
+# saltlen stays authoritative for the KDF (surplus field bytes ignored, and
+# the group key is built from the effective salt so both dialects share one
+# KDF group), while the iv field itself is what AES-CBC consumes, taken as
+# min(field,16) and zero-padded. Truncation is decided structurally from
+# data length vs packedlen instead of from bit 7 of the type byte.
+#
+# Tier 0/1/2, the codec oracle and the load-time triage are unchanged; two
+# of the four John vectors carry padsize 0 and are recovered by the tier-1
+# head signature, which John itself cannot decide.
+#
 # Revision 1.1  2026/08/21 17:23:16  dlr
 # Acceptance test for the 7ZIP e1000 type. Builds a matrix of archives covering every codec, the branch filters, both header-encryption modes, a multi-file archive, a single-block archive and padsizes 0 through 3; validates every fixture against the native 7zz oracle before the attack; extracts with 7z2john.pl and 7z2mdx.py; cracks with a short mostly-invalid wordlist; then re-verifies each reported crack with 7zz t. Exists because a tool returning zero is not evidence of absence until it has returned non-zero on a known positive.
 #
@@ -28,7 +46,10 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 MDX=${MDX:-$HERE/../mdxfind}
 J7Z=${J7Z:-$HOME/src/john-bleeding-jumbo/run/7z2john.pl}
 CVT=${CVT:-$HERE/7z2mdx.py}
+HP=${HP:-$HERE/../hashpipe}
+JV=${JV:-$HERE/testdata/john-7z-vectors.txt}
 case $MDX in /*) ;; *) MDX=$(cd "$(dirname "$MDX")" && pwd)/$(basename "$MDX");; esac
+case $HP  in /*) ;; *) HP=$(cd "$(dirname "$HP")" && pwd)/$(basename "$HP");; esac
 W=${1:-$(mktemp -d)}
 case $W in /*) ;; *) mkdir -p "$W"; W=$(cd "$W" && pwd);; esac
 mkdir -p "$W/payload" && cd "$W" || exit 1
@@ -131,4 +152,24 @@ for n in sorted(ans):
     else: bad+=1; print("  %-16s MISMATCH exp=%s got=%s rc=%d" % (n,ans[n],got,rc))
 print("  verified=%d  wrong=%d  declined=%d" % (ok,bad,dec))
 PY
-echo; echo "PASS criteria: 0 bad fixtures, 0 negative-control hits, 0 wrong."
+echo; echo "== 5. John dialect (upstream JtR --list=format-tests vectors) =="
+if [ -r "$JV" ]; then
+  nj=$(wc -l < "$JV" | tr -d " ")
+  sed 's/:[^:]*$//' "$JV" > jv_hash.txt
+  sed 's/^.*://'    "$JV" | sort -u > jv_pw.txt
+  printf 'wrongpw\nqwerty\nletmein\n' >> jv_pw.txt
+  jl=$("$MDX" -M e1000 -F jv_hash.txt jv_pw.txt 2>&1 | grep -c '7ZIP hashes read')
+  jp=$("$MDX" -M e1000 -F jv_hash.txt jv_pw.txt 2>/dev/null | grep -c '^7ZIP')
+  sed 's/:[^:]*$/:wrongpw/' "$JV" > jv_neg.txt
+  jn=$("$MDX" -M e1000 -F jv_hash.txt jv_neg.txt 2>/dev/null | grep -c '^7ZIP')
+  hp=$("$HP" -L 100000000 "$JV" 2>/dev/null | grep -c '^7ZIP')
+  echo "  vectors: $nj   loaded-by-mdxfind: $jl (1 = all accepted)"
+  echo "  mdxfind cracked: $jp/$nj   [must equal $nj]"
+  echo "  mdxfind false positives: $jn   [must be 0]"
+  echo "  hashpipe verified: $hp/$nj   [must equal $nj]"
+else
+  echo "  SKIP: $JV not found"
+fi
+
+echo; echo "PASS criteria: 0 bad fixtures, 0 negative-control hits, 0 wrong,"
+echo "               all John dialect vectors cracked and verified."

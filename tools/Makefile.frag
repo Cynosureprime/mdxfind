@@ -49,13 +49,13 @@ tools/hx8_to_c: tools/hx8_to_c.c tools/hx_program_cmp.h hx_vm.h hx.c hx_ast.c \
 	    -L/opt/local/lib -lssl -lcrypto
 
 # codegen/maphashcat_data.h -- AUTO-GENERATED build artifact (Tier 2
-# Feature 2). Extracts mdxfind.c's Maphashcat[] (hashcat-mode, mdxfind-eN)
-# table into a tiny pure-data header so tools/hx_dedup_check can answer
+# Feature 2). Extracts maphashcat_data.h's (hashcat-mode, mdxfind-eN)
+# rows into a tiny pure-data header so tools/hx_dedup_check can answer
 # --hashcat-mode=N (and the eN->mode reverse annotation) WITHOUT linking
 # mdxfind.c (which would drag the whole binary). Regenerated whenever
-# mdxfind.c or the extractor changes. NOT checked into RCS.
-codegen/maphashcat_data.h: mdxfind.c tools/gen_maphashcat.awk
-	awk -f tools/gen_maphashcat.awk mdxfind.c > codegen/maphashcat_data.h.tmp \
+# maphashcat_data.h or the extractor changes. NOT checked into RCS.
+codegen/maphashcat_data.h: maphashcat_data.h tools/gen_maphashcat.awk
+	awk -f tools/gen_maphashcat.awk maphashcat_data.h > codegen/maphashcat_data.h.tmp \
 	    && mv codegen/maphashcat_data.h.tmp codegen/maphashcat_data.h
 
 # tools/hx_dedup_check -- standalone CLI that catches "this proposed hx

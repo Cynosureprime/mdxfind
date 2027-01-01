@@ -1,8 +1,11 @@
 /*
  * userdef.c - user-defined hash type loader for mdxfind (Milestone 1)
  *
- * $Revision: 1.18 $
+ * $Revision: 1.19 $
  * $Log: userdef.c,v $
+ * Revision 1.19  2027/01/01 21:31:13  dlr
+ * The trial that measures the digest of a user type retries with a setting string when an empty salt gives nothing, so yescrypt(pass, salt), gost_yescrypt, bsdicrypt and cmiyc can be used in a user type.
+ *
  * Revision 1.18  2026/12/16 10:17:42  dlr
  * userdef: a stanza whose compile raised a diagnostic is reported even though the compile returned NULL. Verified: check.sh full, every step passes but proof-diff, which holds only the expected e874, e914, e995 and u4737 changes; ptcmp 1658 tables and 1266 full-space dumps, every strict, lenient and best-fit field, 0 differences; hashpipe -T 1069 passed.
  *
@@ -358,7 +361,7 @@ static int program_slot_mask(hx_program *prog)
  * a known short password.  The default hx role for digests is ROLE_HEX, so
  * the VM returns a hex string; its length / mirrors checkhash's len arg.
  */
-static int probe_diglen_hex(hx_program *prog)
+static int probe_diglen_salt(hx_program *prog, const char *salt)
 {
 	hx_vm vm;
 	hx_val r;
@@ -368,7 +371,7 @@ static int probe_diglen_hex(hx_program *prog)
 	hx_vm_init(&vm, prog);
 	vm.capture = 1;   /* emit() collects candidates; it never writes stdout */
 	r = hx_vm_run(&vm, probe, (int)sizeof(probe) - 1,
-	              "", 0, "", 0, "", 0, "", 0);
+	              salt, (int)strlen(salt), "", 0, "", 0, "", 0);
 	/* hx-functions.md 19, decision 2: each emitted value is one candidate
 	 * digest for the password, so a program with emit() has the width of
 	 * its first emitted value */
@@ -378,6 +381,21 @@ static int probe_diglen_hex(hx_program *prog)
 	}
 	n = (r.data && r.len > 0) ? r.len : 0;
 	hx_vm_free(&vm);
+	return n;
+}
+
+/* A function whose salt is a setting string gives nothing without one, so
+ * when no salt gives no digest, try one setting of each kind. */
+static int probe_diglen_hex(hx_program *prog)
+{
+	static const char *const salts[] = {
+		"", "_J9..rasm", "$y$j75$abcd", "$gy$j75$abcd",
+		"$cmiyc$2026$1$10$AAAAAAAAAAAAAAAAAAAAAA"
+	};
+	size_t i;
+	int n = 0;
+	for (i = 0; n == 0 && i < sizeof salts / sizeof salts[0]; i++)
+		n = probe_diglen_salt(prog, salts[i]);
 	return n;
 }
 

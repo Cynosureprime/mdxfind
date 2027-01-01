@@ -4,8 +4,11 @@
  * statistics).  Definitions live in exactly one .c file; this header carries
  * only includes, macros, types, static inline helpers and extern declarations.
  *
- * $Revision: 1.21 $
+ * $Revision: 1.22 $
  * $Log: mdxint.h,v $
+ * Revision 1.22  2027/01/01 21:31:14  dlr
+ * Declare hx_types_register().
+ *
  * Revision 1.21  2026/12/13 06:21:50  dlr
  * -E and -a with mask placeholders run on the GPU. The entry carries the domain after the word and key; segment 0xFC places it after the pattern and before a plain -k key, the CPU order, and ?q stays in the local part. The pack site splits at @ like procjob (-a packs the local part without dots; the dot allowance rides the program). The admit gate takes -k for placeholder runs under -E/-a; the per-key CPU filters count the domain. Placeholder runs get the GPU self-test on the first GPU pair.
  *
@@ -324,7 +327,7 @@ extern void mysha256(char *cur, int len, unsigned char *dest);
 extern void mysha512(char *cur, int len, unsigned char *dest);
 extern void RIPEMD160(char *cur, int len, unsigned char *dest);
 /* mdxfind's own hash functions into the hx registry, for user types */
-extern void mdx_hx_register(void);
+extern void hx_types_register(void);
 extern void RIPEMD128(char *cur, int len, unsigned char *dest);
 extern void MD4(char *cur, int len, unsigned char *dest);
 extern void gosthash(char *cur, int len, unsigned char *dest);

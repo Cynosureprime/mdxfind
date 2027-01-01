@@ -318,7 +318,8 @@ static int dedup_ok_try_line(const char *line)
  *     continue, return or goto (a fallthrough continues into the next case),
  *     and, transitively, the segment at every `goto` label named inside;
  *   - one level of helpers: the text of every function or macro defined in
- *     mdxfind.c or mdxint.h and called from those segments, sorted by name.
+ *     mdxfind.c, mdxint.h or hx_types.h and called from those segments, sorted
+ *     by name.
  *     Reporting and bookkeeping helpers (checkhash*, prfound, hybrid_check, the
  *     salt-snapshot builders, the PV and MF macros) are left out: they decide
  *     what is printed, not what is computed.
@@ -329,7 +330,7 @@ static int dedup_ok_try_line(const char *line)
  */
 #include <openssl/sha.h>
 
-static char  *fp_src = NULL;       /* normalized mdxfind.c + mdxint.h */
+static char  *fp_src = NULL;       /* normalized mdxfind.c + mdxint.h + hx_types.h */
 static size_t fp_srclen = 0;
 static size_t fp_pj0 = 0, fp_pj1 = 0;  /* procjob body range in fp_src */
 static int    fp_ready = 0;
@@ -508,7 +509,7 @@ static char *fp_slurp_text(const char *path, size_t *n)
     return b;
 }
 
-/* Load mdxfind.c and mdxint.h (paths relative to the project root, where make
+/* Load mdxfind.c, mdxint.h and hx_types.h (paths relative to the project root, where make
  * runs, as for tools/dedup_ok.txt). Returns 0 when mdxfind.c is absent. */
 static int fp_init(void)
 {
@@ -516,6 +517,12 @@ static int fp_init(void)
     char *t1 = fp_slurp_text("mdxfind.c", &n1);
     if (!t1) return 0;
     char *t2 = fp_slurp_text("mdxint.h", &n2);
+    size_t n3 = 0;
+    char *t3 = fp_slurp_text("hx_types.h", &n3);
+    if (!t2 || !t3) { WARN("FATAL: hx8_to_c: cannot read mdxint.h or hx_types.h\n"); exit(2); }
+    t2 = realloc(t2, n2 + n3 + 1);
+    if (!t2) { WARN("FATAL: hx8_to_c: out of memory\n"); exit(2); }
+    memcpy(t2 + n2, t3, n3 + 1); n2 += n3; free(t3);
     /* JOB_ names */
     for (size_t i = 0; i + 12 < n1; i++) {
         if ((i == 0 || t1[i-1] == '\n') && strncmp(t1 + i, "#define JOB_", 12) == 0) {
@@ -531,12 +538,11 @@ static int fp_init(void)
         }
     }
     fp_scan_macros(t1, n1);
-    if (t2) fp_scan_macros(t2, n2);
-    /* normalized text: mdxfind.c, then mdxint.h */
+    fp_scan_macros(t2, n2);
+    /* normalized text: mdxfind.c, then mdxint.h and hx_types.h */
     size_t a, b;
     char *na = fp_normalize(t1, n1, &a);
-    char *nb = t2 ? fp_normalize(t2, n2, &b) : strdup("");
-    if (!t2) b = 0;
+    char *nb = fp_normalize(t2, n2, &b);
     fp_src = malloc(a + b + 2);
     memcpy(fp_src, na, a); fp_src[a] = ' ';
     memcpy(fp_src + a + 1, nb, b); fp_srclen = a + 1 + b; fp_src[fp_srclen] = 0;

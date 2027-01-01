@@ -165,6 +165,10 @@ mdxmain.o: mdxmain.c mdxint.h mdxfind.h job_types.h gpujob.h sqlite3.h
 # relinks objects built against the old layout, and the binary crashes.
 mdxfind.o mdxmain.o userdef.o: codegen/hx_spec_entry.h
 
+# hx_types.h holds the hx functions hashpipe, mdxfind and mdindex share. One
+# source file per program includes it, and make does not follow includes.
+mdxfind.o: hx_types.h hx_vm.h
+
 # mdxmain.c plans and emits the generic hx walker cores (codegen/Makefile.frag).
 mdxmain.o: codegen/hx_plan.h codegen/hx_gen.h
 
@@ -364,7 +368,7 @@ gpu/codegen_auto_dispatch.o: gpu/codegen_auto_dispatch.c gpu/codegen_auto_dispat
 userdef.o: userdef.c userdef.h hx_vm.h
 	$(CC) $(CFLAGS) -DUSERDEF_HAVE_CODEGEN -c userdef.c
 
-hx_func_sa.o: hx_func.c hx_vm.h
+hx_func_sa.o: hx_func.c hx_vm.h hx_conv_tables.h
 	$(CC) $(CFLAGS) -DHX_STANDALONE -DHX_HAS_KDF -c hx_func.c -o hx_func_sa.o
 
 # hx.c is a hand-written driver, NOT generated from hx.y/hx.l (bison/flex emit

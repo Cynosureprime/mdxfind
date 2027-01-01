@@ -9,9 +9,12 @@
  * via OpenSSL.  When linked into hashpipe, hash functions are registered
  * dynamically from hashpipe's type registry.
  *
- * $Revision: 1.42 $
+ * $Revision: 1.43 $
  *
  * $Log: hx_func.c,v $
+ * Revision 1.43  2027/01/01 21:31:13  dlr
+ * Add bsdicrypt, sha1crypt, gost_yescrypt, gost12_256crypt, gost94crypt, sunmd5, cmiyc and sevenzip, so every catalog expression (974) compiles and runs. descrypt: the DES work area is 70720 bytes and 65536 were allocated, so every call wrote past the end; allocate 131072. The core hashes, pomelo, rc4_hmac_md5, the two aes cts functions, sm3crypt and gost12_512crypt are compiled in every program that has the KDFs. Verified by tools/hx_crypt_test.sh: the published lines, and 140 lines accepted by the separate hashpipe verifiers.
+ *
  * Revision 1.42  2026/12/23 20:12:49  dlr
  * convert(): new token "ncr". A character the target table cannot hold is written as a decimal numeric character reference, &#N;, as a web form sends it: N is the UTF-16 unit for a Windows table (cpNNN and family@windows), so a character above U+FFFF gives two references, and the code point for every other table. It is accepted wherever the table, by fingerprint, is one that writes nothing of its own for an unmappable character. Checked over every BMP unit and the supplementary samples against independent implementations of both numberings, 0 differences. Also: "ignore" and "ncr" test each character by itself before a base plus combining pair is encoded, so in the two-character tables (euc_jis_2004, shift_jis_2004) a pair is kept unless one of its characters alone would be lost; "ignore" on such a pair gave the two single codes where the encoder gives the pair code.
  *
@@ -278,7 +281,6 @@ static void emit_digest(unsigned char *digest, int dlen, hx_val *result,
  * Standalone hash functions (used when HX_STANDALONE is defined)
  * ================================================================ */
 
-#ifdef HX_STANDALONE
 #include <openssl/md5.h>
 #include <openssl/md4.h>
 #include <openssl/sha.h>
@@ -367,7 +369,6 @@ static void fn_hmac_sha256(hx_func_entry *self, hx_val *args, int nargs,
 	     (unsigned char *)args[0].data, args[0].len, digest, &dlen);
 	emit_digest(digest, 32, result, arena, role);
 }
-#endif /* HX_STANDALONE */
 
 /* ================================================================
  * PBKDF2 (available with OpenSSL — both standalone and hashpipe)
@@ -434,6 +435,7 @@ static void fn_pbkdf2_md5(hx_func_entry *self, hx_val *args, int nargs,
 #if !defined(HX_STANDALONE) || defined(HX_HAS_KDF)
 
 #include "yescrypt/yescrypt.h"
+#include <rhash.h>
 #include "argon2/argon2.h"
 
 extern char *crypt_rn(const char *key, const char *setting,
@@ -1347,29 +1349,21 @@ struct des_info;  /* opaque, from crypt-des.c */
 extern char *bsd_crypt_des(const char *key, const char *setting,
 	char *output, struct des_info *di);
 
-static void fn_descrypt(hx_func_entry *self, hx_val *args, int nargs,
+/* pass and setting are C strings; the first saltlen characters of the result
+ * are the setting */
+static void des_crypt_result(const char *pass, const char *setting, int saltlen,
 	hx_val *result, hx_arena *arena, uint8_t role)
 {
-	char output[128], setting[3], *pass_z;
-	char passbuf[9];
+	char output[128], *res;
 	struct des_info *di;
-	char *res;
-	(void)self; (void)nargs;
 
 	if (role == ROLE_DEFAULT) role = ROLE_MCF;
 
-	/* 2-char salt from first arg */
-	setting[0] = (args[1].len > 0) ? args[1].data[0] : '.';
-	setting[1] = (args[1].len > 1) ? args[1].data[1] : '.';
-	setting[2] = '\0';
-
-	/* DES crypt only uses first 8 bytes of password */
-	memset(passbuf, 0, sizeof(passbuf));
-	memcpy(passbuf, args[0].data,
-		args[0].len > 8 ? 8 : args[0].len);
-
-	di = calloc(1, 65536);  /* des_info is large */
-	res = bsd_crypt_des(passbuf, setting, output, di);
+	/* struct Desinfo (crypt-des.c) is about 70,800 bytes; 65536 was too few
+	 * and every call wrote past the end */
+	di = calloc(1, 131072);
+	if (!di) { fprintf(stderr, "hx: %s:%d: out of memory\n", __FILE__, __LINE__); exit(1); }
+	res = bsd_crypt_des(pass, setting, output, di);
 	free(di);
 
 	if (!res) {
@@ -1385,8 +1379,8 @@ static void fn_descrypt(hx_func_entry *self, hx_val *args, int nargs,
 		memcpy(result->data, res, rlen + 1);
 		result->len = rlen;
 	} else {
-		/* Hash portion is chars 2..12 (11 chars encoding 8 bytes) */
-		char *hash = res + 2;
+		/* the 11 characters after the salt, encoding 8 bytes */
+		char *hash = res + saltlen;
 		int hlen = (int)strlen(hash);
 		if (role == ROLE_B64) {
 			result->data = hx_arena_alloc(arena, hlen + 1);
@@ -1398,6 +1392,25 @@ static void fn_descrypt(hx_func_entry *self, hx_val *args, int nargs,
 			result->len = hlen * 2;
 		}
 	}
+}
+
+static void fn_descrypt(hx_func_entry *self, hx_val *args, int nargs,
+	hx_val *result, hx_arena *arena, uint8_t role)
+{
+	char setting[3], passbuf[9];
+	(void)self; (void)nargs;
+
+	/* 2-char salt from first arg */
+	setting[0] = (args[1].len > 0) ? args[1].data[0] : '.';
+	setting[1] = (args[1].len > 1) ? args[1].data[1] : '.';
+	setting[2] = '\0';
+
+	/* DES crypt only uses first 8 bytes of password */
+	memset(passbuf, 0, sizeof(passbuf));
+	memcpy(passbuf, args[0].data,
+		args[0].len > 8 ? 8 : args[0].len);
+
+	des_crypt_result(passbuf, setting, 2, result, arena, role);
 }
 
 /* ---- phpass ($H$ / $P$) ---- */
@@ -1474,7 +1487,6 @@ static void fn_phpass(hx_func_entry *self, hx_val *args, int nargs,
 /* ---- pomelo(pass, salt, t_cost, m_cost) ----
  * mdxfind doesn't link pomelo_hash; hashpipe-only.  See v1.527 KDF
  * gating note at the top of this file. */
-#ifndef HX_STANDALONE
 
 extern int pomelo_hash(void *out, size_t outlen, const void *in, size_t inlen,
 	const void *salt, size_t saltlen,
@@ -1845,7 +1857,558 @@ static void fn_gost12_512crypt(hx_func_entry *self, hx_val *args, int nargs,
 	}
 }
 
-#endif /* !HX_STANDALONE — close fn_pomelo..fn_gost12_512crypt block */
+
+/* ---- the crypt and container functions of hx.8 e997-e1001, e1025-e1027 ---- */
+
+static const char hx_itoa64[] =
+	"./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+
+/* n characters of v, low six bits first: the crypt(3) order */
+static char *put64(char *p, unsigned int v, int n)
+{
+	while (n-- > 0) { *p++ = hx_itoa64[v & 0x3f]; v >>= 6; }
+	return p;
+}
+
+static char *arena_str(hx_arena *arena, const char *s, int len)
+{
+	char *z = hx_arena_alloc(arena, len + 1);
+	memcpy(z, s, len);
+	z[len] = '\0';
+	return z;
+}
+
+static void str_result(hx_val *result, char *s, int len)
+{
+	result->data = s;
+	result->len = len;
+}
+
+/* bsdicrypt(pass, salt) -- BSDi extended DES; salt is _CCCCSSSS */
+static void fn_bsdicrypt(hx_func_entry *self, hx_val *args, int nargs,
+	hx_val *result, hx_arena *arena, uint8_t role)
+{
+	if (args[1].len < 9 || args[1].data[0] != '_') { null_result(result, arena); return; }
+	/* crypt(3) takes C strings, so the password ends at a NUL */
+	des_crypt_result(arena_str(arena, args[0].data, args[0].len),
+	                 arena_str(arena, args[1].data, 9), 9, result, arena, role);
+	(void)self; (void)nargs;
+}
+
+/* sha1crypt(pass, salt [, rounds]) -- NetBSD crypt-sha1.c.  rounds is the
+ * total number of HMAC calls. */
+static void fn_sha1crypt(hx_func_entry *self, hx_val *args, int nargs,
+	hx_val *result, hx_arena *arena, uint8_t role)
+{
+	static const int g[7][3] = {
+		{0,1,2}, {3,4,5}, {6,7,8}, {9,10,11}, {12,13,14}, {15,16,17}, {18,19,0}
+	};
+	SHA_CTX in, out, c;
+	unsigned char k[64], d[20];
+	char *msg, *p;
+	int i, size, n, rounds = 5000;
+	(void)self;
+
+	if (role == ROLE_DEFAULT) role = ROLE_MCF;
+	if (nargs >= 3) { INT_ARGS(2, 3); rounds = val_to_int(&args[2]); }
+	if (rounds < 1) rounds = 1;
+
+	memset(k, 0, sizeof k);
+	if (args[0].len > 64) SHA1((unsigned char *)args[0].data, args[0].len, k);
+	else memcpy(k, args[0].data, args[0].len);
+	for (i = 0; i < 64; i++) k[i] ^= 0x36;
+	SHA1_Init(&in); SHA1_Update(&in, k, 64);
+	for (i = 0; i < 64; i++) k[i] ^= 0x36 ^ 0x5c;
+	SHA1_Init(&out); SHA1_Update(&out, k, 64);
+
+	/* the magic follows the salt in the first message; so it is in the C */
+	size = args[1].len + 64;
+	msg = hx_arena_alloc(arena, size);
+	memcpy(msg, args[1].data, args[1].len);
+	n = args[1].len + snprintf(msg + args[1].len, 64, "$sha1$%d", rounds);
+	for (i = 0; i < rounds; i++) {
+		c = in;  SHA1_Update(&c, i ? (char *)d : msg, i ? 20 : n); SHA1_Final(d, &c);
+		c = out; SHA1_Update(&c, d, 20); SHA1_Final(d, &c);
+	}
+
+	if (role != ROLE_MCF) { emit_digest(d, 20, result, arena, role); return; }
+	msg = hx_arena_alloc(arena, size);
+	p = msg + snprintf(msg, 32, "$sha1$%d$", rounds);
+	memcpy(p, args[1].data, args[1].len); p += args[1].len;
+	*p++ = '$';
+	for (i = 0; i < 7; i++)
+		p = put64(p, (d[g[i][0]] << 16) | (d[g[i][1]] << 8) | d[g[i][2]], 4);
+	*p = '\0';
+	str_result(result, msg, (int)(p - msg));
+}
+
+/* Streebog-256, in the standard's byte order */
+static void sb256_final(unsigned char *out, void *ctx)
+{
+	unsigned char t[32];
+	int i;
+	streebog_final(t, ctx);
+	for (i = 0; i < 32; i++) out[i] = t[31 - i];
+}
+static void sb256_init(void *ctx) { streebog_init(ctx, 32); }
+static void sb256_update(void *ctx, const void *d, size_t n) { streebog_update(ctx, d, n); }
+
+static void hmac_sb256(void *ctx, const unsigned char *key,
+	const void *msg, size_t msglen, unsigned char *out)
+{
+	unsigned char k[64];
+	int i;
+	memcpy(k, key, 32); memset(k + 32, 0, 32);      /* every key here is 32 bytes */
+	for (i = 0; i < 64; i++) k[i] ^= 0x36;
+	sb256_init(ctx); sb256_update(ctx, k, 64);
+	sb256_update(ctx, msg, msglen); sb256_final(out, ctx);
+	for (i = 0; i < 64; i++) k[i] ^= 0x36 ^ 0x5c;
+	sb256_init(ctx); sb256_update(ctx, k, 64);
+	sb256_update(ctx, out, 32); sb256_final(out, ctx);
+}
+
+/* gost_yescrypt(pass, setting) -- setting is $gy$params$salt, as yescrypt()
+ * takes $y$params$salt; a whole stored line is accepted */
+static void fn_gost_yescrypt(hx_func_entry *self, hx_val *args, int nargs,
+	hx_val *result, hx_arena *arena, uint8_t role)
+{
+	char *set, *e, *p;
+	void *ctx = hx_arena_alloc(arena, 512);
+	unsigned char hk[32], y[64];
+	hx_val a[2];
+	int i, n;
+	(void)nargs;
+
+	if (role == ROLE_DEFAULT) role = ROLE_MCF;
+	set = arena_str(arena, args[1].data, args[1].len);
+	if (strncmp(set, "$gy$", 4) != 0 || !(e = strchr(set + 4, '$'))) {
+		null_result(result, arena); return;
+	}
+	if ((e = strchr(e + 1, '$')) != NULL) *e = '\0';
+	n = (int)strlen(set);
+
+	a[0] = args[0];
+	a[1] = args[1];
+	a[1].data = arena_str(arena, set + 1, n - 1);   /* "gy$..." to "$y$..." */
+	a[1].data[0] = '$';
+	a[1].len = n - 1;
+	fn_yescrypt(self, a, 2, result, arena, ROLE_BIN);
+	if (result->len != 32) { null_result(result, arena); return; }
+	memcpy(y, result->data, 32);
+
+	sb256_init(ctx); sb256_update(ctx, args[0].data, args[0].len); sb256_final(hk, ctx);
+	hmac_sb256(ctx, hk, set, n, hk);
+	hmac_sb256(ctx, hk, y, 32, y);
+
+	if (role != ROLE_MCF) { emit_digest(y, 32, result, arena, role); return; }
+	p = hx_arena_alloc(arena, n + 48);
+	memcpy(p, set, n); p[n] = '$';
+	e = p + n + 1;
+	for (i = 0; i < 30; i += 3)
+		e = put64(e, y[i] | (y[i + 1] << 8) | (y[i + 2] << 16), 4);
+	e = put64(e, y[30] | (y[31] << 8), 3);
+	*e = '\0';
+	str_result(result, p, (int)(e - p));
+}
+
+/* The sha256crypt schedule over any 32-byte hash. */
+static void crypt32(void *ctx, void (*init)(void *),
+	void (*update)(void *, const void *, size_t),
+	void (*final)(unsigned char *, void *), const char *magic,
+	hx_val *args, int nargs, hx_val *result, hx_arena *arena, uint8_t role)
+{
+	static const int g[10][3] = {
+		{ 0,10,20}, {21, 1,11}, {12,22, 2}, { 3,13,23}, {24, 4,14},
+		{15,25, 5}, { 6,16,26}, {27, 7,17}, {18,28, 8}, { 9,19,29}
+	};
+	unsigned char d[32], alt[32], *pb, *sb;
+	const char *pass = args[0].data, *salt = args[1].data;
+	char *mcf, *p;
+	int i, passlen = args[0].len, saltlen = args[1].len, rounds = 5000;
+
+	if (role == ROLE_DEFAULT) role = ROLE_MCF;
+	if (saltlen > 16) saltlen = 16;
+	if (nargs >= 3) { INT_ARGS(2, 3); rounds = val_to_int(&args[2]); }
+	if (rounds < 1000) rounds = 1000;
+	if (rounds > 999999999) rounds = 999999999;
+
+	init(ctx);
+	update(ctx, pass, passlen); update(ctx, salt, saltlen); update(ctx, pass, passlen);
+	final(alt, ctx);
+
+	init(ctx);
+	update(ctx, pass, passlen); update(ctx, salt, saltlen);
+	for (i = passlen; i > 32; i -= 32) update(ctx, alt, 32);
+	update(ctx, alt, i);
+	for (i = passlen; i > 0; i >>= 1)
+		if (i & 1) update(ctx, alt, 32); else update(ctx, pass, passlen);
+	final(d, ctx);
+
+	pb = hx_arena_alloc(arena, passlen + 1);
+	init(ctx);
+	for (i = 0; i < passlen; i++) update(ctx, pass, passlen);
+	final(alt, ctx);
+	for (i = 0; i < passlen; i++) pb[i] = alt[i & 31];
+
+	sb = hx_arena_alloc(arena, saltlen + 1);
+	init(ctx);
+	for (i = 0; i < 16 + d[0]; i++) update(ctx, salt, saltlen);
+	final(alt, ctx);
+	memcpy(sb, alt, saltlen);
+
+	for (i = 0; i < rounds; i++) {
+		init(ctx);
+		if (i & 1) update(ctx, pb, passlen); else update(ctx, d, 32);
+		if (i % 3) update(ctx, sb, saltlen);
+		if (i % 7) update(ctx, pb, passlen);
+		if (i & 1) update(ctx, d, 32); else update(ctx, pb, passlen);
+		final(d, ctx);
+	}
+
+	if (role != ROLE_MCF) { emit_digest(d, 32, result, arena, role); return; }
+	mcf = hx_arena_alloc(arena, 128);                /* magic, rounds=, 16, 43 */
+	p = mcf + snprintf(mcf, 64, rounds == 5000 ? "%s" : "%srounds=%d$", magic, rounds);
+	memcpy(p, salt, saltlen); p += saltlen;
+	*p++ = '$';
+	for (i = 0; i < 10; i++)
+		p = put64(p, (d[g[i][0]] << 16) | (d[g[i][1]] << 8) | d[g[i][2]], 4);
+	p = put64(p, (d[31] << 8) | d[30], 3);
+	*p = '\0';
+	str_result(result, mcf, (int)(p - mcf));
+}
+
+static void fn_gost12_256crypt(hx_func_entry *self, hx_val *args, int nargs,
+	hx_val *result, hx_arena *arena, uint8_t role)
+{
+	(void)self;
+	crypt32(hx_arena_alloc(arena, 512), sb256_init, sb256_update, sb256_final,
+	        "$gost12256hash$", args, nargs, result, arena, role);
+}
+
+/* gost94crypt uses the TEST S-box (e13 GOST), not CryptoPro: hx.8 Note [45] */
+static void g94_init(void *ctx) { rhash_reset(ctx); }
+static void g94_update(void *ctx, const void *d, size_t n) { rhash_update(ctx, d, n); }
+static void g94_final(unsigned char *out, void *ctx) { rhash_final(ctx, out); }
+
+static void fn_gost94crypt(hx_func_entry *self, hx_val *args, int nargs,
+	hx_val *result, hx_arena *arena, uint8_t role)
+{
+	rhash ctx = rhash_init(RHASH_GOST);
+	(void)self;
+	if (!ctx) { fprintf(stderr, "hx: %s:%d: rhash_init(GOST) failed: %s\n",
+	                    __FILE__, __LINE__, strerror(errno)); exit(1); }
+	crypt32(ctx, g94_init, g94_update, g94_final, "$gost94hash$",
+	        args, nargs, result, arena, role);
+	rhash_free(ctx);
+}
+
+/* sunmd5(pass, salt [, rounds]) -- Solaris crypt, hx.8 Note [46] */
+static const char hx_sun_phrase[] =
+    "To be, or not to be,--that is the question:--\n"
+    "Whether 'tis nobler in the mind to suffer\n"
+    "The slings and arrows of outrageous fortune\n"
+    "Or to take arms against a sea of troubles,\n"
+    "And by opposing end them?--To die,--to sleep,--\n"
+    "No more; and by a sleep to say we end\n"
+    "The heartache, and the thousand natural shocks\n"
+    "That flesh is heir to,--'tis a consummation\n"
+    "Devoutly to be wish'd. To die,--to sleep;--\n"
+    "To sleep! perchance to dream:--ay, there's the rub;\n"
+    "For in that sleep of death what dreams may come,\n"
+    "When we have shuffled off this mortal coil,\n"
+    "Must give us pause: there's the respect\n"
+    "That makes calamity of so long life;\n"
+    "For who would bear the whips and scorns of time,\n"
+    "The oppressor's wrong, the proud man's contumely,\n"
+    "The pangs of despis'd love, the law's delay,\n"
+    "The insolence of office, and the spurns\n"
+    "That patient merit of the unworthy takes,\n"
+    "When he himself might his quietus make\n"
+    "With a bare bodkin? who would these fardels bear,\n"
+    "To grunt and sweat under a weary life,\n"
+    "But that the dread of something after death,--\n"
+    "The undiscover'd country, from whose bourn\n"
+    "No traveller returns,--puzzles the will,\n"
+    "And makes us rather bear those ills we have\n"
+    "Than fly to others that we know not of?\n"
+    "Thus conscience does make cowards of us all;\n"
+    "And thus the native hue of resolution\n"
+    "Is sicklied o'er with the pale cast of thought;\n"
+    "And enterprises of great pith and moment,\n"
+    "With this regard, their currents turn awry,\n"
+    "And lose the name of action.--Soft you now!\n"
+    "The fair Ophelia!--Nymph, in thy orisons\n"
+    "Be all my sins remember'd.\n";
+#define SUN_BIT(d, b) (((d)[((b) >> 3) & 15] >> ((b) & 7)) & 1)
+
+/* seven coins, from the digest bytes at i and i + 3, as a bit number */
+static int sun_coins(const unsigned char *d, int i)
+{
+	int k, r = 0;
+	for (k = 0; k < 7; k++) {
+		int a = d[(i + k) & 15], b = d[(i + k + 3) & 15];
+		int v = d[(a >> (b % 5)) & 15] >> ((b >> (a & 7)) & 1);
+		r |= SUN_BIT(d, v) << k;
+	}
+	return r;
+}
+
+static void fn_sunmd5(hx_func_entry *self, hx_val *args, int nargs,
+	hx_val *result, hx_arena *arena, uint8_t role)
+{
+	static const int g[5][3] = {{0,6,12}, {1,7,13}, {2,8,14}, {3,9,15}, {4,10,5}};
+	MD5_CTX c;
+	unsigned char d[16];
+	char num[16], *mcf, *p;
+	int i, rounds = 0;
+	(void)self;
+
+	if (role == ROLE_DEFAULT) role = ROLE_MCF;
+	if (nargs >= 3) { INT_ARGS(2, 3); rounds = val_to_int(&args[2]); }
+	if (rounds < 0) rounds = 0;
+	if (rounds > 999999999) rounds = 999999999;
+
+	/* the salt that is hashed is the whole setting: "$md5$rounds=N$salt" */
+	mcf = hx_arena_alloc(arena, args[1].len + 64);
+	p = mcf + (rounds ? snprintf(mcf, 32, "$md5$rounds=%d$", rounds)
+	                  : snprintf(mcf, 32, "$md5$"));
+	memcpy(p, args[1].data, args[1].len); p += args[1].len;
+
+	MD5_Init(&c);
+	MD5_Update(&c, args[0].data, args[0].len);
+	MD5_Update(&c, mcf, p - mcf);
+	MD5_Final(d, &c);
+	for (i = 0; i < 4096 + rounds; i++) {
+		int a = sun_coins(d, SUN_BIT(d, i) ? 1 : 0);
+		int b = sun_coins(d, SUN_BIT(d, i + 64) ? 9 : 8);
+		int coin = SUN_BIT(d, a) ^ SUN_BIT(d, b);
+		MD5_Init(&c);
+		MD5_Update(&c, d, 16);
+		if (coin) MD5_Update(&c, hx_sun_phrase, sizeof hx_sun_phrase);  /* with its NUL */
+		MD5_Update(&c, num, snprintf(num, sizeof num, "%d", i));
+		MD5_Final(d, &c);
+	}
+
+	if (role != ROLE_MCF) { emit_digest(d, 16, result, arena, role); return; }
+	*p++ = '$';
+	for (i = 0; i < 5; i++)
+		p = put64(p, (d[g[i][0]] << 16) | (d[g[i][1]] << 8) | d[g[i][2]], 4);
+	p = put64(p, d[11], 2);
+	*p = '\0';
+	str_result(result, mcf, (int)(p - mcf));
+}
+
+static void le_put(unsigned char *p, unsigned long long v, int n)
+{
+	while (n-- > 0) { *p++ = (unsigned char)v; v >>= 8; }
+}
+
+/* cmiyc(pass, setting) -- setting is $cmiyc$version$rounds$memlog$salt, the
+ * salt 22 characters of base64url; a whole stored line is accepted.  The
+ * construction is described at JOB_CMIYC in mdxfind.c. */
+static void fn_cmiyc(hx_func_entry *self, hx_val *args, int nargs,
+	hx_val *result, hx_arena *arena, uint8_t role)
+{
+	static const char b64u[] =
+		"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+	unsigned char salt[18], seed[64], m[145], fm[82], *buf, *sm;
+	char *set, *f[4], *p;
+	long rounds, memlog, r;
+	size_t N, i, j;
+	unsigned int hl = 64, acc = 0;
+	int k, n, bits = 0;
+	(void)self; (void)nargs;
+
+	if (role == ROLE_DEFAULT) role = ROLE_MCF;
+	set = arena_str(arena, args[1].data, args[1].len);
+	if (strncmp(set, "$cmiyc$", 7) != 0) { null_result(result, arena); return; }
+	p = f[0] = set + 7;
+	for (k = 1; k < 4; k++) {
+		if (!(p = strchr(p, '$'))) { null_result(result, arena); return; }
+		f[k] = ++p;
+	}
+	if ((p = strchr(f[3], '$')) != NULL) *p = '\0';
+	rounds = strtol(f[1], NULL, 10);
+	memlog = strtol(f[2], NULL, 10);
+	/* the limits hashpipe's CMIYC type has; 2^24 blocks are 1 GB */
+	if (rounds < 1 || rounds > 32 || memlog < 10 || memlog > 24 || strlen(f[3]) != 22) {
+		null_result(result, arena); return;
+	}
+	for (k = n = 0; k < 22; k++) {
+		const char *q = memchr(b64u, f[3][k], 64);
+		if (!q) { null_result(result, arena); return; }
+		acc = (acc << 6) | (unsigned int)(q - b64u);
+		if ((bits += 6) >= 8) { bits -= 8; salt[n++] = (unsigned char)(acc >> bits); }
+	}
+
+	N = (size_t)1 << memlog;
+	buf = malloc(N * 64);
+	if (!buf) { fprintf(stderr, "hx: %s:%d: cmiyc: cannot allocate %zu bytes: %s\n",
+	                    __FILE__, __LINE__, N * 64, strerror(errno)); exit(1); }
+	sm = hx_arena_alloc(arena, args[0].len + 8);
+	memcpy(sm, args[0].data, args[0].len);
+	le_put(sm + args[0].len, rounds, 4);
+	le_put(sm + args[0].len + 4, memlog, 4);
+	HMAC(EVP_sha512(), salt, 16, sm, args[0].len + 8, seed, &hl);
+
+	memcpy(fm, seed, 64);
+	memcpy(fm + 64, "cmiyc-fill", 10);
+	for (i = 0; i < N; i++) {
+		le_put(fm + 74, i, 8);
+		SHA512(fm, 82, buf + i * 64);
+		memcpy(fm, buf + i * 64, 64);
+	}
+	for (r = 1; r <= rounds; r++)
+		for (n = 0; n < 2; n++) {            /* forward 'A', then reverse 'B' */
+			size_t c;
+			le_put(m + 128, r, 8);
+			m[144] = (unsigned char)('A' + n);
+			for (c = 0; c < N; c++) {
+				i = n ? N - 1 - c : c;
+				memcpy(m, buf + i * 64, 64);
+				for (j = 0, k = 7; k >= 0; k--) j = (j << 8) | m[n * 8 + k];
+				memcpy(m + 64, buf + (j & (N - 1)) * 64, 64);
+				le_put(m + 136, i, 8);
+				SHA512(m, 145, buf + i * 64);
+			}
+		}
+	memset(seed, 0, 64);
+	for (i = 0; i < N * 64; i++) seed[i & 63] ^= buf[i];
+	free(buf);
+	SHA512(seed, 64, fm);
+
+	if (role != ROLE_MCF) { emit_digest(fm, 32, result, arena, role); return; }
+	n = (int)strlen(set);
+	p = hx_arena_alloc(arena, n + 48);
+	memcpy(p, set, n); p[n++] = '$';
+	for (k = 0, acc = 0, bits = 0; k < 32; k++) {
+		acc = (acc << 8) | fm[k];
+		for (bits += 8; bits >= 6; ) { bits -= 6; p[n++] = b64u[(acc >> bits) & 63]; }
+	}
+	p[n++] = b64u[(acc << (6 - bits)) & 63];
+	p[n] = '\0';
+	str_result(result, p, n);
+}
+
+static int hex_bytes(const char *s, int n, unsigned char *out)
+{
+	int i;
+	unsigned int v;
+	for (i = 0; i < n; i++) {
+		if (!isxdigit((unsigned char)s[2 * i]) || !isxdigit((unsigned char)s[2 * i + 1]) ||
+		    sscanf(s + 2 * i, "%2x", &v) != 1) return 0;
+		out[i] = (unsigned char)v;
+	}
+	return 1;
+}
+
+/*
+ * sevenzip(pass, salt) -- 7-Zip AES
+ *
+ * _bin, _hex and _b64 give the 32-byte AES key.  The default is a $7z$ line:
+ *   salt is a $7z$ line: that line with its final block as this key makes it.
+ *     7-Zip fills the last block with zeros, so the line comes back unchanged
+ *     when the password is right.
+ *   salt is anything else: the bytes of the salt, 2^19 steps, and the line
+ *     mdxfind -z writes, which this key opens.
+ * shortcut: fewer than 4 bytes of fill cannot tell a right password from a
+ * wrong one and give a null result; those, and archives not filled with zeros,
+ * need the decompressors of the 7ZIP type (e1000).
+ */
+static void fn_sevenzip(hx_func_entry *self, hx_val *args, int nargs,
+	hx_val *result, hx_arena *arena, uint8_t role)
+{
+	static const char ztail[] = "00112233445566778899aabbccddeeff";
+	hx_func_entry *fe = hx_func_lookup("utf16le");
+	hx_val u16;
+	SHA256_CTX c;
+	AES_KEY ak;
+	unsigned char key[32], prev[16], want[16], b[16], *salt, *stage;
+	char *line, *f[10], *p, *last;
+	int i, n, rec, nrec, log2 = 19, pad = 16, saltlen = args[1].len, stored;
+	unsigned long long cnt, total;
+	(void)self; (void)nargs;
+
+	if (role == ROLE_DEFAULT) role = ROLE_MCF;
+	memset(&u16, 0, sizeof u16);
+	fe->fn(fe, args, 1, &u16, arena, ROLE_DEFAULT);
+	if (args[0].len && !u16.len) { null_result(result, arena); return; }
+
+	salt = (unsigned char *)args[1].data;
+	stored = saltlen > 4 && memcmp(salt, "$7z$", 4) == 0;
+	if (stored) {
+		int dlen, ivlen, packed;
+		line = arena_str(arena, args[1].data, args[1].len);
+		p = f[0] = line + 4;
+		for (i = 1; i < 10; i++) {
+			if (!(p = strchr(p, '$'))) { null_result(result, arena); return; }
+			f[i] = ++p;
+		}
+		log2 = atoi(f[1]);
+		saltlen = atoi(f[2]);
+		packed = atoi(f[7]);
+		pad = packed - atoi(f[8]);
+		dlen = (int)strspn(f[9], "0123456789abcdefABCDEF");
+		ivlen = (int)(f[6] - 1 - f[5]) / 2;
+		if (ivlen > 16) ivlen = 16;
+		/* a shortened record whose stream had no fill: see verify_7zip() */
+		if (atoi(f[0]) == 128 && dlen == 32 && packed == 16 && pad == 16) pad = 0;
+		if (log2 < 0 || log2 > 40 || saltlen < 0 || saltlen > 64 ||
+		    f[4] - 1 - f[3] < saltlen * 2 || dlen < 32 || (dlen & 31)) {
+			null_result(result, arena); return;
+		}
+		salt = hx_arena_alloc(arena, 65);
+		memset(prev, 0, 16);
+		last = f[9] + dlen - 32;
+		if (!hex_bytes(f[3], saltlen, salt) || !hex_bytes(last, 16, want) ||
+		    !(dlen >= 64 ? hex_bytes(last - 32, 16, prev) : hex_bytes(f[5], ivlen, prev))) {
+			null_result(result, arena); return;
+		}
+	}
+
+	rec = saltlen + u16.len + 8;
+	nrec = rec < 32768 ? 32768 / rec : 1;
+	stage = hx_arena_alloc(arena, nrec * rec);
+	for (i = 0; i < nrec; i++) {
+		memcpy(stage + i * rec, salt, saltlen);
+		memcpy(stage + i * rec + saltlen, u16.data, u16.len);
+	}
+	SHA256_Init(&c);
+	for (cnt = 0, total = 1ULL << log2; cnt < total; cnt += n) {
+		n = total - cnt < (unsigned long long)nrec ? (int)(total - cnt) : nrec;
+		for (i = 0; i < n; i++) le_put(stage + (i + 1) * rec - 8, cnt + i, 8);
+		SHA256_Update(&c, stage, (size_t)n * rec);
+	}
+	SHA256_Final(key, &c);
+	if (role != ROLE_MCF) { emit_digest(key, 32, result, arena, role); return; }
+
+	if (!stored) {
+		n = 2 * saltlen + 200;
+		line = hx_arena_alloc(arena, n);
+		p = line + sprintf(line, "$7z$0$19$%d$", saltlen);
+		to_hex(salt, saltlen, p); p += 2 * saltlen;
+		p += sprintf(p, "$16$%032d$0$16$0$%s", 0, ztail);
+		hex_bytes(ztail, 16, prev);
+		memcpy(b, prev, 16);
+		last = p;
+		last[32] = '\0';
+	} else {
+		if (pad < 4 || pad > 16) { null_result(result, arena); return; }
+		AES_set_decrypt_key(key, 256, &ak);
+		AES_decrypt(want, b, &ak);
+		for (i = 0; i < 16; i++) b[i] ^= prev[i];
+		memset(b + 16 - pad, 0, pad);
+		for (i = 0; i < 16; i++) b[i] ^= prev[i];
+	}
+	AES_set_encrypt_key(key, 256, &ak);
+	AES_encrypt(b, b, &ak);
+	if (!stored || memcmp(b, want, 16) != 0) {
+		char hex[33];
+		to_hex(b, 16, hex);
+		memcpy(last, hex, 32);
+	}
+	str_result(result, line, (int)strlen(line));
+}
 
 #endif /* !HX_STANDALONE || HX_HAS_KDF */
 
@@ -7938,7 +8501,6 @@ static void fn_or(hx_func_entry *self, hx_val *args, int nargs,
 #define ROLES_CRYPT   (ROLE_CAP_BIN | ROLE_CAP_HEX | ROLE_CAP_B64 | ROLE_CAP_MCF)
 
 hx_func_entry hx_func_table[HX_MAX_FUNCS] = {
-#ifdef HX_STANDALONE
 	{ "md5",           fn_md5,           16, NULL, 0, ROLES_DIGEST, ROLE_HEX },
 	{ "md4",           fn_md4,           16, NULL, 0, ROLES_DIGEST, ROLE_HEX },
 	{ "sha1",          fn_sha1,          20, NULL, 0, ROLES_DIGEST, ROLE_HEX },
@@ -7946,7 +8508,6 @@ hx_func_entry hx_func_table[HX_MAX_FUNCS] = {
 	{ "sha512",        fn_sha512,        64, NULL, 0, ROLES_DIGEST, ROLE_HEX },
 	{ "hmac_sha1",     fn_hmac_sha1,     20, NULL, 0, ROLES_DIGEST, ROLE_HEX },
 	{ "hmac_sha256",   fn_hmac_sha256,   32, NULL, 0, ROLES_DIGEST, ROLE_HEX },
-#endif
 	{ "hex",           fn_conv_call,            0, NULL, 0, ROLES_HEXBIN, ROLE_HEX },
 	{ "upper",         fn_conv_call,          0, NULL, 0, ROLES_NONE,   ROLE_DEFAULT },
 	{ "lower",         fn_conv_call,          0, NULL, 0, ROLES_NONE,   ROLE_DEFAULT },
@@ -8034,15 +8595,20 @@ hx_func_entry hx_func_table[HX_MAX_FUNCS] = {
 	{ "descrypt",      fn_descrypt,       0, NULL, 0, ROLES_CRYPT,  ROLE_MCF },
 	{ "phpass",        fn_phpass,         0, NULL, 0, ROLES_CRYPT,  ROLE_MCF },
 	{ "argon2",        fn_argon2,         0, NULL, 0, ROLES_DIGEST, ROLE_HEX },
-#ifndef HX_STANDALONE
-	/* hashpipe-only subset: mdxfind doesn't link the backing libs */
 	{ "pomelo",        fn_pomelo,         0, NULL, 0, ROLES_DIGEST, ROLE_HEX },
 	{ "rc4_hmac_md5",  fn_rc4_hmac_md5,   0, NULL, 0, ROLES_DIGEST, ROLE_HEX },
 	{ "aes128_cts_hmac_sha1", fn_aes128_cts_hmac_sha1, 0, NULL, 0, ROLES_DIGEST, ROLE_HEX },
 	{ "aes256_cts_hmac_sha1", fn_aes256_cts_hmac_sha1, 0, NULL, 0, ROLES_DIGEST, ROLE_HEX },
 	{ "sm3crypt",      fn_sm3crypt,       0, NULL, 0, ROLES_CRYPT,  ROLE_MCF },
 	{ "gost12_512crypt", fn_gost12_512crypt, 0, NULL, 0, ROLES_CRYPT, ROLE_MCF },
-#endif
+	{ "gost12_256crypt", fn_gost12_256crypt, 0, NULL, 0, ROLES_CRYPT, ROLE_MCF },
+	{ "gost94crypt", fn_gost94crypt, 0, NULL, 0, ROLES_CRYPT, ROLE_MCF },
+	{ "sunmd5", fn_sunmd5, 0, NULL, 0, ROLES_CRYPT, ROLE_MCF },
+	{ "sha1crypt", fn_sha1crypt, 0, NULL, 0, ROLES_CRYPT, ROLE_MCF },
+	{ "bsdicrypt", fn_bsdicrypt, 0, NULL, 0, ROLES_CRYPT, ROLE_MCF },
+	{ "gost_yescrypt", fn_gost_yescrypt, 0, NULL, 0, ROLES_CRYPT, ROLE_MCF },
+	{ "sevenzip", fn_sevenzip, 0, NULL, 0, ROLES_CRYPT, ROLE_MCF },
+	{ "cmiyc", fn_cmiyc, 0, NULL, 0, ROLES_CRYPT, ROLE_MCF },
 #endif /* !HX_STANDALONE || HX_HAS_KDF */
 	/* Always-available functions (no hashpipe dependency) */
 	{ "siphash",       fn_siphash,        8, NULL, 0, ROLES_DIGEST, ROLE_HEX },
@@ -8165,6 +8731,14 @@ static const struct { const char *name; signed char lo, hi; } hx_arity_tab[] = {
 	{ "aes256_cts_hmac_sha1", 2, 2 },
 	{ "sm3crypt", 2, 3 },
 	{ "gost12_512crypt", 2, 3 },
+	{ "gost12_256crypt", 2, 3 },
+	{ "gost94crypt", 2, 3 },
+	{ "sunmd5", 2, 3 },
+	{ "sha1crypt", 2, 3 },
+	{ "bsdicrypt", 2, 2 },
+	{ "gost_yescrypt", 2, 2 },
+	{ "sevenzip", 2, 2 },
+	{ "cmiyc", 2, 2 },
 	{ "siphash", 2, 2 },
 	{ "murmur3", 1, 2 },
 	{ "pbkdf1_sha1", 2, 4 },

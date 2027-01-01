@@ -1,6 +1,21 @@
 /*
- * $Revision: 1.2 $
+ * $Revision: 1.7 $
  * $Log: gpu_u32_host.h,v $
+ * Revision 1.7  2026/12/19 03:35:50  dlr
+ * Declare gpu_seg_run here, for every configuration: gpujob.h declares it only in a GPU build, and gpu_u32_host.c is compiled into CPU-only builds and into the FreeBSD build without the GPU define. mdxfind.c 1.716 defines it unconditionally.
+ *
+ * Revision 1.6  2026/12/13 04:20:06  dlr
+ * Mask placeholders, phase 3: ?w/?W/?q patterns run on the GPU. gpu_mask_seg.inc is the one segment-assembly body for OpenCL and Metal (inlined into the template _str.h by cl2str.py/metal2str.py); a 2-byte head field; GPU candidates up to 1024 bytes (GPU_CAND_MAX, per-op gpu_cand_max), longer ones and rule growth past 2000 bytes per entry to the CPU; per-entry -k key skip on the CPU; hit replay through mask_ph_render; a device overflow counter that is fatal if nonzero. Under -E a pattern with ?q goes to the builder, with the key in the local part.
+ *
+ * Revision 1.5  2026/11/15 18:37:55  dlr
+ * An -n/-N mask the GPU path cannot take is fatal. The dead warm probe, its mask-descriptor buffer and the per-family rate fields are removed; the host mask descriptor and size arrays hold 32 positions per side.
+ *
+ * Revision 1.4  2026/10/31 18:51:48  dlr
+ * gpu_u32_host.h: narrow the host offset mask to match the device, and stop the class tagger from destroying other fields. Two defects found while wiring the -E head_len tagger, both on the HOST side, which the earlier audit of DEVICE readers did not cover. FIRST, GPU_U32_W_OFFMASK was still 0x3fffffff, a 30-bit offset, while the device had already narrowed to 22 bits -- host and device disagreeing about the same array. It now derives from WOFF_H_OFF_MASK in gpujob.h so there is one host definition. SECOND and worse, gpu_u32_tag_word_offsets wrote back woff[i] = off | (cls << SHIFT), rebuilding the entry from the offset and the class ALONE and discarding every other bit. With -E and -8 together, whichever of the two taggers ran second would silently wipe the other field; wiping head_len makes the device read 0, which means the whole address is the local part, so the kernel would mangle the domain and then append it a second time. Ordering the calls does not fix that -- neither tagger may be destructive -- so the write-back now preserves WOFF_H_HEAD_FIELD explicitly. Also adds the WOFF_H_ fallbacks in the same shape and the same place as the existing GPU_RULES_MAX_WORDS_PER_BATCH ones, because gpujob.h is gated on a GPU backend being configured and the out-of-band compiles -- gpu_u32_wire_hosttest.c -- see none of its constants; both compile modes verified clean. The layout is now necessarily written down three times, in gpujob.h for the host and in gpu_common.cl and metal_common.metal for the two devices, since a .cl is not a C translation unit and cannot include a header; regress-email asserts all three agree numerically rather than trusting the comment that says to keep them in step. .205 builds clean with OPENCL_GPU.
+ *
+ * Revision 1.3  2026/10/23 13:15:39  dlr
+ * UTF-32 GPU walker: all eleven string-operand opcodes, and a compile announcement. Phase 1 added SUB_STR at fn==1; phase 2 adds the other ten plus SUB_STR at general fn, via an in-place three-pass rewrite instead of the CPU oracle third scratch buffer, which would have cost 8 KB per lane and is the shape Metal rejects at PSO create. The host-side refusal block in gpu_u32_host.h goes with them, and with it the acknowledged false-REFUSAL of rules whose operand is a Tibetan codepoint in U+1002 to U+100C. Hosttests extended to cover all eleven; DIFF=0 on 9.5M pairs across u32-ops, a SUB_STR fuzz corpus, HashMob.10k, HashMob.100k, all_gj and game. Device-verified byte-identical against the CPU on GTX 1080 OpenCL, Apple M1 Metal and Apple M2 Max Metal. gpu_kernel_cache.c gains a timestamped compiling plus compile-finished pair on its three source-compile paths; a cache hit returns from try_load without passing through, so the lines appear only when a real compile happens.
+ *
  * Revision 1.2  2026/09/28 11:37:15  dlr
  * Move the large thread-local rule scratch buffers from static TLS to the heap. A static __thread array does not get a buffer off the thread stack, which is what the comments at these sites believed: glibc carves the static TLS block out of the same allocation as the thread stack and replicates it into every thread, including threads created inside a dlopen library. mdxfind carried 6,881,648 bytes of .tbss, 95 percent of it eight uint32_t arrays of RULE32_MAXCP at 819,200 bytes each, and AMD fglrx 1573.4 clCreateCommandQueue hung forever on gp1 because its internal helper thread could not be created; a ballast harness bisects the threshold to between 131,072 and 262,144 bytes, and hashcat and the gbench harness ran on the same card minutes apart because their TLS is small or absent. Each buffer now keeps a thread-local pointer and allocates once per thread on first use through the new RULE32_TLS_SCRATCH in ruleproc32.h, using calloc so the zeroing matches .tbss semantics of zeroed once per thread rather than per call, never freed because worker threads live for the run exactly as the TLS block did, and a loud exit naming file and line on allocation failure. Measured .tbss falls from 6,881,648 to 41,256 bytes on the Linux GPU build and thread_bss from 5,120,216 to 41,152 on the non-GPU build; the residue is cached, deliberately left as an array because it is under the threshold and carries sizeof uses. mdxfind now initialises the Tahiti GPU in 2.0 seconds and cracks on it, including a two-digit mask matching the CPU exactly, where every earlier build hung. procrule -8 against mdxfind -8 gives 10,946 of 10,947 candidates both before and after, the one difference being the known Turkish dotless-i locale variant.
  *
@@ -61,6 +76,11 @@
 #include "../classify_utf8.h"
 #include "../gpujob.h"
 
+/* gpujob.h declares gpu_seg_run only in a GPU build.  This file is compiled in
+ * every configuration (gpu_u32_host.c), and mdxfind.c defines gpu_seg_run in
+ * every configuration, so a CPU-only build reads 0. */
+extern int gpu_seg_run;
+
 /* C linkage, and it is not optional.  gpu_metal.m is compiled as Objective-C++
  * on dev1 (gpujob_metal.m is plain Objective-C, which is why only one of the
  * two showed it), so without this the Metal backend's calls mangle and the
@@ -87,8 +107,27 @@ extern "C" {
 #ifndef GPU_RULES_WALKER_BUF_ELEMS
 #define GPU_RULES_WALKER_BUF_ELEMS 2048
 #endif
+/* The word_offset layout, same fallback reason.  These must equal gpujob.h's
+ * WOFF_H_* and the device's WOFF_* in gpu_common.cl / metal_common.metal; the
+ * regress suite asserts all of them agree, because there is no header a .cl
+ * can include and so the layout is necessarily written down more than once. */
+#ifndef WOFF_H_OFF_MASK
+#define WOFF_H_OFF_MASK    0x003fffffu
+#endif
+#ifndef WOFF_H_HEAD_SHIFT
+#define WOFF_H_HEAD_SHIFT  22u
+#endif
+#ifndef WOFF_H_HEAD_MASK
+#define WOFF_H_HEAD_MASK   0xffu
+#endif
+#ifndef WOFF_H_CLASS_SHIFT
+#define WOFF_H_CLASS_SHIFT 30u
+#endif
+#ifndef WOFF_H_HEAD_FIELD
+#define WOFF_H_HEAD_FIELD  (WOFF_H_HEAD_MASK << WOFF_H_HEAD_SHIFT)
+#endif
 
-/* ---- the wire format, mirrored from gpu_md5_rules32.cl ----
+/* ---- the wire format, mirrored from gpu_u32_walker.inc (U32_R_*) ----
  * If you change one, change the other; there is no header shared with the
  * kernel because the kernel source is a string literal at runtime. */
 #define GPU_U32_R_HASFORM 0x80000000u
@@ -98,8 +137,12 @@ extern "C" {
 #define GPU_U32_CLASS_A   0u   /* ASCII or empty -- decodable, not wide */
 #define GPU_U32_CLASS_W   1u   /* HI|UTF8        -- decodable, wide     */
 #define GPU_U32_CLASS_I   2u   /* HI alone       -- NOT decodable       */
-#define GPU_U32_W_SHIFT   30
-#define GPU_U32_W_OFFMASK 0x3fffffffu
+/* Derived from the ONE host-side layout in gpujob.h, which in turn must equal
+ * the device layout in gpu/gpu_common.cl.  OFFMASK was 0x3fffffffu -- a 30-bit
+ * offset -- and narrowing it to 22 bits to make room for head_len has to happen
+ * in one place or the host and the device disagree silently. */
+#define GPU_U32_W_SHIFT   ((int)WOFF_H_CLASS_SHIFT)
+#define GPU_U32_W_OFFMASK WOFF_H_OFF_MASK
 
 /* ---- globals owned by mdxfind.c, read-only here ----
  * Declared rather than included because mdxfind.h does not export them and
@@ -382,39 +425,20 @@ int gpu_u32_build_program(
          * exercises it. */
         k = nw;
 
-        /* Refuse what the DEVICE walker does not implement -- the twelve
-         * string-operand opcodes.  Measured: 4 occurrences in 338,310 real
-         * rule lines, so this costs ~0.001% of real-rule coverage and buys a
-         * walker with no variable-length operands except the two affix runs.
-         * A rule refused here keeps HASFORM clear and its pairs are walked on
-         * whichever engine pick_engine chooses, exactly as if the UTF-32
-         * compiler had refused it. */
-        {
-            /* EVERY word is examined, with NO opcode/operand skipping.
-             *
-             * The obvious form walks the stream properly, skipping each
-             * opcode's operands -- and that form has a false-ACCEPT path: if
-             * the walk ever desynchronises (an operand whose VALUE is 0x1000,
-             * and its `2 + count` skip then jumps over a real string opcode)
-             * the rule is admitted and the device walker hits its
-             * `default: return U32_ERR_INVALID` on a rule that should have
-             * been refused.  A false accept is a wrong ANSWER.
-             *
-             * Scanning every word cannot miss one.  Its only error is the
-             * other direction: a rule whose OPERAND is a codepoint in
-             * U+1002..U+100C (Tibetan) is refused although it uses no string
-             * op.  That costs coverage -- the pair falls back to whatever
-             * engine pick_engine chooses -- and never costs correctness.
-             * Coverage is the cheap currency here and a wrong answer is not.
-             *
-             * It also needs no operand-count table, which would be a FOURTH
-             * copy of one (applyrule32, the device walker, and the host-test
-             * harness already carry it). */
-            int bad = 0, j;
-            for (j = 0; j < k; j++)
-                if (stream[j] >= 0x1002u && stream[j] <= 0x100Cu) { bad = 1; break; }
-            if (bad) continue;
-        }
+        /* NOTHING IS REFUSED HERE ANY MORE.  Up to 2026-10-23 this spot
+         * carried a value scan over every word of the packed stream that
+         * refused any rule containing one of the twelve string-operand opcodes
+         * (0x1002..0x100C), because the device walker had no arm for them.  It
+         * has all twelve now, so the scan went -- and with it its one
+         * acknowledged false-REFUSAL, a rule whose OPERAND happened to be a
+         * Tibetan codepoint in U+1002..U+100C and which therefore lost its
+         * UTF-32 form for no reason at all.
+         *
+         * If an opcode is ever added to ruleproc32.c without a twin in
+         * gpu_u32_walker.inc, the device walker's `default:` returns
+         * U32_ERR_INVALID and the pair dies rather than emitting a wrong
+         * candidate.  Keeping the two engines in step is the gate
+         * (gpu/gpu_u32_walker_hosttest.c), not a scan here. */
 
         if (pos + (uint32_t)k * 4u > cap) {
             fprintf(stderr,
@@ -621,6 +645,11 @@ void gpu_u32_tag_word_offsets(uint32_t *woff, uint32_t n_words,
     for (i = 0; i < n_words; i++) {
         uint32_t off = woff[i] & GPU_U32_W_OFFMASK;
         int wlen = (int)packed[off] | ((int)packed[off + 1] << 8);
+        /* A placeholder entry is [len16][word][key][head16]: the engine is
+         * chosen by the word alone, as on the CPU, where the key is placed
+         * after the rule. */
+        if (gpu_seg_run)
+            wlen = (int)packed[off + 2 + wlen] | ((int)packed[off + 3 + wlen] << 8);
         unsigned enc = classify_utf8(packed + off + 2, wlen);
         uint32_t cls;
 
@@ -634,7 +663,14 @@ void gpu_u32_tag_word_offsets(uint32_t *woff, uint32_t n_words,
         else                                cls = GPU_U32_CLASS_A;
 
         counts[cls]++;
-        woff[i] = off | (cls << GPU_U32_W_SHIFT);
+        /* PRESERVE the head_len field.  This used to rebuild the entry as
+         * `off | class`, which discards every other bit -- so once -E tags
+         * head_len into bits 22-29, running this tagger afterwards silently
+         * wiped it and the device saw head_len 0, meaning "the whole address
+         * is the local part". The kernel would then mangle the domain and
+         * append it a second time. Order of the two taggers must not matter,
+         * so neither may be destructive. */
+        woff[i] = off | (woff[i] & WOFF_H_HEAD_FIELD) | (cls << GPU_U32_W_SHIFT);
     }
 }
 
